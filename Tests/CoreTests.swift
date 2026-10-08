@@ -94,6 +94,27 @@ struct CoreTests {
         assert(MediaSnapshot(changedAlbum.joined(separator: separator))!.key != snapshot.key)
         assert(MediaSnapshot("stopped") == nil)
         assert(MediaSnapshot(["", "", "", "playing", ""].joined(separator: separator)) == nil)
+        let timing = PlaybackTiming(duration: "200,5", position: "100", shuffle: "true", repeatMode: "one")
+        assert(timing.duration == 200.5 && timing.shuffle == true && timing.repeatMode == "one")
+        assert(timing.position(at: timing.sampledAt.addingTimeInterval(5), playing: true) == 105)
+        assert(timing.position(at: timing.sampledAt.addingTimeInterval(5), playing: false) == 100)
+        assert(timing.position(at: timing.sampledAt.addingTimeInterval(999), playing: true) == 200.5)
+        let unavailable = PlaybackTiming(duration: "nan", position: "infinity", shuffle: "", repeatMode: "missing value")
+        assert(unavailable.duration == 0 && !unavailable.hasPosition && unavailable.shuffle == nil && unavailable.repeatMode == nil)
+        let richer = MediaSnapshot((playingFields + ["200", "10", "false", "all"]).joined(separator: separator))!
+        assert(richer.key == snapshot.key && richer.playback.duration == 200)
+        assert(PlaybackTiming.clock(3661) == "1:01:01" && PlaybackTiming.clock(-3) == "0:00")
+        let urls = (0..<4).map { URL(fileURLWithPath: "/tmp/test-\($0)") }
+        assert(ShelfSelection.select(urls[2], files: urls, selected: [urls[0]], anchor: urls[0], extend: true, toggle: false) == Set(urls[0...2]))
+        assert(ShelfSelection.select(urls[2], files: urls, selected: [urls[0]], anchor: urls[0], extend: false, toggle: true) == [urls[0], urls[2]])
+        assert(ShelfSelection.select(urls[0], files: urls, selected: [urls[0], urls[2]], anchor: urls[0], extend: false, toggle: true) == [urls[2]])
+        print("PASS: playback timing, invalid metadata, elapsed bounds and shelf range/multiple selection")
+        let favoriteFields = playingFields + ["200", "10", "false", "off"]
+        assert(MediaSnapshot((favoriteFields + ["true"]).joined(separator: separator))?.favorite == true)
+        assert(MediaSnapshot((favoriteFields + ["false"]).joined(separator: separator))?.favorite == false)
+        assert(MediaSnapshot((favoriteFields + [""]).joined(separator: separator))?.favorite == nil)
+        assert(snapshot.favorite == nil)
+        print("PASS: favourite state parsing and unsupported-player fallback")
         var gesture = MusicGesture()
         func gestureEvent(_ dx: Double, _ dy: Double, _ now: Double, began: Bool = false, ended: Bool = false, momentum: Bool = false, volume: Bool = true, tracks: Bool = true, reverseV: Bool = false, reverseT: Bool = false) -> MusicGesture.Action? {
             gesture.consume(dx: dx, dy: dy, began: began, ended: ended, momentum: momentum, now: now, sensitivity: 1, volumeEnabled: volume, tracksEnabled: tracks, reverseVolume: reverseV, reverseTracks: reverseT)

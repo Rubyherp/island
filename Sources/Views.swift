@@ -197,49 +197,47 @@ struct IslandView: View {
         }
     }
     var mediaView: some View {
-        HStack(spacing: 14) {
-            coverArt(size: 90)
-                .overlay(alignment: .bottomTrailing) {
-                    if model.artwork != nil, let icon = model.playerIcon {
-                        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
-                            .padding(2).background(.black, in: RoundedRectangle(cornerRadius: 6)).offset(x: 4, y: 4)
-                    }
-                }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(model.track).font(.system(size: 15, weight: .semibold)).lineLimit(1).help(model.track)
-                Text(model.artist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-                HStack(spacing: 5) {
-                    Text(model.album.isEmpty ? (model.player == "Music" ? "Apple Music" : model.player) : model.album)
-                        .font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
-                    if model.mediaError { Button("Retry") { model.mediaError = false; model.requestMediaRefresh() }.font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(tint) }
-                }
-                HStack(spacing: 16) {
-                    iconButton("backward.fill", title: "Previous track", color: .white) { model.media("previous track") }
-                    Button { model.media("playpause") } label: {
-                        Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 20))
-                            .frame(width: 42, height: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Play or pause")
-                    iconButton("forward.fill", title: "Next track", color: .white) { model.media("next track") }
-                    Spacer(minLength: 0)
-
-                }.disabled(model.player.isEmpty || model.mediaError)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if prefs.visualizerStyle != "Off" {
-                VStack(spacing: 8) {
+        VStack(spacing: 3) {
+            HStack(spacing: 12) {
+                playerArtwork(size: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
+                            .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
+                        Spacer(minLength: 0)
+                        favoriteButton
+                    }.frame(height: 20)
+                    Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                    HStack(spacing: 7) {
+                        iconButton("shuffle", title: "Toggle shuffle", color: model.playback.shuffle == true ? tint : .gray) { model.toggleShuffle() }.disabled(model.playback.shuffle == nil)
+                        iconButton("gobackward.15", title: "Back 15 seconds") { model.jump(-15) }.disabled(!model.canSeek)
+                        iconButton("backward.fill", title: "Previous track", color: .white) { model.media("previous track") }
+                        iconButton(model.playing ? "pause.fill" : "play.fill", title: "Play or pause", color: .white) { model.media("playpause") }
+                        iconButton("forward.fill", title: "Next track", color: .white) { model.media("next track") }
+                        iconButton("goforward.15", title: "Forward 15 seconds") { model.jump(15) }.disabled(!model.canSeek)
+                        iconButton(model.playback.repeatMode == "one" ? "repeat.1" : "repeat", title: "Repeat: \(model.playback.repeatMode ?? "unavailable")", color: model.playback.repeatMode != nil && model.playback.repeatMode != "off" ? tint : .gray) { model.cycleRepeat() }.disabled(model.playback.repeatMode == nil)
+                    }.disabled(model.player.isEmpty || model.mediaError)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if prefs.visualizerStyle != "Off" {
                     PlaybackVisualizer(style: prefs.visualizerStyle, playing: model.playing,
-                                       visible: model.presentation == .full && model.contentVisible && model.tab == 1,
-                                       reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                                       color: tint, spectrum: model.spectrum)
-                        .frame(width: 60, height: 48)
+                        visible: model.presentation == .full && model.contentVisible && model.tab == 1,
+                        reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                        color: tint, spectrum: model.spectrum).frame(width: 44, height: 44)
+                }
+            }.frame(height: 70)
+            MusicTimeline(model: model).frame(height: 19)
+            HStack {
+                Text(model.album).lineLimit(1)
+                Spacer()
+                if model.mediaError { Button("Retry") { model.mediaError = false; model.requestMediaRefresh() }.buttonStyle(.plain).foregroundStyle(tint) }
+                Button { model.openPlayer() } label: {
                     HStack(spacing: 4) {
-                        if let icon = model.playerIcon { Image(nsImage: icon).resizable().frame(width: 11, height: 11) }
-                        Text(model.player.isEmpty ? "READY" : (model.playing ? "PLAYING" : "PAUSED"))
-                            .font(.system(size: 6, weight: .semibold)).tracking(0.6).foregroundStyle(.gray)
-                    }
-                }.frame(width: 72, height: 88)
-                    .background(tint.opacity(0.045), in: RoundedRectangle(cornerRadius: 13))
-                    .help("Live audio spectrum · audio access and styles in Settings → Now Playing")
-            }
+                        if let icon = model.playerIcon { Image(nsImage: icon).resizable().frame(width: 12, height: 12) }
+                        Text(model.playerDisplayName)
+                        Image(systemName: "arrow.up.right").font(.system(size: 7))
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Open \(model.playerDisplayName)").accessibilityLabel("Open \(model.playerDisplayName)")
+            }.font(.system(size: 8)).foregroundStyle(.gray)
         }
     }
     func coverArt(size: CGFloat) -> some View {
@@ -271,20 +269,28 @@ struct IslandView: View {
                     LazyVStack(spacing: 5) {
                         ForEach(model.files, id: \.self) { url in
                             HStack(spacing: 9) {
-                                Image(nsImage: model.icon(url)).resizable().frame(width: 24, height: 24)
-                                Button { model.openFile(url) } label: { Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain)
+                                Button { model.selectFile(url) } label: {
+                                    HStack(spacing: 9) {
+                                        ShelfThumbnailView(url: url)
+                                        Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                        if model.shelfSelection.contains(url) { Image(systemName: "checkmark.circle.fill").foregroundStyle(tint) }
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain).accessibilityLabel("Select \(url.lastPathComponent)").help("Click to select · Command-click to add · Shift-click for a range · Space to preview")
+                                iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
                                 iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                                 iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
-                            }.padding(5).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                            }.padding(4).background(model.shelfSelection.contains(url) ? tint.opacity(0.13) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                             .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                         }
                     }
                 }
                 HStack {
-                    Text(model.notice.isEmpty ? "\(model.files.count) shortcuts · originals stay in place" : model.notice).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
-                    Spacer()
+                    Text(model.notice.isEmpty ? "\(model.shelfSelection.count) selected" : model.notice).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
+                    Spacer(minLength: 2)
+                    Button("Preview") { model.previewSelection() }.disabled(model.files.isEmpty).help("Space to preview selected files")
+                    ShelfAirDropButton(model: model).frame(width: 73, height: 22)
+                    Button("Remove") { model.removeSelection() }.disabled(model.shelfSelection.isEmpty)
                     Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
-                    Button("Clear") { model.clearFiles() }.foregroundStyle(.gray)
                 }.buttonStyle(.plain).font(.system(size: 10))
             }
         }

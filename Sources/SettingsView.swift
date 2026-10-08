@@ -69,7 +69,7 @@ struct SettingsView: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 5) {
-                Text("ISLAND 1.9.1").font(.system(size: 9, weight: .semibold)).tracking(1.6)
+                Text("ISLAND 1.10.1").font(.system(size: 9, weight: .semibold)).tracking(1.6)
                 Text("Local. Quiet. Yours.").font(.system(size: 10))
             }.foregroundStyle(.secondary).padding(23)
         }.frame(width: 200).frame(maxHeight: .infinity)
@@ -230,6 +230,11 @@ struct SettingsView: View {
                 toggle("Instant closing", detail: "Skip the closing delay and animation. Pinned panels stay open.", value: $prefs.instantClose)
                 Divider()
                 seconds("Closing delay", value: $prefs.closeDelay, range: 0...2).disabled(prefs.instantClose)
+            }
+            card("ACTIVITY CARDS") {
+                toggle("Brief activity cards", detail: "Charging, sound output changes, and completed focus sessions. Cards dismiss after four seconds; hover to keep one visible.", value: $prefs.activityCards)
+                Button("Preview activity card") { model.emitActivity(ActivityCard(kind: .power, title: "Power connected", detail: "Example activity card")) }
+                    .buttonStyle(.plain).foregroundStyle(prefs.color).disabled(!prefs.activityCards)
             }
             card("A LITTLE TIP") {
                 info("pin.fill", "Keep Island open", "Pin the panel while you work. Use Escape or the chevron to collapse it.")

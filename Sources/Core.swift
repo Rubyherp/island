@@ -90,12 +90,16 @@ struct MediaSnapshot {
     let album: String
     let playing: Bool
     let id: String
+    let favorite: Bool?
+    let playback: PlaybackTiming
     var key: String { [id, title, artist, album].joined(separator: Self.separator) }
     init?(_ text: String) {
         let fields = text.components(separatedBy: Self.separator)
-        guard fields.count == 5, !fields[0].isEmpty else { return nil }
+        guard [5, 9, 10].contains(fields.count), !fields[0].isEmpty else { return nil }
         title = fields[0]; artist = fields[1]; album = fields[2]
         playing = fields[3] == "playing"; id = fields[4]
+        favorite = fields.count == 10 ? (fields[9] == "true" ? true : (fields[9] == "false" ? false : nil)) : nil
+        playback = fields.count >= 9 ? PlaybackTiming(duration: fields[5], position: fields[6], shuffle: fields[7], repeatMode: fields[8]) : PlaybackTiming()
     }
 }
 
@@ -135,5 +139,54 @@ struct MusicGesture {
             return delta == 0 ? nil : .volume(delta)
         case nil: return nil
         }
+    }
+}
+
+
+struct PlaybackTiming {
+    var duration = 0.0
+    var basePosition = 0.0
+    var sampledAt = Date()
+    var hasPosition = false
+    var shuffle: Bool?
+    var repeatMode: String?
+    init() {}
+    init(duration: String, position: String, shuffle: String, repeatMode: String) {
+        func number(_ value: String) -> Double? {
+            guard let result = Double(value.replacingOccurrences(of: ",", with: ".")), result.isFinite, result >= 0 else { return nil }
+            return result
+        }
+        self.duration = min(604800, number(duration) ?? 0)
+        hasPosition = number(position) != nil
+        basePosition = min(self.duration, number(position) ?? 0)
+        self.shuffle = shuffle == "true" ? true : (shuffle == "false" ? false : nil)
+        self.repeatMode = ["off", "one", "all"].contains(repeatMode) ? repeatMode : (repeatMode == "true" ? "all" : (repeatMode == "false" ? "off" : nil))
+    }
+    func position(at date: Date, playing: Bool) -> Double {
+        min(duration, max(0, basePosition + (playing && hasPosition ? max(0, date.timeIntervalSince(sampledAt)) : 0)))
+    }
+    static func clock(_ seconds: Double) -> String {
+        let value = seconds.isFinite ? Int(min(604800, max(0, seconds))) : 0
+        return value >= 3600 ? String(format: "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60) : String(format: "%d:%02d", value / 60, value % 60)
+    }
+}
+
+struct PendingMediaCommand {
+    let player: String
+    let command: String
+    let optional: Bool
+    let identity: String?
+}
+
+
+enum ShelfSelection {
+    static func select(_ url: URL, files: [URL], selected: Set<URL>, anchor: URL?, extend: Bool, toggle: Bool) -> Set<URL> {
+        guard files.contains(url) else { return selected.intersection(files) }
+        if extend, let anchor, let start = files.firstIndex(of: anchor), let end = files.firstIndex(of: url) {
+            let range = Set(files[min(start, end)...max(start, end)])
+            return toggle ? selected.union(range) : range
+        }
+        if toggle { var result = selected; if !result.insert(url).inserted { result.remove(url) }; return result }
+        return [url]
     }
 }

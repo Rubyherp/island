@@ -24,11 +24,13 @@ extension IslandView {
     var peekView: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Button { model.openTab(1) } label: { coverArt(size: 44) }.buttonStyle(.plain).accessibilityLabel("Open full music player")
+                playerArtwork(size: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.track).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
+                        .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
                     Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                favoriteButton
                 iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.onExpand?() }
                     .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
                     .onHover { model.hoverExpand(inside: $0) }

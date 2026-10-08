@@ -4,6 +4,7 @@ import IOKit.ps
 
 final class Preferences: ObservableObject {
     let store: UserDefaults
+    @Published var activityCards: Bool { didSet { save() } }
     @Published var hoverEnabled: Bool { didSet { save() } }
     @Published var hoverTabs: Bool { didSet { save() } }
     @Published var openDelay: Double { didSet { save() } }
@@ -44,6 +45,8 @@ final class Preferences: ObservableObject {
     var onChange: (() -> Void)?
     init(store: UserDefaults = .standard) {
         self.store = store
+        store.register(defaults: ["activityCards": true])
+        activityCards = store.bool(forKey: "activityCards")
         store.register(defaults: ["hoverPreview": true, "previewWidth": 360.0, "fullWidth": 480.0])
         hoverPreview = store.bool(forKey: "hoverPreview")
         previewWidth = min(440, max(320, store.double(forKey: "previewWidth")))
@@ -117,6 +120,7 @@ final class Preferences: ObservableObject {
         focusPresets = updated
     }
     func save() {
+        store.set(activityCards, forKey: "activityCards")
         store.set(hoverPreview, forKey: "hoverPreview")
         store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
         store.set(controlOrder, forKey: "controlOrder"); store.set(hiddenControls, forKey: "hiddenControls")
@@ -163,8 +167,9 @@ final class IslandState: ObservableObject {
     var expandHoverWork: DispatchWorkItem?
     static let hoverDwell = 0.16
     var mediaObservers: [NSObjectProtocol] = []
+    var powerSource: CFRunLoopSource?
     var pendingMediaRefresh = false
-    var pendingMediaCommands: [(String, String)] = []
+    var pendingMediaCommands: [PendingMediaCommand] = []
     var mediaConnected = false
     var mediaRevision = 0
     @Published var battery = 100
@@ -175,12 +180,20 @@ final class IslandState: ObservableObject {
     @Published var volumeAvailable = false
     @Published var session = FocusSession()
     @Published var files: [URL] = []
+    @Published var shelfSelection = Set<URL>()
+    var shelfAnchor: URL?
+    var onShelfPreview: (([URL]) -> Void)?
+    var onShelfFocus: (() -> Void)?
     @Published var note = "" { didSet { prefs.store.set(note, forKey: "quickNote") } }
     @Published var notice = ""
     @Published var player = ""
     @Published var track = "Ready when you are"
     @Published var artist = "Open Music or Spotify to connect"
     @Published var playing = false
+    @Published var favorite: Bool?
+    @Published var favoritePending = false
+    @Published var playback = PlaybackTiming()
+    var mediaTrackID = ""
     @Published var album = ""
     @Published var artwork: NSImage?
     @Published var playerIcon: NSImage?
@@ -193,6 +206,7 @@ final class IslandState: ObservableObject {
     @Published var awakeMinutes = 0
     @Published var completed = 0
     var timer: Timer?
+    var onActivity: ((ActivityCard) -> Void)?
     var onExpand: (() -> Void)?
     var onSettings: (() -> Void)?
     var onCollapse: (() -> Void)?
@@ -213,6 +227,7 @@ final class IslandState: ObservableObject {
         self.prefs = prefs
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
+            if let output = self.audioOutputs.selected { self.emitActivity(ActivityCard(kind: .output, title: "Sound output changed", detail: output.name)) }
             self.refreshVolume(force: true)
             self.spectrum.retry(); self.syncAudio()
         }
@@ -222,6 +237,11 @@ final class IslandState: ObservableObject {
         else { session.reset(minutes: prefs.focusMinutes) }
         if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
         refreshBattery(); refreshVolume()
+        powerSource = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            Unmanaged<IslandState>.fromOpaque(context).takeUnretainedValue().refreshBattery()
+        }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue()
+        if let powerSource { CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes) }
         for name in ["com.apple.Music.playerInfo", "com.apple.iTunes.playerInfo", "com.spotify.client.PlaybackStateChanged"] {
             let token = DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
                 guard let self, self.mediaConnected else { return }
@@ -246,7 +266,7 @@ final class IslandState: ObservableObject {
                 prefs.store.set(completed, forKey: "completed")
                 if prefs.sound { NSSound.beep() }
                 notice = "Session complete. Time for a break."
-                onExpand?()
+                emitActivity(ActivityCard(kind: .timer, title: "Focus complete", detail: "Take a break · Click to open your timer"))
             }
             persistTimer()
         }
@@ -262,12 +282,15 @@ final class IslandState: ObservableObject {
     func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
     func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }
     func resetTimer(_ minutes: Int? = nil) { feedback(.control); session.reset(minutes: minutes ?? prefs.focusMinutes); notice = ""; persistTimer() }
+    func emitActivity(_ card: ActivityCard) { if prefs.activityCards { onActivity?(card) } }
     func refreshBattery() {
+        let wasConnected = charging, hadBattery = hasBattery
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return }
         for source in sources {
             guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any], let current = d[kIOPSCurrentCapacityKey] as? Int, let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
             hasBattery = true; battery = current * 100 / maximum
             charging = (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+            if hadBattery && charging != wasConnected { emitActivity(ActivityCard(kind: .power, title: charging ? "Power connected" : "On battery", detail: "\(battery)% charged")) }
             return
         }
         hasBattery = false
@@ -288,7 +311,7 @@ final class IslandState: ObservableObject {
         else { notice = "This output doesn’t support mute." }
     }
     func clearArtwork() {
-        artwork = nil; artworkKey = ""; artworkAttempts = 0; album = ""
+        artwork = nil; artworkKey = ""; artworkAttempts = 0; album = ""; playback = PlaybackTiming(); mediaTrackID = ""; favorite = nil
     }
     func requestMediaRefresh() {
         if mediaBusy { pendingMediaRefresh = true }
@@ -297,10 +320,10 @@ final class IslandState: ObservableObject {
     func finishMediaRequest() {
         mediaBusy = false
         if !pendingMediaCommands.isEmpty {
-            let (source, command) = pendingMediaCommands.removeFirst()
+            let pending = pendingMediaCommands.removeFirst()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                if self.player == source { self.media(command) }
+                if self.player == pending.player, pending.identity == nil || pending.identity == self.artworkKey { self.media(pending.command, optional: pending.optional, identity: pending.identity) }
                 else { self.finishMediaRequest() }
             }
         } else if pendingMediaRefresh {
@@ -337,8 +360,24 @@ final class IslandState: ObservableObject {
             try
                 set songID to \(identity)
             end try
+            set songDuration to ""
+            set songPosition to ""
+            set shuffleState to ""
+            set repeatState to ""
+            set favoriteState to ""
+            try
+                set songDuration to (duration of currentItem) \(name == "Spotify" ? "/ 1000" : "")
+                set songPosition to player position
+            end try
+            try
+                set shuffleState to \(name == "Music" ? "shuffle enabled" : "shuffling") as text
+            end try
+            try
+                set repeatState to \(name == "Music" ? "song repeat" : "repeating") as text
+            end try
+            \(name == "Music" ? "try\nset favoriteState to favorited of currentItem as text\nend try" : "")
             set sep to ASCII character 31
-            return (name of currentItem) & sep & (artist of currentItem) & sep & (album of currentItem) & sep & (player state as text) & sep & songID
+            return (name of currentItem) & sep & (artist of currentItem) & sep & (album of currentItem) & sep & (player state as text) & sep & songID & sep & (songDuration as text) & sep & (songPosition as text) & sep & shuffleState & sep & repeatState & sep & favoriteState
         end tell
         """) { result, success in
             self.finishMediaRequest()
@@ -352,6 +391,7 @@ final class IslandState: ObservableObject {
             }
             self.track = snapshot.title; self.artist = snapshot.artist
             self.album = snapshot.album; self.playing = snapshot.playing
+            self.playback = snapshot.playback; self.mediaTrackID = snapshot.id; self.favorite = snapshot.favorite
             let key = name + MediaSnapshot.separator + snapshot.key
             if self.artworkKey != key {
                 self.artwork = nil; self.artworkKey = key; self.artworkAttempts = 0
@@ -368,12 +408,14 @@ final class IslandState: ObservableObject {
             }
         }
     }
-    func media(_ command: String) {
+    func media(_ command: String, optional: Bool = false, identity: String? = nil) {
         guard !player.isEmpty else { return }
-        if mediaBusy { pendingMediaCommands.append((player, command)); return }
+        if mediaBusy { pendingMediaCommands.append(PendingMediaCommand(player: player, command: command, optional: optional, identity: identity)); return }
         mediaBusy = true
-        mediaBridge.run("tell application \"\(player)\" to \(command)") { _, success in
-            self.finishMediaRequest(); self.mediaError = !success
+        mediaBridge.run("tell application \"\(player)\"\n\(command)\nend tell") { _, success in
+            self.finishMediaRequest()
+            if optional && !success { self.showGestureHint("Control unavailable for this track"); self.requestMediaRefresh(); return }
+            self.mediaError = !success
             if success { self.feedback(.control); self.requestMediaRefresh() } else { self.track = "Player access unavailable"; self.artist = "Check macOS Automation permissions" }
         }
     }
@@ -456,8 +498,8 @@ final class IslandState: ObservableObject {
         for url in urls where url.isFileURL && !files.contains(url.standardizedFileURL) { files.append(url.standardizedFileURL) }
         notice = ""; saveShelf()
     }
-    func removeFile(_ url: URL) { files.removeAll { $0 == url }; fileIcons.removeValue(forKey: url); saveShelf() }
-    func clearFiles() { files.removeAll(); fileIcons.removeAll(); saveShelf() }
+    func removeFile(_ url: URL) { shelfSelection.remove(url); if shelfAnchor == url { shelfAnchor = nil }; files.removeAll { $0 == url }; fileIcons.removeValue(forKey: url); saveShelf() }
+    func clearFiles() { shelfSelection = []; shelfAnchor = nil; files.removeAll(); fileIcons.removeAll(); saveShelf() }
     func icon(_ url: URL) -> NSImage {
         if let icon = fileIcons[url] { return icon }
         let icon = NSWorkspace.shared.icon(forFile: url.path); fileIcons[url] = icon; return icon
@@ -478,6 +520,8 @@ final class IslandState: ObservableObject {
     }
     func stopAwake() { awakeService.stop(); awakeUntil = nil; awakeMinutes = 0 }
     func shutdown() {
+        if let powerSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), powerSource, .commonModes); CFRunLoopSourceInvalidate(powerSource) }
+        powerSource = nil
         cancelExpandHover()
         audioOutputs.stop()
         spectrum.stop()

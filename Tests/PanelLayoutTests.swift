@@ -180,6 +180,29 @@ struct PanelLayoutTests {
         model.presentation = .preview
         let narrowPreview = NSRect(x: 240, y: 684, width: 320, height: 148)
         panel.setFrame(narrowPreview, display: true); drain(); verify(narrowPreview, "Minimum preview width")
+        let presenter = ActivityPresenter()
+        let sampleCard = ActivityCard(kind: .output, title: "Sound output changed", detail: "Test output")
+        presenter.show(sampleCard, below: expanded, color: prefs.color)
+        drain(); assert(presenter.panel?.isVisible == true && presenter.panel?.frame.width == 320)
+        presenter.position(below: compact)
+        assert(presenter.panel?.frame.maxY == compact.minY - 8)
+        drain(4.2); assert(presenter.panel == nil, "Activity cards must dismiss automatically")
+        var cards = [ActivityCard]()
+        model.onActivity = { cards.append($0) }
+        prefs.activityCards = false
+        model.emitActivity(ActivityCard(kind: .power, title: "Test", detail: "Test"))
+        assert(cards.isEmpty && !Preferences(store: store).activityCards)
+        prefs.activityCards = true
+        prefs.sound = false
+        model.session.reset(minutes: 1); model.session.deadline = Date().addingTimeInterval(-1)
+        model.tick()
+        assert(cards.count == 1 && cards[0].kind == .timer)
+        model.tick(); assert(cards.count == 1, "A completed timer must notify only once")
+        model.files = [URL(fileURLWithPath: "/private/tmp/island-test-missing")]
+        model.shelfSelection = Set(model.files)
+        assert(model.availableSelection().isEmpty)
+        model.removeSelection(); assert(model.files.isEmpty && model.shelfSelection.isEmpty)
+        print("PASS: activity settings, one-shot timer card, missing-file filtering and selection removal")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

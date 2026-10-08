@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let prefs = Preferences()
     lazy var model = IslandState(prefs: prefs)
     var panel: IslandPanel!
+    let activityPresenter = ActivityPresenter()
+    let shelfPreview = ShelfPreviewController()
     var settingsWindow: NSWindow?
     var statusItem: NSStatusItem!
     var pointerTimer: Timer?
@@ -49,6 +51,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.tab = prefs.visibleTabs.first ?? 0
         panel = makeIslandPanel(model: model, prefs: prefs)
+        model.onActivity = { [weak self] card in
+            guard let self else { return }
+            self.activityPresenter.show(card, below: self.panel.frame, color: self.prefs.color)
+        }
+        activityPresenter.onAction = { [weak self] kind in
+            guard let self else { return }
+            switch kind {
+            case .timer: self.model.openTab(0)
+            case .output: self.model.settingsSection = "Now Playing"; self.settings()
+            case .power: self.model.settingsSection = "Appearance"; self.settings()
+            }
+        }
+        model.onShelfFocus = { [weak self] in self?.panel.makeKey(); self?.panel.makeFirstResponder(self?.panel.contentView) }
+        model.onShelfPreview = { [weak self] urls in self?.shelfPreview.show(urls) }
         model.onExpand = { [weak self] in self?.show() }
         model.onPreview = { [weak self] in self?.showPreview() }
         model.onCollapse = { [weak self] in self?.collapse() }
@@ -60,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.syncAudio()
             self.model.saveShelf()
             self.model.mediaError = false
+            if !self.prefs.activityCards { self.activityPresenter.dismiss() }
         }
         model.$playing.combineLatest(model.$session.map { $0.hasActivity }, model.$awakeUntil.map { $0 != nil })
             .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 }
@@ -96,6 +113,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pointerTimer = timer; RunLoop.main.add(timer, forMode: .common)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
+            if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
+            if let self, event.window === self.panel, self.model.presentation == .full, self.model.tab == 2,
+               !(self.panel.firstResponder is NSTextView) {
+                if event.keyCode == 49 { self.model.previewSelection(); return nil }
+                if event.keyCode == 0, event.modifierFlags.contains(.command) { self.model.shelfSelection = Set(self.model.files); return nil }
+            }
             if event.keyCode == 53, event.window === self?.panel { self?.collapse(); return nil }
             return event
         }
@@ -114,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         animationUntil = .distantPast
         panel.setFrame(frame(presentation: model.presentation), display: true)
         model.contentVisible = model.expanded
+        activityPresenter.position(below: panel.frame)
     }
     func syncAudio() {
         model.syncAudio()
@@ -159,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.setFrame(self.frame(presentation: presentation), display: true)
             self.model.contentVisible = presentation != .compact
         }
+        activityPresenter.position(below: frame(presentation: presentation))
         if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }
     }
     func trackPointer() {
@@ -232,5 +257,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func quit() { NSApp.terminate(nil) }
     @objc func screenChanged() { configureScreen() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
-    func applicationWillTerminate(_ notification: Notification) { model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
+    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
 }

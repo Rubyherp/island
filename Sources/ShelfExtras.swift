@@ -1,0 +1,155 @@
+import AppKit
+import SwiftUI
+import QuickLookUI
+import QuickLookThumbnailing
+
+final class ShelfThumbnail: ObservableObject {
+    @Published var image: NSImage?
+    private var request: QLThumbnailGenerator.Request?
+    func load(_ url: URL) {
+        guard request == nil else { return }
+        image = NSWorkspace.shared.icon(forFile: url.path)
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: NSSize(width: 40, height: 40), scale: 2, representationTypes: .all)
+        self.request = request
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
+            DispatchQueue.main.async {
+                guard let self, self.request === request, let thumbnail else { return }
+                self.image = thumbnail.nsImage
+            }
+        }
+    }
+    func cancel() { if let request { QLThumbnailGenerator.shared.cancel(request) }; request = nil }
+    deinit { cancel() }
+}
+
+struct ShelfThumbnailView: View {
+    let url: URL
+    @StateObject private var thumbnail = ShelfThumbnail()
+    var body: some View {
+        Group {
+            if let image = thumbnail.image { Image(nsImage: image).resizable().scaledToFit() }
+            else { Image(systemName: "doc") }
+        }.frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 5))
+            .onAppear { thumbnail.load(url) }.onDisappear { thumbnail.cancel() }
+            .accessibilityHidden(true)
+    }
+}
+
+final class ShelfPreviewController: NSObject, ObservableObject, NSWindowDelegate {
+    @Published var urls: [URL] = []
+    @Published var index = 0
+    private(set) var window: NSWindow?
+    func show(_ urls: [URL]) {
+        close()
+        guard !urls.isEmpty else { return }
+        self.urls = urls; index = 0
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.title = "Shelf Preview"; window.delegate = self
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = NSHostingView(rootView: ShelfPreviewView(controller: self))
+        window.minSize = NSSize(width: 360, height: 260)
+        self.window = window; window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    func close() { window?.close(); window = nil; urls = []; index = 0 }
+    func windowWillClose(_ notification: Notification) { window = nil; urls = []; index = 0 }
+}
+
+struct NativeFilePreview: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> QLPreviewView {
+        let view = QLPreviewView(frame: .zero, style: .normal)!
+        view.autostarts = false; view.shouldCloseWithWindow = false
+        view.previewItem = url as NSURL
+        return view
+    }
+    func updateNSView(_ view: QLPreviewView, context: Context) {
+        if view.previewItem?.previewItemURL != url { view.previewItem = url as NSURL }
+    }
+    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) { view.close() }
+}
+
+struct ShelfPreviewView: View {
+    @ObservedObject var controller: ShelfPreviewController
+    var body: some View {
+        VStack(spacing: 0) {
+            if controller.urls.indices.contains(controller.index) {
+                let url = controller.urls[controller.index]
+                HStack {
+                    Text(url.lastPathComponent).lineLimit(1)
+                    Spacer()
+                    Button { controller.index -= 1 } label: { Image(systemName: "chevron.left") }.disabled(controller.index == 0).accessibilityLabel("Previous preview")
+                    Text("\(controller.index + 1) / \(controller.urls.count)").monospacedDigit()
+                    Button { controller.index += 1 } label: { Image(systemName: "chevron.right") }.disabled(controller.index + 1 >= controller.urls.count).accessibilityLabel("Next preview")
+                    Button("Open") { NSWorkspace.shared.open(url) }
+                }.padding(12)
+                NativeFilePreview(url: url).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).environment(\.colorScheme, .dark)
+    }
+}
+
+struct ShelfAirDropButton: NSViewRepresentable {
+    @ObservedObject var model: IslandState
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "AirDrop", target: context.coordinator, action: #selector(Coordinator.show(_:)))
+        button.bezelStyle = .rounded; button.controlSize = .small; button.font = .systemFont(ofSize: 10)
+        button.image = NSImage(systemSymbolName: "airdrop", accessibilityDescription: nil)
+        return button
+    }
+    func updateNSView(_ view: NSButton, context: Context) {
+        view.isEnabled = !model.selectedFiles.isEmpty
+        view.setAccessibilityLabel("AirDrop selected files")
+    }
+    final class Coordinator: NSObject, NSSharingServicePickerDelegate {
+        let model: IslandState
+        var picker: NSSharingServicePicker?
+        init(_ model: IslandState) { self.model = model }
+        @objc func show(_ sender: NSButton) {
+            let files = model.availableSelection()
+            guard !files.isEmpty else { return }
+            model.interacting = true
+            let picker = NSSharingServicePicker(items: files)
+            self.picker = picker; picker.delegate = self
+            picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        }
+        func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, sharingServicesForItems items: [Any], proposedSharingServices proposedServices: [NSSharingService]) -> [NSSharingService] {
+            guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: items) else { return [] }
+            return [service]
+        }
+        @available(macOS 15.0, *)
+        func sharingServicePickerCollaborationModeRestrictions(_ sharingServicePicker: NSSharingServicePicker) -> [NSSharingServicePicker.CollaborationModeRestriction]? {
+            [NSSharingServicePicker.CollaborationModeRestriction(disabledMode: .collaborate)]
+        }
+        func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+            model.interacting = false; picker = nil
+        }
+    }
+}
+
+extension IslandState {
+    var selectedFiles: [URL] { files.filter { shelfSelection.contains($0) } }
+    func selectFile(_ url: URL, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+        shelfSelection = ShelfSelection.select(url, files: files, selected: shelfSelection, anchor: shelfAnchor,
+                                               extend: modifiers.contains(.shift), toggle: modifiers.contains(.command))
+        if !modifiers.contains(.shift) { shelfAnchor = url }
+        onShelfFocus?()
+    }
+    func availableSelection() -> [URL] {
+        let selected = selectedFiles
+        let available = selected.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if available.count != selected.count { notice = "Some selected files moved or are unavailable." }
+        return available
+    }
+    func previewSelection() {
+        if shelfSelection.isEmpty, let first = files.first { shelfSelection = [first]; shelfAnchor = first }
+        let available = availableSelection()
+        if !available.isEmpty { onShelfPreview?(available) }
+    }
+    func removeSelection() {
+        let selected = shelfSelection
+        files.removeAll { selected.contains($0) }
+        for url in selected { fileIcons.removeValue(forKey: url) }
+        shelfSelection = []; shelfAnchor = nil; saveShelf()
+    }
+}
