@@ -1,0 +1,119 @@
+import Foundation
+
+@main
+struct CoreTests {
+    static func main() throws {
+        assert(QuickControl.normalizedOrder(["output", "output", "unknown", "volume"]) == ["output", "volume", "focus", "awake", "notes", "shortcuts"])
+        var activity = FocusSession()
+        assert(!activity.hasActivity)
+        let activityStart = Date(timeIntervalSince1970: 1000)
+        activity.toggle(now: activityStart)
+        assert(activity.hasActivity)
+        activity.toggle(now: activityStart.addingTimeInterval(10))
+        assert(!activity.running && activity.hasActivity, "Paused progress stays available beside music")
+        activity.reset(minutes: 25); assert(!activity.hasActivity)
+        let analyzer = SpectrumAnalyzer()
+        let silence = [Float](repeating: 0, count: SpectrumAnalyzer.size)
+        assert(analyzer.consume(silence, sampleRate: 48000)!.allSatisfy { $0 == 0 })
+        for frequency in [90.0, 1000.0, 8000.0] {
+            let meter = SpectrumAnalyzer()
+            let tone = (0..<SpectrumAnalyzer.size).map { Float(0.5 * sin(2 * Double.pi * frequency * Double($0) / 48000)) }
+            let bands = meter.consume(tone, sampleRate: 48000)!
+            let peak = bands.indices.max(by: { bands[$0] < bands[$1] })!
+            assert(frequency >= SpectrumAnalyzer.edges[peak] && frequency < SpectrumAnalyzer.edges[peak + 1], "Tone must appear in its measured frequency band")
+            assert(bands[peak] > 0.5)
+            var decayed = bands
+            for _ in 0..<20 { decayed = meter.consume(silence, sampleRate: 48000)! }
+            assert(decayed.allSatisfy { $0 == 0 }, "Silence must settle to zero")
+        }
+        let splitMeter = SpectrumAnalyzer()
+        assert(splitMeter.consume(Array(silence.prefix(1000)), sampleRate: 44100) == nil)
+        assert(splitMeter.consume(Array(silence.prefix(1048)), sampleRate: 44100) != nil)
+        print("PASS: real PCM frequency bands, silence, release decay and split audio buffers")
+        let preset = FocusPreset(id: "test", name: "  ", minutes: -4).validated
+        assert(preset.name == "Focus" && preset.minutes == 1)
+        assert(FocusPreset(id: "test", name: String(repeating: "x", count: 40), minutes: 999).validated.minutes == 180)
+        assert(FocusPreset(id: "test", name: String(repeating: "x", count: 40), minutes: 999).validated.name.count == 18)
+        assert(FocusPreset.defaults(focusMinutes: 45).map(\.minutes) == [5, 45, 50])
+        var immediateHover = HoverIntent()
+        assert(immediateHover.action(inside: false, expanded: true, held: false, hoverEnabled: true, now: 1, openDelay: 0, closeDelay: 0) == false)
+        assert(immediateHover.action(inside: false, expanded: true, held: true, hoverEnabled: true, now: 2, openDelay: 0, closeDelay: 0) == nil)
+        print("PASS: preset bounds, migration defaults, instant exit and pinned hold")
+        var hover = HoverIntent()
+        func action(_ inside: Bool, _ expanded: Bool, _ held: Bool, _ time: Double, enabled: Bool = true) -> Bool? {
+            hover.action(inside: inside, expanded: expanded, held: held, hoverEnabled: enabled, now: time, openDelay: 0.2, closeDelay: 0.7)
+        }
+        assert(action(true, false, false, 0) == nil)
+        assert(action(false, false, false, 0.1) == nil)
+        assert(action(true, false, false, 0.2) == nil) // fast pass must not open
+        assert(action(true, false, false, 0.41) == true)
+        assert(action(false, true, false, 1) == nil)
+        assert(action(true, true, false, 1.3) == nil) // reenter cancels dismissal
+        assert(action(false, true, false, 2) == nil)
+        assert(action(false, true, false, 2.71) == false)
+        assert(action(false, true, true, 3) == nil) // pin / drag / typing holds
+        assert(action(false, true, false, 4) == nil) // a full delay after release
+        assert(action(false, true, false, 4.71) == false)
+        hover.suppressUntilExit = true
+        assert(action(true, false, false, 5) == nil)
+        assert(action(true, false, false, 6) == nil) // explicit close cannot reopen in place
+        assert(action(false, false, false, 7) == nil)
+        assert(action(true, false, false, 8) == nil)
+        assert(action(true, false, false, 8.3) == true)
+        hover = HoverIntent()
+        assert(action(true, false, false, 9, enabled: false) == nil)
+        assert(action(true, false, false, 10, enabled: false) == nil)
+
+        let now = Date(timeIntervalSince1970: 1000)
+        var session = FocusSession()
+        session.reset(minutes: 5)
+        session.toggle(now: now)
+        assert(session.running && session.remaining == 300)
+        assert(!session.tick(now: now.addingTimeInterval(10.2)))
+        assert(session.remaining == 290)
+        session.toggle(now: now.addingTimeInterval(20))
+        assert(!session.running && session.remaining == 280)
+        session.toggle(now: now.addingTimeInterval(40))
+        assert(session.deadline == now.addingTimeInterval(320))
+        let saved = try JSONEncoder().encode(session)
+        var restored = try JSONDecoder().decode(FocusSession.self, from: saved)
+        assert(restored.tick(now: now.addingTimeInterval(400))) // sleep/relaunch past deadline
+        assert(restored.remaining == 0 && !restored.running)
+        assert(!restored.tick(now: now.addingTimeInterval(401))) // complete only once
+        restored.toggle(now: now)
+        assert(restored.remaining == 300)
+        restored.reset(minutes: 50)
+        assert(restored.progress == 1 && !restored.running)
+        let separator = MediaSnapshot.separator
+        let playingFields = ["Song\nWith a newline", "Artist", "Album", "playing", "TRACK-1"]
+        let snapshot = MediaSnapshot(playingFields.joined(separator: separator))!
+        assert(snapshot.title == "Song\nWith a newline" && snapshot.playing)
+        let pausedFields = [playingFields[0], "Artist", "Album", "paused", "TRACK-1"]
+        assert(MediaSnapshot(pausedFields.joined(separator: separator))!.key == snapshot.key)
+        let changedAlbum = [playingFields[0], "Artist", "Different Album", "playing", "TRACK-1"]
+        assert(MediaSnapshot(changedAlbum.joined(separator: separator))!.key != snapshot.key)
+        assert(MediaSnapshot("stopped") == nil)
+        assert(MediaSnapshot(["", "", "", "playing", ""].joined(separator: separator)) == nil)
+        var gesture = MusicGesture()
+        func gestureEvent(_ dx: Double, _ dy: Double, _ now: Double, began: Bool = false, ended: Bool = false, momentum: Bool = false, volume: Bool = true, tracks: Bool = true, reverseV: Bool = false, reverseT: Bool = false) -> MusicGesture.Action? {
+            gesture.consume(dx: dx, dy: dy, began: began, ended: ended, momentum: momentum, now: now, sensitivity: 1, volumeEnabled: volume, tracksEnabled: tracks, reverseVolume: reverseV, reverseTracks: reverseT)
+        }
+        assert(gestureEvent(4, 3, 0, began: true) == nil) // diagonal noise
+        assert(gestureEvent(70, 1, 0.01) == .next)
+        assert(gestureEvent(90, 0, 0.02) == nil) // one skip per swipe
+        assert(gestureEvent(90, 0, 0.4, momentum: true) == nil) // inertia never skips
+        assert(gestureEvent(-70, 0, 1, began: true) == .previous)
+        assert(gestureEvent(70, 0, 2, began: true, reverseT: true) == .previous)
+        assert(gestureEvent(70, 0, 3, began: true, tracks: false) == nil)
+        if case .volume(let delta) = gestureEvent(0, 10, 4, began: true) { assert(abs(delta - 1.8) < 0.00001) } else { assertionFailure("Expected volume adjustment") }
+        assert(gestureEvent(0, 10, 4.01, momentum: true) == nil)
+        assert(gestureEvent(0, 10, 5, began: true, volume: false) == nil)
+        if case .volume(let delta) = gestureEvent(0, 10, 6, began: true, reverseV: true) { assert(abs(delta + 1.8) < 0.00001) } else { assertionFailure("Expected reversed volume") }
+        assert(gestureEvent(80, 0, 6.01) == nil) // locked vertical axis cannot become track skip
+        _ = gestureEvent(0, 0, 6.02, ended: true)
+        assert(gestureEvent(70, 0, 6.03, began: true) == .next)
+        print("PASS: gesture thresholds, axis lock, one skip per swipe, momentum rejection, direction and disabled controls")
+        print("PASS: media parsing and artwork identity")
+        print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
+    }
+}

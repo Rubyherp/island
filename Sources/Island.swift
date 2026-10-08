@@ -1,0 +1,236 @@
+import AppKit
+import SwiftUI
+import QuartzCore
+import Combine
+
+#if !ISLAND_LAYOUT_TESTS
+@main
+struct IslandMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+        withExtendedLifetime(delegate) {}
+    }
+}
+
+#endif
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let prefs = Preferences()
+    lazy var model = IslandState(prefs: prefs)
+    var panel: IslandPanel!
+    var settingsWindow: NSWindow?
+    var statusItem: NSStatusItem!
+    var pointerTimer: Timer?
+    var monitor: Any?
+    var intent = HoverIntent()
+    var musicGesture = MusicGesture()
+    var animationUntil = Date.distantPast
+    var showUntil = Date.distantPast
+    var transition = 0
+    var subscriptions = Set<AnyCancellable>()
+    let bodyHeight: CGFloat = 240
+    var screen: NSScreen? {
+        if let selected = NSScreen.screens.first(where: { Self.id($0) == prefs.screenID }) { return selected }
+        return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first
+    }
+    static func id(_ screen: NSScreen) -> String { (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "auto" }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Reopening a second copy should reveal the running app, not create overlapping islands.
+        if let other = NSRunningApplication.runningApplications(withBundleIdentifier: "local.island.desktop").first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+            other.activate(options: []); NSApp.terminate(nil); return
+        }
+        if let iconURL = Bundle.main.url(forResource: "Island", withExtension: "icns") {
+            NSApp.applicationIconImage = NSImage(contentsOf: iconURL)
+        }
+        model.tab = prefs.visibleTabs.first ?? 0
+        panel = makeIslandPanel(model: model, prefs: prefs)
+        model.onExpand = { [weak self] in self?.show() }
+        model.onPreview = { [weak self] in self?.showPreview() }
+        model.onCollapse = { [weak self] in self?.collapse() }
+        model.onSettings = { [weak self] in self?.settings() }
+        prefs.onChange = { [weak self] in
+            guard let self else { return }
+            if !self.prefs.visibleTabs.contains(self.model.tab) { self.model.selectTab(self.prefs.visibleTabs.first ?? 0) }
+            self.configureScreen()
+            self.syncAudio()
+            self.model.saveShelf()
+            self.model.mediaError = false
+        }
+        model.$playing.combineLatest(model.$session.map { $0.hasActivity }, model.$awakeUntil.map { $0 != nil })
+            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 }
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                self?.configureScreen(); self?.syncAudio()
+            }.store(in: &subscriptions)
+        model.$player.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncAudio() }.store(in: &subscriptions)
+        DispatchQueue.main.async { [weak self] in self?.model.requestMediaRefresh() }
+        configureScreen()
+        panel.orderFrontRegardless()
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "capsule.inset.filled", accessibilityDescription: "Island")
+        let menu = NSMenu()
+        let entries: [(String, Selector, String)] = [
+            ("Show Island", #selector(show), ""), ("Show Preview", #selector(showPreview), ""), ("Pin / unpin Island", #selector(pin), ""),
+            ("Settings…", #selector(settings), ","), ("Quit Island", #selector(quit), "q")]
+        for (title, action, key) in entries { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self }
+        statusItem.menu = menu
+        let appMenu = NSMenu(); let submenu = NSMenu(); let top = NSMenuItem(); top.submenu = submenu; appMenu.addItem(top)
+        for (title, action, key) in [("Show Island", #selector(show), "i"), ("Show Preview", #selector(showPreview), "p"), ("Pin / unpin Island", #selector(pin), "P")] {
+            let item = submenu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self
+        }
+        let settingsItem = submenu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ","); settingsItem.target = self
+        let quitItem = submenu.addItem(withTitle: "Quit Island", action: #selector(quit), keyEquivalent: "q"); quitItem.target = self
+        let edit = NSMenu(title: "Edit")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit; appMenu.addItem(editItem)
+        for (title, selector, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
+        }
+        NSApp.mainMenu = appMenu
+        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in self?.trackPointer() }
+        pointerTimer = timer; RunLoop.main.add(timer, forMode: .common)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+            if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
+            if event.keyCode == 53, event.window === self?.panel { self?.collapse(); return nil }
+            return event
+        }
+        model.$dropTarget.removeDuplicates().sink { [weak self] targeted in
+            if targeted { self?.model.tab = 2; self?.show() }
+        }.store(in: &subscriptions)
+    }
+    func configureScreen() {
+        guard let screen, panel != nil else { return }
+        let inset = max(30, screen.safeAreaInsets.top)
+        model.topInset = inset
+        model.hasNotch = screen.safeAreaInsets.top > 0
+        model.nativeNotchWidth = Self.restingWidth(for: screen)
+        model.compactWidth = model.nativeNotchWidth + (model.hasNotch && model.showsCompactActivity ? model.wingWidth * 2 : 0)
+        transition += 1
+        animationUntil = .distantPast
+        panel.setFrame(frame(presentation: model.presentation), display: true)
+        model.contentVisible = model.expanded
+    }
+    func syncAudio() {
+        model.syncAudio()
+    }
+    static func restingWidth(for screen: NSScreen) -> CGFloat {
+        if screen.safeAreaInsets.top > 0,
+           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea,
+           right.minX > left.maxX {
+            return right.minX - left.maxX
+        }
+        return 192
+    }
+    func frame(presentation: IslandPresentation) -> NSRect {
+        guard let screen else { return .zero }
+        let w: CGFloat
+        let h: CGFloat
+        switch presentation {
+        case .compact: w = model.compactWidth; h = model.topInset
+        case .preview: w = prefs.previewWidth; h = model.topInset + 116
+        case .full: w = prefs.fullWidth; h = model.topInset + bodyHeight
+        }
+        return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
+    }
+    func setPresentation(_ presentation: IslandPresentation) {
+        guard model.presentation != presentation else { return }
+        let opening = presentation.rawValue > model.presentation.rawValue
+        transition += 1
+        let revision = transition
+        let duration = prefs.transitionDuration(expanding: opening)
+        animationUntil = Date().addingTimeInterval(duration == 0 ? 0 : duration + 0.08)
+        model.contentVisible = presentation != .compact
+        model.hoveredTab = nil; model.tabHoverWork?.cancel()
+        model.presentation = presentation
+        model.feedback(.expansion)
+        if presentation != .full { panel.makeFirstResponder(nil); panel.resignKey() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+            if duration == 0 { panel.setFrame(frame(presentation: presentation), display: true) }
+            else { panel.animator().setFrame(frame(presentation: presentation), display: true) }
+        } completionHandler: { [weak self] in
+            guard let self, self.transition == revision else { return }
+            self.panel.setFrame(self.frame(presentation: presentation), display: true)
+            self.model.contentVisible = presentation != .compact
+        }
+        if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }
+    }
+    func trackPointer() {
+        guard panel != nil, Date() >= animationUntil else { return }
+        let point = NSEvent.mouseLocation
+        let hitRect = panel.frame.insetBy(dx: model.expanded ? -7 : 0, dy: model.expanded ? -7 : 0)
+        let editing = panel.isKeyWindow && panel.firstResponder is NSTextView
+        let held = model.pinned || model.interacting || model.dropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
+        if let action = intent.action(inside: hitRect.contains(point), expanded: model.expanded, held: held, hoverEnabled: prefs.hoverEnabled, now: Date.timeIntervalSinceReferenceDate, openDelay: prefs.openDelay, closeDelay: prefs.closingDelay) {
+            setPresentation(action ? (prefs.hoverPreview ? .preview : .full) : .compact)
+        }
+    }
+    func handleScroll(_ event: NSEvent) -> Bool {
+        guard event.window === panel, prefs.scrollVolume || prefs.swipeTracks else { return false }
+        if model.presentation == .preview {
+            guard !model.player.isEmpty else { return false }
+        } else if model.presentation == .full {
+            // Only the music body/footer, never tabs, notes, shelf or Settings.
+            let distanceFromTop = panel.frame.height - event.locationInWindow.y
+            guard model.tab == 1, distanceFromTop >= model.topInset + 86 else { return false }
+        } else if !prefs.compactGestures { return false }
+        if event.phase.contains(.cancelled) { musicGesture.reset(); return true }
+        let natural = event.isDirectionInvertedFromDevice ? -1.0 : 1.0
+        let scale = event.hasPreciseScrollingDeltas ? 1.0 : 10.0
+        let action = musicGesture.consume(dx: Double(event.scrollingDeltaX) * natural * scale,
+                                          dy: Double(event.scrollingDeltaY) * natural * scale,
+                                          began: event.phase.contains(.began),
+                                          ended: event.phase.contains(.ended) || event.phase.contains(.cancelled),
+                                          momentum: !event.momentumPhase.isEmpty,
+                                          now: event.timestamp,
+                                          sensitivity: prefs.gestureSensitivity,
+                                          volumeEnabled: prefs.scrollVolume,
+                                          tracksEnabled: prefs.swipeTracks,
+                                          reverseVolume: prefs.reverseVolume,
+                                          reverseTracks: prefs.reverseTracks)
+        showUntil = Date().addingTimeInterval(1.2)
+        switch action {
+        case .volume(let delta):
+            guard model.volumeAvailable else { model.showGestureHint("This output has fixed volume"); return true }
+            model.setVolume(model.volume + delta)
+            model.showGestureHint("Volume \(Int(model.volume))%")
+        case .next, .previous:
+            guard !model.player.isEmpty, !model.mediaError else { model.showGestureHint("Open Music to connect your player"); return true }
+            let next = action == .next
+            model.media(next ? "next track" : "previous track")
+            model.showGestureHint(next ? "Next track" : "Previous track")
+        case nil: break
+        }
+        return true
+    }
+    @objc func show() {
+        showUntil = Date().addingTimeInterval(prefs.instantClose ? prefs.motionDuration + 0.08 : 2)
+        setPresentation(.full); panel.orderFrontRegardless()
+    }
+    @objc func showPreview() {
+        showUntil = Date().addingTimeInterval(1)
+        setPresentation(.preview); panel.orderFrontRegardless()
+    }
+    func collapse() { model.pinned = false; intent.suppressUntilExit = true; showUntil = .distantPast; setPresentation(.compact) }
+    @objc func pin() { model.pinned.toggle(); if model.pinned { show() } }
+    @objc func settings() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.title = "Island Settings"; window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: SettingsView(model: model, prefs: prefs))
+            window.center(); settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    @objc func quit() { NSApp.terminate(nil) }
+    @objc func screenChanged() { configureScreen() }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
+    func applicationWillTerminate(_ notification: Notification) { model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
+}

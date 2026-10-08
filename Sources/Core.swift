@@ -1,0 +1,139 @@
+import Foundation
+
+enum IslandPresentation: Int { case compact, preview, full }
+
+enum QuickControl: String, CaseIterable, Identifiable {
+    case volume, output, focus, awake, notes, shortcuts
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .volume: return "Volume"
+        case .output: return "Sound output"
+        case .focus: return "Focus timer"
+        case .awake: return "Keep Awake"
+        case .notes: return "Quick note"
+        case .shortcuts: return "Apple Shortcut"
+        }
+    }
+    static func normalizedOrder(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return (values + allCases.map(\.rawValue)).filter { QuickControl(rawValue: $0) != nil && seen.insert($0).inserted }
+    }
+}
+
+struct FocusPreset: Codable, Identifiable, Equatable {
+    let id: String
+    var name: String
+    var minutes: Int
+    static func defaults(focusMinutes: Int) -> [FocusPreset] {
+        [FocusPreset(id: "break", name: "Break", minutes: 5),
+         FocusPreset(id: "focus", name: "Focus", minutes: focusMinutes),
+         FocusPreset(id: "deep", name: "Deep work", minutes: 50)]
+    }
+    var validated: FocusPreset {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return FocusPreset(id: id, name: trimmed.isEmpty ? "Focus" : String(trimmed.prefix(18)), minutes: min(180, max(1, minutes)))
+    }
+}
+
+/// Pointer intent is independent of SwiftUI layout changes during an animation.
+struct HoverIntent {
+    var entered: TimeInterval?
+    var exited: TimeInterval?
+    var suppressUntilExit = false
+
+    mutating func action(inside: Bool, expanded: Bool, held: Bool, hoverEnabled: Bool,
+                         now: TimeInterval, openDelay: TimeInterval, closeDelay: TimeInterval) -> Bool? {
+        if inside {
+            exited = nil
+            guard !expanded, !held, hoverEnabled, !suppressUntilExit else { entered = nil; return nil }
+            if entered == nil { entered = now }
+            return now - entered! >= openDelay ? true : nil
+        }
+        entered = nil
+        suppressUntilExit = false
+        guard expanded, !held else { exited = nil; return nil }
+        if exited == nil { exited = now }
+        return now - exited! >= closeDelay ? false : nil
+    }
+}
+
+struct FocusSession: Codable {
+    var duration: Int = 25 * 60
+    var remaining: Int = 25 * 60
+    var deadline: Date?
+    var running: Bool { deadline != nil }
+    var hasActivity: Bool { running || (remaining > 0 && remaining < duration) }
+    var progress: Double { min(1, max(0, Double(remaining) / Double(max(1, duration)))) }
+
+    mutating func reset(minutes: Int) {
+        duration = max(1, minutes) * 60
+        remaining = duration
+        deadline = nil
+    }
+    mutating func toggle(now: Date) {
+        if deadline != nil { _ = tick(now: now); deadline = nil }
+        else { if remaining <= 0 { remaining = duration }; deadline = now.addingTimeInterval(Double(remaining)) }
+    }
+    @discardableResult mutating func tick(now: Date) -> Bool {
+        guard let end = deadline else { return false }
+        remaining = max(0, Int(ceil(end.timeIntervalSince(now))))
+        if remaining == 0 { deadline = nil; return true }
+        return false
+    }
+}
+
+struct MediaSnapshot {
+    static let separator = "\u{1F}"
+    let title: String
+    let artist: String
+    let album: String
+    let playing: Bool
+    let id: String
+    var key: String { [id, title, artist, album].joined(separator: Self.separator) }
+    init?(_ text: String) {
+        let fields = text.components(separatedBy: Self.separator)
+        guard fields.count == 5, !fields[0].isEmpty else { return nil }
+        title = fields[0]; artist = fields[1]; album = fields[2]
+        playing = fields[3] == "playing"; id = fields[4]
+    }
+}
+
+/// One axis per gesture; momentum cannot skip extra tracks or keep raising volume.
+struct MusicGesture {
+    enum Action: Equatable { case volume(Double), next, previous }
+    enum Axis { case horizontal, vertical }
+    var axis: Axis?
+    var x = 0.0
+    var y = 0.0
+    var fired = false
+    var lastTime = -Double.infinity
+    mutating func reset() { axis = nil; x = 0; y = 0; fired = false }
+    mutating func consume(dx: Double, dy: Double, began: Bool, ended: Bool, momentum: Bool,
+                          now: Double, sensitivity: Double, volumeEnabled: Bool,
+                          tracksEnabled: Bool, reverseVolume: Bool, reverseTracks: Bool) -> Action? {
+        guard !momentum else { return nil }
+        if began || now - lastTime > 0.22 { reset() }
+        lastTime = now
+        defer { if ended { reset() } }
+        let dx = reverseTracks ? -dx : dx
+        let dy = reverseVolume ? -dy : dy
+        x += dx; y += dy
+        if axis == nil {
+            if abs(x) >= 7 && abs(x) > abs(y) * 1.35 { axis = .horizontal }
+            else if abs(y) >= 7 && abs(y) > abs(x) * 1.35 { axis = .vertical }
+        }
+        switch axis {
+        case .horizontal:
+            guard tracksEnabled, !fired, abs(x) >= 65 / max(0.4, sensitivity) else { return nil }
+            fired = true
+            return x > 0 ? .next : .previous
+        case .vertical:
+            guard volumeEnabled else { return nil }
+            let delta = y * 0.18 * sensitivity
+            y = 0
+            return delta == 0 ? nil : .volume(delta)
+        case nil: return nil
+        }
+    }
+}

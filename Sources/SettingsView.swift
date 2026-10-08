@@ -1,0 +1,274 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var model: IslandState
+    @ObservedObject var prefs: Preferences
+    private let sections: [(String, String, Color)] = [
+        ("General", "slider.horizontal.3", .blue),
+        ("Appearance", "paintpalette.fill", .purple),
+        ("Layout", "square.grid.2x2.fill", .indigo),
+        ("Now Playing", "music.note", .pink),
+        ("Gestures", "hand.draw.fill", .cyan),
+        ("Haptics", "waveform.path", .orange),
+        ("Focus & Shelf", "square.stack.3d.up.fill", .green)
+    ]
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(model.settingsSection).font(.system(size: 25, weight: .bold))
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: sections.first(where: { $0.0 == model.settingsSection })?.1 ?? "gearshape")
+                        .font(.system(size: 23)).foregroundStyle(prefs.color)
+                        .frame(width: 48, height: 48).background(prefs.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+                }.padding(26)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if model.settingsSection == "Appearance" || model.settingsSection == "General" { preview }
+                        contents
+                    }.padding(.horizontal, 26).padding(.bottom, 24)
+                }.id(model.settingsSection)
+                HStack {
+                    Circle().fill(prefs.color).frame(width: 5, height: 5)
+                    Text("Changes apply immediately").font(.system(size: 10))
+                    Spacer()
+                    Text("On this Mac").font(.system(size: 10))
+                }.foregroundStyle(.secondary).padding(.horizontal, 26).padding(.vertical, 14)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.frame(width: 780, height: 600)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.colorScheme, .dark).tint(prefs.color)
+    }
+    var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Island").font(.system(size: 21, weight: .semibold))
+                    Text("Make it feel like you.").font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }.padding(.horizontal, 20).padding(.top, 29).padding(.bottom, 32)
+            Text("PREFERENCES").font(.system(size: 9, weight: .semibold)).tracking(1.3).foregroundStyle(.secondary).padding(.horizontal, 23).padding(.bottom, 10)
+            ForEach(sections, id: \.0) { title, icon, color in
+                Button { model.settingsSection = title } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 26, height: 26).background(color.gradient, in: RoundedRectangle(cornerRadius: 7))
+                        Text(title).font(.system(size: 12, weight: model.settingsSection == title ? .semibold : .regular))
+                        Spacer()
+                    }.padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(model.settingsSection == title ? .white.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 3)
+            }
+            Spacer()
+            VStack(alignment: .leading, spacing: 5) {
+                Text("ISLAND 1.9.1").font(.system(size: 9, weight: .semibold)).tracking(1.6)
+                Text("Local. Quiet. Yours.").font(.system(size: 10))
+            }.foregroundStyle(.secondary).padding(23)
+        }.frame(width: 200).frame(maxHeight: .infinity)
+            .background(.white.opacity(0.025))
+    }
+    var subtitle: String {
+        switch model.settingsSection {
+        case "Appearance": return "A small space. Your own style."
+        case "Layout": return "Your controls, in your order."
+        case "Now Playing": return "Your music, always within reach."
+        case "Gestures": return "A swipe, a scroll, and you're in control."
+        case "Haptics": return "Subtle feedback you can feel."
+        case "Focus & Shelf": return "Keep your time and your files close."
+        default: return "Fine-tune how Island fits into your day."
+        }
+    }
+    var preview: some View {
+        VStack(spacing: 12) {
+            UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15).fill(.black)
+                .frame(width: model.compactWidth, height: model.topInset)
+            Text(model.hasNotch ? "MATCHED TO YOUR MAC’S NOTCH" : "YOUR ISLAND").font(.system(size: 8, weight: .medium)).tracking(2).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity).padding(.bottom, 16)
+            .background(LinearGradient(colors: [prefs.color.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 12))
+    }
+    @ViewBuilder var contents: some View {
+        switch model.settingsSection {
+        case "Layout": layoutSettings
+        case "Appearance":
+            card("PERSONALIZATION") {
+                row("Accent color", detail: "Used for controls, highlights, and your notch.") {
+                    Picker("Accent color", selection: $prefs.accent) { ForEach(["Mint", "Lilac", "Sky", "Peach"], id: \.self) { Text($0) } }.labelsHidden().frame(width: 110)
+                }
+                Divider()
+                row("Display", detail: "Choose where Island lives.") {
+                    Picker("Display", selection: $prefs.screenID) {
+                        Text("Automatic").tag("auto")
+                        ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(AppDelegate.id($0)) }
+                    }.labelsHidden().frame(width: 150)
+                }
+                Divider()
+                toggle("Battery percentage", detail: "Show charge status in the expanded panel.", value: $prefs.showBattery)
+                Divider()
+                toggle("Activity beside the notch", detail: "Small artwork and audio bars stay visible while music plays. Idle width still matches your notch.", value: $prefs.compactActivity)
+            }
+            card("MOTION") {
+                toggle("Reduce motion", detail: "System Reduce Motion is respected too.", value: $prefs.reduceMotion)
+                Divider()
+                seconds("Animation duration", value: $prefs.animationSpeed, range: 0...0.5)
+                Text("Set to zero for an instant resize.").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+        case "Now Playing":
+            card("SOUND OUTPUT") {
+                row("Playback device", detail: "Also available beside the volume slider in every tab.") {
+                    AudioOutputPicker(outputs: model.audioOutputs, model: model).frame(width: 170, height: 26)
+                }
+                Text("Choose a connected output. Each device keeps its own volume; some displays and digital outputs use hardware volume controls.").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            card("VISUALIZER") {
+                toggle("Beat-reactive audio", detail: "Analyze only the selected music player. Requires macOS audio-recording permission.", value: $prefs.beatReactive)
+                Divider()
+                row("Visualizer style", detail: "Responds to live frequency levels. Silence stays still; Reduce Motion is respected.") {
+                    Picker("Visualizer style", selection: $prefs.visualizerStyle) {
+                        ForEach(["Bars", "Wave", "Dots", "Off"], id: \.self) { Text($0) }
+                    }.labelsHidden().frame(width: 100)
+                }
+                AudioSpectrumStatus(spectrum: model.spectrum) {
+                    model.spectrum.retry(); model.syncAudio()
+                }
+                Text("Audio is analyzed in memory, never saved or uploaded. Your microphone and other apps are not captured. Protected playback may not supply audio.").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            card("PLAYER") {
+                row("Preferred player", detail: "Automatic prefers Spotify when both are open.") {
+                    Picker("Preferred player", selection: $prefs.preferredPlayer) { ForEach(["Automatic", "Music", "Spotify"], id: \.self) { Text($0 == "Music" ? "Apple Music" : $0).tag($0) } }.labelsHidden().frame(width: 125)
+                }
+            }
+            card("MUSIC AT A GLANCE") {
+                info("photo", "Album artwork", "Artwork and audio bars appear beside the notch during playback. Idle width still matches your Mac’s notch.")
+                Divider()
+                info("bolt.fill", "Live updates", "Track-change events refresh the panel, with polling as a fallback.")
+                Divider()
+                info("hand.draw", "Control with your trackpad", "Scroll for volume and swipe to skip. Customize the controls in Gestures.")
+                Button("Configure gestures →") { model.settingsSection = "Gestures" }.buttonStyle(.plain).foregroundStyle(prefs.color).font(.system(size: 12, weight: .medium))
+            }
+        case "Gestures":
+            card("MUSIC CONTROLS") {
+                toggle("Scroll to adjust volume", detail: "Two fingers up or down over the music area.", value: $prefs.scrollVolume)
+                Divider()
+                toggle("Swipe to skip tracks", detail: "Swipe right for next; left for previous.", value: $prefs.swipeTracks)
+                Divider()
+                toggle("Use gestures when collapsed", detail: "Keep the pointer over the compact notch.", value: $prefs.compactGestures)
+            }
+            card("FEEL & DIRECTION") {
+                row("Sensitivity", detail: "Lower values make gestures more deliberate.") {
+                    Slider(value: $prefs.gestureSensitivity, in: 0.4...2, step: 0.1).frame(width: 130)
+                    Text(String(format: "%.1f×", prefs.gestureSensitivity)).font(.system(size: 10)).monospacedDigit().frame(width: 30)
+                }
+                Divider()
+                toggle("Reverse volume scrolling", detail: "Flip the up/down mapping.", value: $prefs.reverseVolume)
+                Divider()
+                toggle("Reverse track swipes", detail: "Flip the left/right mapping.", value: $prefs.reverseTracks)
+            }
+            Text("Gestures work only over Island. Shelf, notes, and Settings keep their normal scrolling. Momentum is ignored, with one track change per swipe.").font(.system(size: 11)).foregroundStyle(.secondary)
+        case "Haptics":
+            card("TRACKPAD FEEDBACK") {
+                toggle("Enable haptics", detail: "Feel feedback on a compatible Force Touch trackpad.", value: $prefs.hapticsEnabled)
+                Divider()
+                row("Feedback style", detail: "Choose a native macOS haptic pattern.") {
+                    Picker("Feedback style", selection: $prefs.hapticStyle) { ForEach(["Subtle", "Crisp", "Firm"], id: \.self) { Text($0) } }.labelsHidden().frame(width: 105)
+                }.disabled(!prefs.hapticsEnabled)
+                Button { model.feedback(.control, test: true) } label: {
+                    Label("Try haptic feedback", systemImage: "hand.tap.fill").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(prefs.color.opacity(0.13), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(prefs.color)
+                }.buttonStyle(.plain).disabled(!prefs.hapticsEnabled)
+            }
+            card("WHEN TO RESPOND") {
+                toggle("Expand and collapse", detail: "A tap as the notch changes size.", value: $prefs.hapticExpansion)
+                Divider()
+                toggle("Tabs and controls", detail: "Feedback for tabs, timers, mute, and playback.", value: $prefs.hapticControls)
+                Divider()
+                toggle("Volume steps", detail: "A subtle tick at each five-percent boundary.", value: $prefs.hapticVolume)
+            }.disabled(!prefs.hapticsEnabled)
+            Text("macOS controls the physical feedback. Unsupported mice and trackpads remain silent; no sound is substituted.").font(.system(size: 11)).foregroundStyle(.secondary)
+        case "Focus & Shelf":
+            card("QUICK PRESETS") {
+                Text("Name your three shortcuts and choose their duration. Selecting one resets the timer, ready to start.").font(.system(size: 10)).foregroundStyle(.secondary)
+                ForEach(prefs.focusPresets.indices, id: \.self) { index in
+                    HStack(spacing: 12) {
+                        TextField("Preset name", text: Binding(get: { prefs.focusPresets[index].name }, set: { prefs.updatePreset(index, name: $0) }))
+                            .textFieldStyle(.roundedBorder).accessibilityLabel("Preset \(index + 1) name")
+                        Stepper(value: Binding(get: { prefs.focusPresets[index].minutes }, set: { prefs.updatePreset(index, minutes: $0) }), in: 1...180) {
+                            Text("\(prefs.focusPresets[index].minutes) min").monospacedDigit()
+                        }.frame(width: 105).accessibilityLabel("Preset \(index + 1) minutes")
+                    }.font(.system(size: 11))
+                }
+            }
+            card("FOCUS") {
+                row("Default session", detail: "Used when resetting the focus timer.") {
+                    Stepper(value: $prefs.focusMinutes, in: 1...120) { Text("\(prefs.focusMinutes) min").monospacedDigit() }.frame(width: 115)
+                }
+                Divider()
+                toggle("Completion sound", detail: "Play a sound when your session finishes.", value: $prefs.sound)
+            }
+            card("FILES & NOTES") {
+                toggle("Remember the shelf", detail: "Restore file shortcuts after quitting Island.", value: $prefs.rememberFiles)
+                Divider()
+                info("lock.fill", "Saved on this Mac", "Notes, settings, and timer state stay local. Removing a shelf shortcut never deletes the original file.")
+            }
+        default:
+            card("INTERACTION") {
+                toggle("Open on hover", detail: "Reveal Island when the pointer reaches the notch.", value: $prefs.hoverEnabled)
+                Divider()
+                toggle("Small hover preview", detail: "Hover for playback, volume, and sound output. Hover over expand for the full panel.", value: $prefs.hoverPreview)
+                Divider()
+                toggle("Switch tabs on hover", detail: "Pause over a tab or the preview expand button to open it.", value: $prefs.hoverTabs)
+                Divider()
+                seconds("Opening delay", value: $prefs.openDelay, range: 0...0.6)
+                Divider()
+                toggle("Instant closing", detail: "Skip the closing delay and animation. Pinned panels stay open.", value: $prefs.instantClose)
+                Divider()
+                seconds("Closing delay", value: $prefs.closeDelay, range: 0...2).disabled(prefs.instantClose)
+            }
+            card("A LITTLE TIP") {
+                info("pin.fill", "Keep Island open", "Pin the panel while you work. Use Escape or the chevron to collapse it.")
+            }
+        }
+    }
+    func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 9, weight: .semibold)).tracking(1.3).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 13, content: content).padding(16)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.045)))
+        }
+    }
+    func row<Content: View>(_ title: String, detail: String = "", @ViewBuilder control: () -> Content) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 12, weight: .medium))
+                if !detail.isEmpty { Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            control()
+        }.frame(minHeight: 29)
+    }
+    func toggle(_ title: String, detail: String, value: Binding<Bool>) -> some View {
+        row(title, detail: detail) { Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+    }
+    func seconds(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        row(title) {
+            Slider(value: value, in: range, step: 0.01).frame(width: 125)
+            Text(value.wrappedValue == 0 ? "Instant" : String(format: "%.2fs", value.wrappedValue)).font(.system(size: 10)).monospacedDigit().frame(width: 43)
+        }
+    }
+    func info(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: icon).foregroundStyle(prefs.color).frame(width: 19).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}

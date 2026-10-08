@@ -1,0 +1,488 @@
+import AppKit
+import SwiftUI
+import IOKit.ps
+
+final class Preferences: ObservableObject {
+    let store: UserDefaults
+    @Published var hoverEnabled: Bool { didSet { save() } }
+    @Published var hoverTabs: Bool { didSet { save() } }
+    @Published var openDelay: Double { didSet { save() } }
+    @Published var closeDelay: Double { didSet { save() } }
+    @Published var animationSpeed: Double { didSet { save() } }
+    @Published var reduceMotion: Bool { didSet { save() } }
+    @Published var accent: String { didSet { save() } }
+    @Published var focusMinutes: Int { didSet { save() } }
+    @Published var sound: Bool { didSet { save() } }
+    @Published var rememberFiles: Bool { didSet { save() } }
+    @Published var showBattery: Bool { didSet { save() } }
+    @Published var preferredPlayer: String { didSet { save() } }
+    @Published var screenID: String { didSet { save() } }
+    @Published var hapticsEnabled: Bool { didSet { save() } }
+    @Published var hapticExpansion: Bool { didSet { save() } }
+    @Published var hapticControls: Bool { didSet { save() } }
+    @Published var hapticVolume: Bool { didSet { save() } }
+    @Published var scrollVolume: Bool { didSet { save() } }
+    @Published var swipeTracks: Bool { didSet { save() } }
+    @Published var compactGestures: Bool { didSet { save() } }
+    @Published var reverseVolume: Bool { didSet { save() } }
+    @Published var reverseTracks: Bool { didSet { save() } }
+    @Published var gestureSensitivity: Double { didSet { save() } }
+    @Published var hapticStyle: String { didSet { save() } }
+    @Published var beatReactive: Bool { didSet { save() } }
+    @Published var compactActivity: Bool { didSet { save() } }
+    @Published var instantClose: Bool { didSet { save() } }
+    @Published var visualizerStyle: String { didSet { save() } }
+    @Published var focusPresets: [FocusPreset] { didSet { save() } }
+    @Published var hoverPreview: Bool { didSet { save() } }
+    @Published var previewWidth: Double { didSet { save() } }
+    @Published var fullWidth: Double { didSet { save() } }
+    @Published var controlOrder: [String] { didSet { save() } }
+    @Published var hiddenControls: [String] { didSet { save() } }
+    @Published var visibleTabs: [Int] { didSet { save() } }
+    @Published var shortcutName: String { didSet { save() } }
+    var controls: [QuickControl] { controlOrder.filter { !hiddenControls.contains($0) }.compactMap(QuickControl.init(rawValue:)) }
+    var onChange: (() -> Void)?
+    init(store: UserDefaults = .standard) {
+        self.store = store
+        store.register(defaults: ["hoverPreview": true, "previewWidth": 360.0, "fullWidth": 480.0])
+        hoverPreview = store.bool(forKey: "hoverPreview")
+        previewWidth = min(440, max(320, store.double(forKey: "previewWidth")))
+        fullWidth = min(600, max(480, store.double(forKey: "fullWidth")))
+        controlOrder = QuickControl.normalizedOrder(store.stringArray(forKey: "controlOrder") ?? [])
+        hiddenControls = store.stringArray(forKey: "hiddenControls") ?? ["notes", "shortcuts"]
+        let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? [0, 1, 2, 3]
+        let validTabs = Array(Set(savedTabs.filter { (0...3).contains($0) })).sorted()
+        visibleTabs = validTabs.isEmpty ? [0] : validTabs
+        shortcutName = store.string(forKey: "shortcutName") ?? ""
+        store.register(defaults: ["beatReactive": true, "compactActivity": true])
+        beatReactive = store.bool(forKey: "beatReactive")
+        compactActivity = store.bool(forKey: "compactActivity")
+        store.register(defaults: ["instantClose": true, "visualizerStyle": "Bars"])
+        instantClose = store.bool(forKey: "instantClose")
+        visualizerStyle = store.string(forKey: "visualizerStyle") ?? "Bars"
+        let savedPresets = store.data(forKey: "focusPresets").flatMap { try? JSONDecoder().decode([FocusPreset].self, from: $0) }
+        if let savedPresets, savedPresets.count == 3, Set(savedPresets.map(\.id)).count == 3 {
+            focusPresets = savedPresets.map(\.validated)
+        } else {
+            focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
+        }
+        store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
+        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto"])
+        hapticsEnabled = store.bool(forKey: "hapticsEnabled")
+        hapticExpansion = store.bool(forKey: "hapticExpansion")
+        hapticControls = store.bool(forKey: "hapticControls")
+        hapticVolume = store.bool(forKey: "hapticVolume")
+        scrollVolume = store.bool(forKey: "scrollVolume")
+        swipeTracks = store.bool(forKey: "swipeTracks")
+        compactGestures = store.bool(forKey: "compactGestures")
+        reverseVolume = store.bool(forKey: "reverseVolume")
+        reverseTracks = store.bool(forKey: "reverseTracks")
+        gestureSensitivity = store.double(forKey: "gestureSensitivity")
+        hapticStyle = store.string(forKey: "hapticStyle") ?? "Subtle"
+        // Apply the user's requested snappier interaction once; later choices persist.
+        if !store.bool(forKey: "snappyInteractionV1") {
+            store.set(0.0, forKey: "openDelay"); store.set(0.12, forKey: "animation")
+            store.set(true, forKey: "snappyInteractionV1")
+        }
+        hoverEnabled = store.bool(forKey: "hover")
+        hoverTabs = store.bool(forKey: "hoverTabs")
+        openDelay = store.double(forKey: "openDelay")
+        closeDelay = store.double(forKey: "closeDelay")
+        animationSpeed = store.double(forKey: "animation")
+        reduceMotion = store.bool(forKey: "reduceMotion")
+        accent = store.string(forKey: "accent") ?? "Mint"
+        focusMinutes = max(1, store.integer(forKey: "focusMinutes"))
+        sound = store.bool(forKey: "sound")
+        rememberFiles = store.bool(forKey: "rememberFiles")
+        showBattery = store.bool(forKey: "showBattery")
+        preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
+        screenID = store.string(forKey: "screenID") ?? "auto"
+    }
+    var color: Color {
+        switch accent {
+        case "Lilac": return Color(red: 0.77, green: 0.68, blue: 1)
+        case "Sky": return Color(red: 0.49, green: 0.77, blue: 1)
+        case "Peach": return Color(red: 1, green: 0.72, blue: 0.53)
+        default: return Color(red: 0.60, green: 0.96, blue: 0.78)
+        }
+    }
+    var motionDuration: Double { reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : animationSpeed }
+    var closingDelay: Double { instantClose ? 0 : closeDelay }
+    func transitionDuration(expanding: Bool) -> Double { !expanding && instantClose ? 0 : motionDuration }
+    func updatePreset(_ index: Int, name: String? = nil, minutes: Int? = nil) {
+        guard focusPresets.indices.contains(index) else { return }
+        var updated = focusPresets
+        if let name { updated[index].name = String(name.prefix(18)) }
+        if let minutes { updated[index].minutes = min(180, max(1, minutes)) }
+        focusPresets = updated
+    }
+    func save() {
+        store.set(hoverPreview, forKey: "hoverPreview")
+        store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
+        store.set(controlOrder, forKey: "controlOrder"); store.set(hiddenControls, forKey: "hiddenControls")
+        store.set(visibleTabs, forKey: "visibleTabs"); store.set(shortcutName, forKey: "shortcutName")
+        store.set(beatReactive, forKey: "beatReactive")
+        store.set(compactActivity, forKey: "compactActivity")
+        store.set(instantClose, forKey: "instantClose")
+        store.set(visualizerStyle, forKey: "visualizerStyle")
+        if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID]
+        for (key, value) in values { store.set(value, forKey: key) }
+        onChange?()
+    }
+}
+
+final class IslandState: ObservableObject {
+    let prefs: Preferences
+    @Published var presentation: IslandPresentation = .compact {
+        didSet { if presentation != .preview { cancelExpandHover() } }
+    }
+    var expanded: Bool {
+        get { presentation != .compact }
+        set { presentation = newValue ? .full : .compact }
+    }
+    @Published var contentVisible = false
+    @Published var pinned = false
+    @Published var interacting = false
+    @Published var dropTarget = false
+    @Published var compactWidth: CGFloat = 192
+    @Published var nativeNotchWidth: CGFloat = 192
+    var showsCompactActivity: Bool { prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil) }
+    var wingWidth: CGFloat { session.hasActivity ? 52 : 36 }
+    var displayTabs: [Int] { prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : (prefs.visibleTabs + [tab]).sorted() }
+    @Published var hasNotch = false
+    @Published var topInset: CGFloat = 34
+    @Published var settingsSection = "General"
+    var lastHaptic = Date.distantPast
+    @Published var gestureHint = ""
+    var gestureHintWork: DispatchWorkItem?
+    @Published var tab = 0
+    @Published var hoveredTab: Int?
+    var tabHoverWork: DispatchWorkItem?
+    @Published var hoveredExpand = false
+    var expandHoverWork: DispatchWorkItem?
+    static let hoverDwell = 0.16
+    var mediaObservers: [NSObjectProtocol] = []
+    var pendingMediaRefresh = false
+    var pendingMediaCommands: [(String, String)] = []
+    var mediaConnected = false
+    var mediaRevision = 0
+    @Published var battery = 100
+    @Published var charging = false
+    @Published var hasBattery = false
+    @Published var volume = 50.0
+    @Published var muted = false
+    @Published var volumeAvailable = false
+    @Published var session = FocusSession()
+    @Published var files: [URL] = []
+    @Published var note = "" { didSet { prefs.store.set(note, forKey: "quickNote") } }
+    @Published var notice = ""
+    @Published var player = ""
+    @Published var track = "Ready when you are"
+    @Published var artist = "Open Music or Spotify to connect"
+    @Published var playing = false
+    @Published var album = ""
+    @Published var artwork: NSImage?
+    @Published var playerIcon: NSImage?
+    var artworkKey = ""
+    var artworkBusy = false
+    var artworkAttempts = 0
+    var artworkRetryAfter = Date.distantPast
+    @Published var mediaError = false
+    @Published var awakeUntil: Date?
+    @Published var awakeMinutes = 0
+    @Published var completed = 0
+    var timer: Timer?
+    var onExpand: (() -> Void)?
+    var onSettings: (() -> Void)?
+    var onCollapse: (() -> Void)?
+    var onPreview: (() -> Void)?
+    var polls = 0
+    var mediaBusy = false
+    var lastVolumeWrite = Date.distantPast
+    var fileIcons: [URL: NSImage] = [:]
+    let spectrum = AudioSpectrum()
+    let audioOutputs = AudioOutputs()
+    let mediaBridge = MediaBridge()
+    let awakeService = AwakeService()
+    var activePlayers: [String] {
+        let ids = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)
+        return [("Spotify", "com.spotify.client"), ("Music", "com.apple.Music")].filter { ids.contains($0.1) }.map { $0.0 }
+    }
+    init(prefs: Preferences) {
+        self.prefs = prefs
+        audioOutputs.onChange = { [weak self] in
+            guard let self else { return }
+            self.refreshVolume(force: true)
+            self.spectrum.retry(); self.syncAudio()
+        }
+        note = prefs.store.string(forKey: "quickNote") ?? ""
+        completed = prefs.store.integer(forKey: "completed")
+        if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
+        else { session.reset(minutes: prefs.focusMinutes) }
+        if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
+        refreshBattery(); refreshVolume()
+        for name in ["com.apple.Music.playerInfo", "com.apple.iTunes.playerInfo", "com.spotify.client.PlaybackStateChanged"] {
+            let token = DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.mediaConnected else { return }
+                self.mediaRevision += 1
+                self.requestMediaRefresh()
+            }
+            mediaObservers.append(token)
+        }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    var clock: String { String(format: "%02d:%02d", session.remaining / 60, session.remaining % 60) }
+    func syncAudio() {
+        spectrum.update(player: player, playing: playing,
+                        enabled: prefs.beatReactive && prefs.visualizerStyle != "Off" && !prefs.reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+    func tick() {
+        if session.running {
+            if session.tick(now: Date()) {
+                completed += 1
+                prefs.store.set(completed, forKey: "completed")
+                if prefs.sound { NSSound.beep() }
+                notice = "Session complete. Time for a break."
+                onExpand?()
+            }
+            persistTimer()
+        }
+        if let end = awakeUntil {
+            awakeMinutes = max(0, Int(ceil(end.timeIntervalSinceNow / 60)))
+            if Date() >= end { stopAwake() }
+        }
+        polls += 1
+        if polls % 2 == 0, expanded { refreshVolume() }
+        if polls % 2 == 0, mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
+        if polls % 30 == 0 { refreshBattery() }
+    }
+    func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
+    func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }
+    func resetTimer(_ minutes: Int? = nil) { feedback(.control); session.reset(minutes: minutes ?? prefs.focusMinutes); notice = ""; persistTimer() }
+    func refreshBattery() {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return }
+        for source in sources {
+            guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any], let current = d[kIOPSCurrentCapacityKey] as? Int, let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
+            hasBattery = true; battery = current * 100 / maximum
+            charging = (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+            return
+        }
+        hasBattery = false
+    }
+    func refreshVolume(force: Bool = false) {
+        guard force || (Date().timeIntervalSince(lastVolumeWrite) > 1 && !interacting) else { return }
+        if let (value, mute) = SystemAudio.read() { volume = value; muted = mute; volumeAvailable = true }
+        else { volumeAvailable = false; muted = false }
+    }
+    func setVolume(_ value: Double) {
+        let value = min(100, max(0, value))
+        if Int(volume / 5) != Int(value / 5) { feedback(.volume) }
+        volume = value; lastVolumeWrite = Date(); SystemAudio.write(value)
+        if muted { if SystemAudio.mute(false) { muted = false } }
+    }
+    func toggleMute() {
+        if SystemAudio.mute(!muted) { muted.toggle(); feedback(.control) }
+        else { notice = "This output doesn’t support mute." }
+    }
+    func clearArtwork() {
+        artwork = nil; artworkKey = ""; artworkAttempts = 0; album = ""
+    }
+    func requestMediaRefresh() {
+        if mediaBusy { pendingMediaRefresh = true }
+        else { refreshMedia() }
+    }
+    func finishMediaRequest() {
+        mediaBusy = false
+        if !pendingMediaCommands.isEmpty {
+            let (source, command) = pendingMediaCommands.removeFirst()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.player == source { self.media(command) }
+                else { self.finishMediaRequest() }
+            }
+        } else if pendingMediaRefresh {
+            pendingMediaRefresh = false
+            DispatchQueue.main.async { [weak self] in self?.requestMediaRefresh() }
+        }
+    }
+    func refreshMedia() {
+        mediaConnected = true
+        guard !mediaBusy else { return }
+        let available = activePlayers
+        let preferred = prefs.preferredPlayer
+        let name = available.contains(preferred) ? preferred : available.first ?? ""
+        if player != name {
+            clearArtwork(); mediaError = false
+            playerIcon = NSWorkspace.shared.runningApplications.first(where: {
+                $0.bundleIdentifier == (name == "Music" ? "com.apple.Music" : "com.spotify.client")
+            })?.icon
+        }
+        player = name
+        guard !name.isEmpty else {
+            track = "Ready when you are"; artist = "Open Music or Spotify to connect"
+            playing = false; mediaError = false; playerIcon = nil; clearArtwork(); return
+        }
+        guard !mediaError else { return }
+        mediaBusy = true
+        let revision = mediaRevision
+        let identity = name == "Music" ? "persistent ID of currentItem" : "id of currentItem"
+        mediaBridge.run("""
+        tell application "\(name)"
+            if player state is stopped then return "stopped"
+            set currentItem to current track
+            set songID to ""
+            try
+                set songID to \(identity)
+            end try
+            set sep to ASCII character 31
+            return (name of currentItem) & sep & (artist of currentItem) & sep & (album of currentItem) & sep & (player state as text) & sep & songID
+        end tell
+        """) { result, success in
+            self.finishMediaRequest()
+            guard self.player == name else { return }
+            if self.mediaRevision != revision { self.requestMediaRefresh(); return }
+            self.mediaError = !success
+            guard success, let snapshot = MediaSnapshot(result) else {
+                self.track = success ? "Nothing playing" : "Player access unavailable"
+                self.artist = success ? "Choose a track in \(name)" : "Allow Island in Privacy & Security → Automation"
+                self.playing = false; self.clearArtwork(); return
+            }
+            self.track = snapshot.title; self.artist = snapshot.artist
+            self.album = snapshot.album; self.playing = snapshot.playing
+            let key = name + MediaSnapshot.separator + snapshot.key
+            if self.artworkKey != key {
+                self.artwork = nil; self.artworkKey = key; self.artworkAttempts = 0
+                self.artworkRetryAfter = .distantPast
+            }
+            guard name == "Music", self.artwork == nil, !self.artworkBusy,
+                  self.artworkAttempts < 2, Date() >= self.artworkRetryAfter else { return }
+            self.artworkBusy = true; self.artworkAttempts += 1
+            self.artworkRetryAfter = Date().addingTimeInterval(2)
+            self.mediaBridge.musicArtwork(snapshot) { image in
+                self.artworkBusy = false
+                guard self.artworkKey == key, self.player == name else { return }
+                self.artwork = image
+            }
+        }
+    }
+    func media(_ command: String) {
+        guard !player.isEmpty else { return }
+        if mediaBusy { pendingMediaCommands.append((player, command)); return }
+        mediaBusy = true
+        mediaBridge.run("tell application \"\(player)\" to \(command)") { _, success in
+            self.finishMediaRequest(); self.mediaError = !success
+            if success { self.feedback(.control); self.requestMediaRefresh() } else { self.track = "Player access unavailable"; self.artist = "Check macOS Automation permissions" }
+        }
+    }
+    func selectTab(_ index: Int) {
+        tabHoverWork?.cancel()
+        if tab != index { NSApp.keyWindow?.makeFirstResponder(nil) }
+        if tab != index { feedback(.control) }
+        tab = index
+        if index == 1 { requestMediaRefresh() }
+    }
+    func openTab(_ index: Int) { selectTab(index); onExpand?() }
+    func runShortcut() {
+        let name = prefs.shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { settingsSection = "Layout"; onSettings?(); return }
+        var components = URLComponents()
+        components.scheme = "shortcuts"; components.host = "run-shortcut"
+        components.queryItems = [URLQueryItem(name: "name", value: name)]
+        if let url = components.url, NSWorkspace.shared.open(url) { feedback(.control) }
+        else { showGestureHint("Couldn’t open Shortcuts") }
+    }
+    func hoverTab(_ index: Int, inside: Bool) {
+        if inside { hoveredTab = index }
+        else if hoveredTab == index { hoveredTab = nil }
+        tabHoverWork?.cancel()
+        guard inside, prefs.hoverTabs, tab != index else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.presentation == .full, self.contentVisible, self.hoveredTab == index,
+                  self.prefs.hoverTabs, !self.interacting, !self.dropTarget, NSEvent.pressedMouseButtons == 0 else { return }
+            // Don't dismiss the note editor while someone is still typing.
+            if self.tab == 3, NSApp.keyWindow?.firstResponder is NSTextView { return }
+            self.selectTab(index)
+        }
+        tabHoverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDwell, execute: work)
+    }
+    func cancelExpandHover() {
+        expandHoverWork?.cancel(); expandHoverWork = nil
+        hoveredExpand = false
+    }
+    func hoverExpand(inside: Bool) {
+        cancelExpandHover()
+        hoveredExpand = inside
+        guard inside, prefs.hoverTabs, presentation == .preview else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.hoveredExpand, self.presentation == .preview, self.contentVisible,
+                  self.prefs.hoverTabs, !self.interacting, !self.dropTarget, NSEvent.pressedMouseButtons == 0 else { return }
+            self.onExpand?()
+        }
+        expandHoverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDwell, execute: work)
+    }
+    enum Feedback { case expansion, control, volume }
+    func feedback(_ kind: Feedback, test: Bool = false) {
+        guard prefs.hapticsEnabled else { return }
+        if !test {
+            guard Date().timeIntervalSince(lastHaptic) > 0.075 else { return }
+            switch kind {
+            case .expansion: guard prefs.hapticExpansion else { return }
+            case .control: guard prefs.hapticControls else { return }
+            case .volume: guard prefs.hapticVolume else { return }
+            }
+        }
+        lastHaptic = Date()
+        let pattern: NSHapticFeedbackManager.FeedbackPattern
+        switch prefs.hapticStyle {
+        case "Crisp": pattern = .levelChange
+        case "Firm": pattern = .generic
+        default: pattern = .alignment
+        }
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+    }
+    func showGestureHint(_ text: String) {
+        gestureHintWork?.cancel(); gestureHint = text
+        let work = DispatchWorkItem { [weak self] in self?.gestureHint = "" }
+        gestureHintWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+    func saveShelf() { prefs.store.set(prefs.rememberFiles ? files.map(\.path) : [], forKey: "shelf") }
+    func addFiles(_ urls: [URL]) {
+        for url in urls where url.isFileURL && !files.contains(url.standardizedFileURL) { files.append(url.standardizedFileURL) }
+        notice = ""; saveShelf()
+    }
+    func removeFile(_ url: URL) { files.removeAll { $0 == url }; fileIcons.removeValue(forKey: url); saveShelf() }
+    func clearFiles() { files.removeAll(); fileIcons.removeAll(); saveShelf() }
+    func icon(_ url: URL) -> NSImage {
+        if let icon = fileIcons[url] { return icon }
+        let icon = NSWorkspace.shared.icon(forFile: url.path); fileIcons[url] = icon; return icon
+    }
+    func openFile(_ url: URL) { if !NSWorkspace.shared.open(url) { notice = "This file moved or is no longer available." } }
+    func chooseFiles() {
+        interacting = true
+        let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            self.interacting = false
+            if response == .OK { self.addFiles(panel.urls); self.tab = 2; self.onExpand?() }
+        }
+    }
+    func startAwake(_ minutes: Int) {
+        if awakeService.start() { awakeUntil = Date().addingTimeInterval(Double(minutes * 60)); awakeMinutes = minutes }
+        else { notice = "Couldn’t enable Keep Awake." }
+    }
+    func stopAwake() { awakeService.stop(); awakeUntil = nil; awakeMinutes = 0 }
+    func shutdown() {
+        cancelExpandHover()
+        audioOutputs.stop()
+        spectrum.stop()
+        persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
+        for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }
+        mediaObservers.removeAll()
+    }
+}

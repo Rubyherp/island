@@ -1,0 +1,188 @@
+import AppKit
+import SwiftUI
+
+@main
+struct PanelLayoutTests {
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let suite = "local.island.layout-tests.\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let prefs = Preferences(store: store)
+        prefs.hapticsEnabled = false
+        prefs.beatReactive = false
+        let model = IslandState(prefs: prefs)
+        let originalOutput = SystemAudio.device()
+        let availableOutputs = SystemAudio.outputDevices()
+        assert(Set(availableOutputs.map(\.id)).count == availableOutputs.count)
+        assert(availableOutputs.allSatisfy { !$0.name.isEmpty && !$0.uid.hasPrefix("local.island.audio.") })
+        assert(!SystemAudio.selectOutput(0), "Disconnected/invalid devices must be rejected")
+        assert(SystemAudio.device() == originalOutput, "A failed selection must preserve the audio route")
+        if let originalOutput, availableOutputs.contains(where: { $0.id == originalOutput }) {
+            assert(SystemAudio.selectOutput(originalOutput), "Selecting the current output must succeed")
+            assert(SystemAudio.device() == originalOutput)
+        }
+        print("PASS: connected outputs: \(availableOutputs.map(\.name).joined(separator: ", ")); selection validation and unchanged current route")
+        let panel = makeIslandPanel(model: model, prefs: prefs)
+        defer { model.shutdown(); panel.close() }
+        model.hasNotch = true
+        model.compactWidth = 184
+        let compact = NSRect(x: 180, y: 800, width: 184, height: 32)
+        for screen in NSScreen.screens {
+            let width = AppDelegate.restingWidth(for: screen)
+            if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+                assert(width == right.minX - left.maxX, "Resting width must match the physical notch without extra padding")
+            } else { assert(width == 192) }
+            print("PASS: \(screen.localizedName) resting width \(width) points")
+        }
+        let expanded = NSRect(x: 32, y: 560, width: 480, height: 272)
+        func drain(_ seconds: TimeInterval = 0.15) {
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            panel.contentView?.layoutSubtreeIfNeeded()
+        }
+        func verify(_ expected: NSRect, _ label: String) {
+            let actual = panel.frame
+            guard abs(actual.width - expected.width) < 0.5,
+                  abs(actual.height - expected.height) < 0.5,
+                  abs(actual.minY - expected.minY) < 0.5 else {
+                fatalError("\(label): expected \(expected), received \(actual); content minimum \(panel.contentMinSize)")
+            }
+            assert(panel.contentMinSize == .zero, "Hosting layout must not install a content minimum")
+        }
+        func change(_ expandedState: Bool, animated: Bool) {
+            model.expanded = expandedState
+            model.contentVisible = expandedState
+            let target = expandedState ? expanded : compact
+            if animated {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.04
+                    panel.animator().setFrame(target, display: true)
+                }
+            } else { panel.setFrame(target, display: true) }
+            drain()
+            verify(target, expandedState ? "Expanded" : "Collapsed")
+        }
+        change(false, animated: false)
+        for _ in 0..<8 { change(true, animated: true); change(false, animated: true) }
+        // Publishing changes while collapsed must not grow the window again.
+        model.tab = 3; model.note = "Layout test"; model.battery = 57
+        drain(); verify(compact, "Collapsed after state updates")
+        change(true, animated: false)
+        change(false, animated: false)
+        // A screen/settings reconfiguration can set a different compact geometry.
+        model.topInset = 30; model.compactWidth = 192; model.hasNotch = false
+        let changed = NSRect(x: 176, y: 802, width: 192, height: 30)
+        panel.setFrame(changed, display: true)
+        drain(); verify(changed, "Reconfigured compact panel")
+        // Hover highlights immediately; brief pass-through must not switch tabs.
+        model.expanded = true; model.contentVisible = true; model.tab = 0
+        model.hoverTab(2, inside: true)
+        assert(model.hoveredTab == 2 && model.tab == 0)
+        drain(0.06)
+        model.hoverTab(2, inside: false)
+        drain(0.2); assert(model.tab == 0)
+        model.hoverTab(2, inside: true)
+        drain(0.22); assert(model.tab == 2)
+        prefs.hoverTabs = false
+        model.hoverTab(0, inside: true)
+        drain(0.22); assert(model.tab == 2)
+        model.selectTab(0); assert(model.tab == 0)
+        // Preview expansion uses the same dwell and cancels on exit or presentation changes.
+        var expansions = 0
+        model.onExpand = { expansions += 1 }
+        model.presentation = .preview; prefs.hoverTabs = true
+        model.hoverExpand(inside: true)
+        drain(0.06); assert(expansions == 0 && model.hoveredExpand)
+        model.hoverExpand(inside: false)
+        drain(0.2); assert(expansions == 0)
+        model.hoverExpand(inside: true)
+        drain(0.22); assert(expansions == 1)
+        model.hoverExpand(inside: true)
+        model.presentation = .compact; model.presentation = .preview
+        drain(0.22); assert(expansions == 1 && !model.hoveredExpand)
+        prefs.hoverTabs = false; model.hoverExpand(inside: true)
+        drain(0.22); assert(expansions == 1)
+        prefs.hoverTabs = true; model.interacting = true; model.hoverExpand(inside: true)
+        drain(0.22); assert(expansions == 1)
+        model.interacting = false; model.cancelExpandHover(); model.onExpand = nil
+        model.presentation = .full; prefs.hoverTabs = false
+        prefs.hapticStyle = "Crisp"; prefs.reverseTracks = true; prefs.gestureSensitivity = 1.4
+        let restoredPreferences = Preferences(store: store)
+        assert(restoredPreferences.hapticStyle == "Crisp" && restoredPreferences.reverseTracks)
+        assert(restoredPreferences.gestureSensitivity == 1.4 && !restoredPreferences.hapticsEnabled)
+        assert(prefs.instantClose && prefs.closingDelay == 0 && prefs.transitionDuration(expanding: false) == 0)
+        prefs.animationSpeed = 0.2
+        assert(prefs.transitionDuration(expanding: true) == prefs.motionDuration)
+        prefs.instantClose = false; prefs.closeDelay = 0.6
+        assert(prefs.closingDelay == 0.6 && prefs.transitionDuration(expanding: false) == prefs.motionDuration)
+        prefs.visualizerStyle = "Wave"
+        prefs.updatePreset(1, name: "Writing", minutes: 35)
+        let custom = Preferences(store: store)
+        assert(custom.focusPresets[1].name == "Writing" && custom.focusPresets[1].minutes == 35)
+        assert(custom.visualizerStyle == "Wave" && !custom.instantClose)
+        model.resetTimer(custom.focusPresets[1].minutes)
+        assert(model.session.duration == 35 * 60 && !model.session.running)
+        // All visualizer styles must coexist with narrow hidden/expanded layouts.
+        model.tab = 1; model.track = "A longer track title to check truncation"; model.playing = true
+        for style in ["Bars", "Wave", "Dots", "Off"] {
+            prefs.visualizerStyle = style
+            change(true, animated: false)
+            change(false, animated: false)
+        }
+        print("PASS: preset editing, persistence and selection; independent instant closing; visualizer layouts")
+        model.hasNotch = true; model.nativeNotchWidth = 185; model.compactWidth = 257
+        model.playing = true; model.expanded = false; model.contentVisible = false
+        assert(model.showsCompactActivity)
+        let activeNotch = NSRect(x: 150, y: 800, width: 257, height: 32)
+        panel.setFrame(activeNotch, display: true); drain(); verify(activeNotch, "Active music wings")
+        prefs.compactActivity = false; assert(!model.showsCompactActivity)
+        prefs.beatReactive = false
+        let audioPrefs = Preferences(store: store)
+        assert(!audioPrefs.compactActivity && !audioPrefs.beatReactive)
+        print("PASS: active notch wings and audio/activity preference persistence")
+        // Exercise all three real hosting layouts, including repeated preview/full transitions.
+        model.topInset = 32; model.hasNotch = true; model.nativeNotchWidth = 185
+        prefs.compactActivity = true
+        model.session.reset(minutes: 25); model.session.toggle(now: Date())
+        assert(model.playing && model.session.hasActivity && model.wingWidth == 52)
+        model.compactWidth = 185 + model.wingWidth * 2
+        for _ in 0..<4 {
+            for mode in [IslandPresentation.compact, .preview, .full, .preview, .compact] {
+                model.presentation = mode; model.contentVisible = mode != .compact
+                let size: NSSize
+                switch mode {
+                case .compact: size = NSSize(width: 289, height: 32)
+                case .preview: size = NSSize(width: prefs.previewWidth, height: 148)
+                case .full: size = NSSize(width: prefs.fullWidth, height: 272)
+                }
+                let rect = NSRect(x: 400 - size.width / 2, y: 832 - size.height, width: size.width, height: size.height)
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.03; panel.animator().setFrame(rect, display: true)
+                }
+                drain(0.08); verify(rect, "Three-state transition \(mode)")
+            }
+        }
+        prefs.controlOrder = QuickControl.normalizedOrder(["notes", "output", "volume"])
+        prefs.hiddenControls = ["focus", "awake"]
+        prefs.visibleTabs = [1, 2]; prefs.hoverPreview = false
+        prefs.previewWidth = 320; prefs.fullWidth = 600
+        let layoutPrefs = Preferences(store: store)
+        assert(layoutPrefs.controls.map(\.rawValue) == ["notes", "output", "volume", "shortcuts"])
+        assert(layoutPrefs.visibleTabs == [1, 2] && !layoutPrefs.hoverPreview)
+        assert(layoutPrefs.previewWidth == 320 && layoutPrefs.fullWidth == 600)
+        model.tab = 0; assert(model.displayTabs == [0, 1, 2])
+        model.selectTab(1); assert(model.displayTabs == [1, 2])
+        prefs.hiddenControls = []
+        prefs.fullWidth = 480
+        model.presentation = .full; model.contentVisible = true
+        panel.setFrame(expanded, display: true); drain(); verify(expanded, "All six controls at minimum full width")
+        model.presentation = .preview
+        let narrowPreview = NSRect(x: 240, y: 684, width: 320, height: 148)
+        panel.setFrame(narrowPreview, display: true); drain(); verify(narrowPreview, "Minimum preview width")
+        print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
+        print("PASS: gesture and haptic preferences persist")
+        print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")
+        print("PASS: actual NSPanel frame after 8 animated open/close cycles, state updates, zero-duration transitions, and screen geometry changes")
+    }
+}

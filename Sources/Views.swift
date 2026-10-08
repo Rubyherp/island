@@ -1,0 +1,314 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct IslandView: View {
+    @ObservedObject var model: IslandState
+    @ObservedObject var prefs: Preferences
+    var tint: Color { prefs.color }
+    var body: some View {
+        GeometryReader { geometry in
+        ZStack(alignment: .top) {
+            // Fixed layout while the native window animates: no compressed controls or hover churn.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: model.topInset)
+                expanded.frame(width: prefs.fullWidth - 44, height: 228, alignment: .top).padding(.horizontal, 22).padding(.bottom, 12)
+            }
+            .frame(width: prefs.fullWidth, alignment: .top)
+            .opacity(model.contentVisible && model.presentation == .full ? 1 : 0)
+            .allowsHitTesting(model.contentVisible && model.presentation == .full)
+            .accessibilityHidden(!model.contentVisible || model.presentation != .full)
+            VStack(spacing: 0) {
+                previewStatusBar
+                peekView.frame(width: prefs.previewWidth - 32, height: 92).padding(.horizontal, 16).padding(.vertical, 12)
+            }.frame(width: prefs.previewWidth)
+                .opacity(model.contentVisible && model.presentation == .preview ? 1 : 0)
+                .allowsHitTesting(model.contentVisible && model.presentation == .preview)
+                .accessibilityHidden(!model.contentVisible || model.presentation != .preview)
+            compact.opacity(model.expanded ? 0 : 1).allowsHitTesting(!model.expanded).accessibilityHidden(model.expanded)
+        }
+        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+        .background(.black)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : 15, bottomTrailingRadius: model.expanded ? 28 : 15))
+        .overlay(alignment: .bottom) {
+            if model.dropTarget { RoundedRectangle(cornerRadius: 27).stroke(tint.opacity(0.8), lineWidth: 2).padding(2).allowsHitTesting(false) }
+        }
+        .clipped()
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .tint(tint)
+        .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.dropTarget) { providers in
+            model.tab = 2; model.onExpand?()
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { model.addFiles([url]) } }
+                }
+            }
+            return !providers.isEmpty
+        }
+    }
+    var compact: some View {
+        ZStack {
+            Button { model.onExpand?() } label: {
+                Color.black.frame(width: model.compactWidth, height: model.topInset).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Open Island")
+            if model.hasNotch && model.showsCompactActivity {
+                HStack(spacing: 0) {
+                    Button { model.openTab(model.playing ? 1 : (model.session.hasActivity ? 0 : 3)) } label: {
+                        compactLeading.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : "Open focus activity")
+                    Color.clear.frame(width: model.nativeNotchWidth).allowsHitTesting(false)
+                    Button { model.openTab(model.session.hasActivity ? 0 : (model.playing ? 1 : 3)) } label: {
+                        compactTrailing.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : "Open music activity")
+                }
+            } else if !model.hasNotch {
+                HStack {
+                    Button { model.openTab(model.playing ? 1 : 0) } label: { compactLeading.frame(width: 32, height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Open music activity")
+                    Spacer(minLength: 0)
+                    Button { model.openTab(model.session.hasActivity ? 0 : 1) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : "Open music activity")
+                }.padding(.horizontal, 10)
+            }
+        }.frame(width: model.compactWidth, height: model.topInset)
+    }
+    @ViewBuilder var compactLeading: some View {
+        if model.playing { coverArt(size: 22) }
+        else {
+            Image(systemName: model.session.running ? "timer" : (model.awakeUntil != nil ? "cup.and.saucer.fill" : "waveform"))
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
+        }
+    }
+    @ViewBuilder var compactTrailing: some View {
+        if model.session.hasActivity {
+            HStack(spacing: 3) {
+                Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
+                Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit()
+            }.foregroundStyle(tint)
+        } else if model.playing {
+            PlaybackVisualizer(style: "Bars", playing: model.playing, visible: !model.expanded,
+                               reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                               color: tint, spectrum: model.spectrum).frame(width: 25, height: 20)
+        } else {
+            Image(systemName: model.charging ? "bolt.fill" : "circle.fill").font(.system(size: 8)).foregroundStyle(tint).frame(width: 25)
+        }
+    }
+    var expanded: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                HStack(spacing: 7) { Circle().fill(tint).frame(width: 5, height: 5); Text("ISLAND").font(.system(size: 10, weight: .bold)).tracking(2.6) }
+                Spacer()
+                if model.session.hasActivity && model.tab != 0 {
+                    Button { model.openTab(0) } label: {
+                        Label(model.clock, systemImage: "timer").font(.system(size: 10)).monospacedDigit().foregroundStyle(tint)
+                    }.buttonStyle(.plain).help("Open focus timer")
+                }
+                if !model.gestureHint.isEmpty {
+                    Text(model.gestureHint).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1)
+                }
+                if prefs.showBattery && model.hasBattery {
+                    Label("\(model.battery)%", systemImage: model.charging ? "battery.100percent.bolt" : "battery.75percent")
+                        .font(.system(size: 10)).foregroundStyle(.gray)
+                }
+                iconButton(model.pinned ? "pin.fill" : "pin", title: model.pinned ? "Unpin Island" : "Pin Island open", color: model.pinned ? tint : .gray) { model.pinned.toggle() }
+                iconButton("minus.rectangle", title: "Show small preview") { model.onPreview?() }
+                iconButton("gearshape", title: "Settings") { model.onSettings?() }
+                iconButton("chevron.up", title: "Collapse Island") { model.onCollapse?() }
+            }.frame(height: 24)
+            HStack(spacing: 3) {
+                ForEach(model.displayTabs, id: \.self) { index in
+                    tab(["Focus", "Music", "Shelf", "Space"][index], icon: ["timer", "waveform", "tray", "square.and.pencil"][index], index: index)
+                }
+            }.padding(3).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+            Group {
+                switch model.tab {
+                case 1: mediaView
+                case 2: shelfView
+                case 3: spaceView
+                default: focusView
+                }
+            }.frame(height: 110)
+            controlStrip.frame(height: 24)
+        }
+    }
+    func iconButton(_ icon: String, title: String, color: Color = .gray, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: 12, weight: .medium)).foregroundStyle(color).frame(width: 23, height: 23).contentShape(Rectangle()) }
+            .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    }
+    func tab(_ title: String, icon: String, index: Int) -> some View {
+        let selected = model.tab == index
+        let hovered = model.hoveredTab == index
+        return Button { model.selectTab(index) } label: {
+            Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
+                .frame(maxWidth: .infinity).frame(height: 40)
+                .foregroundStyle(selected ? .white : (hovered ? tint : .gray))
+                .background(selected ? Color.white.opacity(0.14) : (hovered ? tint.opacity(0.12) : .clear), in: RoundedRectangle(cornerRadius: 9))
+                .overlay(alignment: .bottom) {
+                    if hovered { Capsule().fill(tint).frame(width: 22, height: 2).padding(.bottom, 3) }
+                }
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .onHover { model.hoverTab(index, inside: $0) }
+            .help(prefs.hoverTabs ? "Hover to switch to \(title), or click" : "Open \(title)")
+    }
+    var focusView: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.08), lineWidth: 4)
+                Circle().trim(from: 0, to: model.session.progress).stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
+                VStack(spacing: 6) {
+                    Text(model.clock).font(.system(size: 25, weight: .light, design: .rounded)).monospacedDigit()
+                    Text(model.session.running ? "IN THE FLOW" : "YOUR TIME").font(.system(size: 8, weight: .semibold)).tracking(1.6).foregroundStyle(.gray)
+                }
+            }.frame(width: 100, height: 100)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(model.session.remaining == 0 ? "Nicely done." : "A little more focus.").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(model.session.remaining == 0 ? "Take a breath." : "Make room for one thing.").font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                HStack(spacing: 10) {
+                    Button { model.toggleTimer() } label: {
+                        Label(model.session.running ? "Pause" : "Start", systemImage: model.session.running ? "pause.fill" : "play.fill")
+                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 9).background(tint, in: Capsule()).foregroundStyle(.black)
+                    }.buttonStyle(.plain)
+                    iconButton("arrow.counterclockwise", title: "Reset timer") { model.resetTimer() }
+                }
+                Text("\(model.completed) sessions done").font(.system(size: 9)).foregroundStyle(.gray)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 4) {
+                HStack {
+                    Text("PRESETS").font(.system(size: 7, weight: .semibold)).tracking(1).foregroundStyle(.gray)
+                    Spacer()
+                    Button { model.settingsSection = "Focus & Shelf"; model.onSettings?() } label: {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 9)).frame(width: 20, height: 16).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(.gray).help("Edit focus presets").accessibilityLabel("Edit focus presets")
+                }
+                ForEach(prefs.focusPresets) { preset in
+                    Button { model.resetTimer(preset.minutes) } label: {
+                        HStack(spacing: 4) {
+                            Text(preset.validated.name).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text("\(preset.minutes)m").monospacedDigit()
+                        }.font(.system(size: 9, weight: .medium)).padding(.horizontal, 8).frame(height: 25)
+                            .foregroundStyle(model.session.duration == preset.minutes * 60 ? tint : .white.opacity(0.65))
+                            .background(model.session.duration == preset.minutes * 60 ? tint.opacity(0.13) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).help("Set timer to \(preset.minutes) minutes").accessibilityLabel("\(preset.validated.name), \(preset.minutes) minutes")
+                }
+            }.frame(width: 108)
+        }
+    }
+    var mediaView: some View {
+        HStack(spacing: 14) {
+            coverArt(size: 90)
+                .overlay(alignment: .bottomTrailing) {
+                    if model.artwork != nil, let icon = model.playerIcon {
+                        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                            .padding(2).background(.black, in: RoundedRectangle(cornerRadius: 6)).offset(x: 4, y: 4)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(model.track).font(.system(size: 15, weight: .semibold)).lineLimit(1).help(model.track)
+                Text(model.artist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(model.album.isEmpty ? (model.player == "Music" ? "Apple Music" : model.player) : model.album)
+                        .font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
+                    if model.mediaError { Button("Retry") { model.mediaError = false; model.requestMediaRefresh() }.font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(tint) }
+                }
+                HStack(spacing: 16) {
+                    iconButton("backward.fill", title: "Previous track", color: .white) { model.media("previous track") }
+                    Button { model.media("playpause") } label: {
+                        Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 20))
+                            .frame(width: 42, height: 32).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Play or pause")
+                    iconButton("forward.fill", title: "Next track", color: .white) { model.media("next track") }
+                    Spacer(minLength: 0)
+
+                }.disabled(model.player.isEmpty || model.mediaError)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if prefs.visualizerStyle != "Off" {
+                VStack(spacing: 8) {
+                    PlaybackVisualizer(style: prefs.visualizerStyle, playing: model.playing,
+                                       visible: model.presentation == .full && model.contentVisible && model.tab == 1,
+                                       reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                       color: tint, spectrum: model.spectrum)
+                        .frame(width: 60, height: 48)
+                    HStack(spacing: 4) {
+                        if let icon = model.playerIcon { Image(nsImage: icon).resizable().frame(width: 11, height: 11) }
+                        Text(model.player.isEmpty ? "READY" : (model.playing ? "PLAYING" : "PAUSED"))
+                            .font(.system(size: 6, weight: .semibold)).tracking(0.6).foregroundStyle(.gray)
+                    }
+                }.frame(width: 72, height: 88)
+                    .background(tint.opacity(0.045), in: RoundedRectangle(cornerRadius: 13))
+                    .help("Live audio spectrum · audio access and styles in Settings → Now Playing")
+            }
+        }
+    }
+    func coverArt(size: CGFloat) -> some View {
+        Group {
+            if let artwork = model.artwork {
+                Image(nsImage: artwork).resizable().scaledToFill()
+            } else if let icon = model.playerIcon {
+                Image(nsImage: icon).resizable().scaledToFit().padding(4)
+            } else {
+                Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(tint)
+            }
+        }.frame(width: size, height: size)
+            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: size * 0.18))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+            .accessibilityLabel(model.artwork == nil ? "Music player icon" : "Album artwork for \(model.album)")
+    }
+    var shelfView: some View {
+        VStack(spacing: 9) {
+            if model.files.isEmpty {
+                Button { model.chooseFiles() } label: {
+                    VStack(spacing: 9) {
+                        Image(systemName: "tray.and.arrow.down").font(.system(size: 26)).foregroundStyle(tint)
+                        Text("Keep it within reach.").font(.system(size: 15, weight: .medium))
+                        Text("Drop files here or click to browse.").font(.system(size: 11)).foregroundStyle(.gray)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(model.files, id: \.self) { url in
+                            HStack(spacing: 9) {
+                                Image(nsImage: model.icon(url)).resizable().frame(width: 24, height: 24)
+                                Button { model.openFile(url) } label: { Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain)
+                                iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
+                            }.padding(5).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                        }
+                    }
+                }
+                HStack {
+                    Text(model.notice.isEmpty ? "\(model.files.count) shortcuts · originals stay in place" : model.notice).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
+                    Spacer()
+                    Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
+                    Button("Clear") { model.clearFiles() }.foregroundStyle(.gray)
+                }.buttonStyle(.plain).font(.system(size: 10))
+            }
+        }
+    }
+    var spaceView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("QUICK NOTE").font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
+                Spacer()
+                Text("Saved on this Mac").font(.system(size: 9)).foregroundStyle(.gray)
+            }
+            TextEditor(text: $model.note).font(.system(size: 12)).scrollContentBackground(.hidden)
+                .padding(7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10)).frame(height: 57)
+                .accessibilityLabel("Quick note")
+            HStack(spacing: 9) {
+                Image(systemName: "cup.and.saucer.fill").foregroundStyle(model.awakeUntil == nil ? .gray : tint)
+                Text(model.awakeUntil == nil ? "Keep awake" : "Awake · \(model.awakeMinutes)m left").font(.system(size: 11))
+                Spacer()
+                if model.awakeUntil == nil {
+                    Button("30m") { model.startAwake(30) }
+                    Button("1h") { model.startAwake(60) }
+                } else { Button("Stop") { model.stopAwake() } }
+            }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(tint)
+            .help("Temporarily prevent idle display sleep. Closing the lid still sleeps your Mac.")
+        }
+    }
+}
