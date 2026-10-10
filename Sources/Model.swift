@@ -338,7 +338,9 @@ final class IslandState: ObservableObject {
         guard !mediaBusy else { return }
         let available = activePlayers
         let preferred = prefs.preferredPlayer
-        if let browser = FirefoxPlayback.latest(), preferred == "Firefox" || (preferred == "Automatic" && (browser.playing || available.isEmpty)) {
+        // Keep a paused Firefox session selected (player == "Firefox") instead of handing over to a
+        // running-but-idle native app, so pausing a YouTube video does not switch to Apple Music/Spotify.
+        if let browser = FirefoxPlayback.latest(), preferred == "Firefox" || (preferred == "Automatic" && (browser.playing || player == "Firefox" || available.isEmpty)) {
             showFirefox(browser); return
         }
         browserPlayback = nil
