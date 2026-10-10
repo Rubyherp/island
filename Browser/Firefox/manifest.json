@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "Island for YouTube",
+  "version": "1.0.0",
+  "description": "Show and control YouTube and YouTube Music in your local Island app.",
+  "browser_specific_settings": {"gecko": {"id": "firefox@island.local", "strict_min_version": "109.0"}},
+  "permissions": ["nativeMessaging"],
+  "incognito": "not_allowed",
+  "background": {"scripts": ["background.js"]},
+  "content_scripts": [{"matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"], "js": ["content.js"], "run_at": "document_idle"}]
+}

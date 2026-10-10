@@ -135,14 +135,16 @@ struct SettingsView: View {
                         ForEach(["Bars", "Wave", "Dots", "Off"], id: \.self) { Text($0) }
                     }.labelsHidden().frame(width: 100)
                 }
+                Text("Firefox visualization includes audio from all Firefox tabs, including private tabs if they are playing. Other apps and the microphone are excluded.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
                 AudioSpectrumStatus(spectrum: model.spectrum) {
                     model.spectrum.retry(); model.syncAudio()
                 }
                 Text("Audio is analyzed in memory, never saved or uploaded. Your microphone and other apps are not captured. Protected playback may not supply audio.").font(.system(size: 10)).foregroundStyle(.secondary)
             }
             card("PLAYER") {
-                row("Preferred player", detail: "Automatic prefers Spotify when both are open.") {
-                    Picker("Preferred player", selection: $prefs.preferredPlayer) { ForEach(["Automatic", "Music", "Spotify"], id: \.self) { Text($0 == "Music" ? "Apple Music" : $0).tag($0) } }.labelsHidden().frame(width: 125)
+                row("Preferred player", detail: "Automatic prefers playing YouTube tabs, then Spotify or Music. Firefox requires the companion extension.") {
+                    Picker("Preferred player", selection: $prefs.preferredPlayer) { ForEach(["Automatic", "Music", "Spotify", "Firefox"], id: \.self) { Text($0 == "Music" ? "Apple Music" : $0).tag($0) } }.labelsHidden().frame(width: 125)
                 }
             }
             card("MUSIC AT A GLANCE") {

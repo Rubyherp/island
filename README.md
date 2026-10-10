@@ -4,16 +4,16 @@
 
 A local macOS notch companion for music, quick controls, focus sessions, and files. Built with SwiftUI and AppKit, with an original interface inspired by Dynamic Island on iPhone and notch utilities on Mac.
 
-**Current version: 1.10.1.** Works on displays with or without a notch.
+**Current version: 1.11.1.** Works on displays with or without a notch.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
 | Three display sizes | Compact activity indicators, a small hover preview, and a full panel. Idle width follows the physical notch. |
-| Music | Apple Music and Spotify metadata, playback controls, seeking, elapsed/remaining time, ±15-second jumps, shuffle, and repeat. |
-| Artwork and favourites | Apple Music album artwork and a favourite star. Click artwork, the song title, or the player label to open the music app. |
-| Live visualizer | Bars, Wave, or Dots driven by the selected player's actual audio. Silence stays still. |
+| Music | Apple Music, Spotify, and Firefox YouTube/YouTube Music playback, metadata, seeking, and ±15-second jumps. Native players also support shuffle and repeat. |
+| Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
+| Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
 | Activity cards | Temporary cards for power-source changes, audio output changes, and completed focus sessions. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
@@ -72,15 +72,18 @@ The customizable quick-control strip includes volume, output, Focus, Keep Awake,
 
 ## Music support and permissions
 
-| Capability | Apple Music | Spotify |
-| --- | --- | --- |
-| Track metadata and playback controls | Supported | Implemented; needs further live testing |
-| Seek, ±15-second jumps, shuffle | Supported when the track allows it | Implemented; depends on playback context |
-| Repeat | Off / all / one | Off / all |
-| Album artwork | Locally supplied artwork, with app-icon fallback | App icon |
-| Favourite star | Reads and toggles the current track's favourite state | Not supported by this local integration |
+| Capability | Apple Music | Spotify | YouTube / YouTube Music in Firefox |
+| --- | --- | --- | --- |
+| Metadata and play/pause | Supported | Implemented; needs further live testing | Companion extension required |
+| Seek and ±15-second jumps | When the track allows it | Depends on playback context | Videos with a finite duration |
+| Previous / next | Supported | Supported | When the website provides the controls |
+| Shuffle / repeat | Shuffle; repeat off / all / one | Shuffle; repeat off / all | Use the website |
+| Artwork | Locally supplied album artwork | App icon | Thumbnail fetched from YouTube |
+| Favourite star | Reads and toggles the current track’s favourite state | Not supported | Use the website |
+| Beat-reactive visualizer | App audio | App audio | All audible Firefox tabs, including private tabs |
+| Open source | Opens Music | Opens Spotify | Activates the exact browser tab |
 
-Automatic player selection prefers Spotify when both apps are open. Choose a preferred player in **Settings → Now Playing**. Browser playback is not supported. Seeking and favourites check track identity before applying changes so an intervening song change cannot affect the wrong track.
+Automatic player selection prefers an actively playing Firefox YouTube tab, then Spotify when both native apps are open. Choose a preferred player in **Settings → Now Playing**. Firefox requires the companion extension described below. Seeking and favourites check track identity before applying changes so an intervening song change cannot affect the wrong track.
 
 macOS may request **Automation** permission to read and control Music or Spotify. The beat-reactive visualizer also needs **audio-recording** permission. It uses a private, unmuted [Core Audio process tap](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps) for the selected player, not the microphone. Check the capture status and **Retry** in Settings → Now Playing if the visualizer stays still.
 
@@ -88,29 +91,81 @@ Audio samples are analyzed in memory and are not saved or uploaded. Capture stop
 
 Haptics require compatible Force Touch hardware. Island's local gestures do not require Accessibility or Input Monitoring permission.
 
+## YouTube and YouTube Music in Firefox
+
+Island 1.11 includes a local companion extension for `www.youtube.com` and
+`music.youtube.com`. It supports title/channel, thumbnail, play/pause, seeking,
+previous/next when the website provides those controls, and clicking the artwork
+to activate the exact browser tab. Live streams without a finite duration cannot
+be scrubbed. Favourites and shuffle/repeat are not supported; use YouTube itself for those features.
+The beat-reactive visualizer captures Firefox app audio, including sound from other
+Firefox tabs (and private tabs if audible), while the selected browser media is playing.
+It excludes other apps and the microphone. Audio is analyzed in memory and never saved.
+Firefox audio-process changes are detected automatically; Settings → Now Playing → Retry
+can restart capture after a macOS audio permission change.
+
+1. Build and install Island as above, then run `./scripts/install-firefox.sh`.
+2. In Firefox open `about:debugging#/runtime/this-firefox`.
+3. Choose **Load Temporary Add-on…** and select `Browser/Firefox/manifest.json`.
+4. Reload an existing YouTube/YouTube Music tab, then play a video.
+5. For visualization, enable **Settings → Now Playing → Beat-reactive audio**, select Bars, Wave, or Dots, and allow macOS audio recording if asked. If it stays still, click **Retry**; Reduce Motion also disables capture.
+
+The installer defaults to `~/Applications/Island.app`. If you installed elsewhere,
+pass its path: `./scripts/install-firefox.sh /path/to/Island.app`. The native helper
+is bundled with Island, so no separate Python or Node runtime is needed to use it.
+
+Automatic player selection prefers a playing browser tab. Choose **Firefox** in
+Island’s preferred-player setting to keep paused browser media selected while
+Music or Spotify is also running. With multiple tabs, the most recently started
+playing tab wins. Closed/disconnected tabs expire within a few seconds.
+
+The extension only runs on the two YouTube hosts above and excludes private
+windows. Its `nativeMessaging` permission connects to the bundled local helper;
+there is no localhost server. Playback metadata and short-lived commands pass
+through a user-private directory in `~/Library/Caches/local.island.desktop/Firefox`.
+The helper removes its files when Firefox disconnects normally. Crash leftovers
+are ignored once stale. The extension reads no cookies, browsing history, microphone, or audio samples.
+Island itself analyzes Firefox output audio locally for the visualizer when enabled. The app fetches the thumbnail described above.
+
+**Temporary add-ons are removed when Firefox restarts.** Repeat step 3 after a
+restart. A permanent standard-Firefox installation requires Mozilla signing;
+this development build is unsigned. See [Mozilla’s temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
+
+To disconnect, remove the add-on in Firefox and delete
+`~/Library/Application Support/Mozilla/NativeMessagingHosts/local.island.firefox.json`.
+
 ## Local data
 
 Preferences, notes, shelf paths, and timer state are saved in the `local.island.desktop` UserDefaults domain. Shelf entries refer to original files; they are not copies.
 
-Island has no backend, analytics, or direct network client. Music apps, user-invoked Shortcuts, and macOS sharing services manage their own connections. AirDrop sends only when you choose to share through the system interface.
+Island has no backend or analytics. When Firefox playback is displayed, Island downloads its video thumbnail from `i.ytimg.com` using the video ID. Music apps, user-invoked Shortcuts, and macOS sharing services manage their own connections. AirDrop sends only when you choose to share through the system interface.
 
 ## Development and checks
 
 ```sh
 ./scripts/test.sh
 ./scripts/test-layout.sh
-./scripts/build.sh
+./scripts/build.sh /private/tmp/island-build/Island.app
+
+# Optional Firefox checks (Node.js and Python 3 are test-only dependencies):
+node Tests/FirefoxTests.js
+python3 Tests/FirefoxHostTests.py /private/tmp/island-build/Island.app/Contents/MacOS/IslandBrowserHost
+xcrun swiftc -module-cache-path build/ModuleCache Sources/AudioSpectrum.swift Sources/SpectrumAnalyzer.swift Tests/FirefoxAudioTests.swift -o /private/tmp/island-firefox-audio-tests -framework AppKit -framework CoreAudio -framework Accelerate
+/private/tmp/island-firefox-audio-tests
 ```
 
 The core tests cover timing, media metadata, favourite-state parsing, gesture thresholds, hover behavior, focus-session persistence, spectrum analysis, and shelf selection. Native layout checks exercise real NSPanel resizing, compact/preview/full transitions, preference persistence, audio-route validation, activity-card dismissal, and missing-file handling. Native checks require a logged-in macOS desktop session.
+
+Firefox checks cover tab selection, private-window exclusion from metadata, stale-track command rejection, exact-tab activation, native message framing, local command delivery, and disconnect cleanup. The audio check verifies process selection and disabled/paused silence; it does not prove live audio capture. Firefox audio-process discovery has been verified on the development Mac, but live bar movement and end-to-end browser playback still need manual verification.
 
 Live checks have covered Apple Music metadata, artwork, seeking, favourite-state display, volume gestures, the output picker, shelf Quick Look, and opening the AirDrop picker. Cross-device AirDrop delivery, Spotify-specific controls, favourite mutations, and file dragging still need broader real-world testing. Physical haptic feedback must be assessed on the actual trackpad.
 
 ```text
 Sources/       SwiftUI views, AppKit panels, state, and system integrations
-Tests/         Core and native layout regression checks
+Browser/       Firefox extension and bundled native messaging helper
+Tests/         Core, native layout, and Firefox integration checks
 Assets/        App icon, source artwork, and generation prompt
-scripts/       Build, test, and icon-generation scripts
+scripts/       Build, test, Firefox setup, and icon-generation scripts
 ```
 
 Run `./scripts/build-icon.sh` to regenerate the bundled `.icns` from the source artwork. Generated builds and caches are ignored by Git.

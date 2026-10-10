@@ -34,6 +34,7 @@ extension IslandState {
     func seek(to seconds: Double) {
         guard canSeek, seconds.isFinite, !mediaTrackID.isEmpty else { return }
         let target = min(playback.duration, max(0, seconds))
+        if player == "Firefox" { browserCommand("seek", position: target); return }
         let idProperty = player == "Music" ? "persistent ID" : "id"
         let command = "if (\(idProperty) of current track as text) is \(MediaBridge.literal(mediaTrackID)) then set player position to \(String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), target))"
         media(command, optional: true, identity: artworkKey)
@@ -54,8 +55,9 @@ extension IslandState {
 
 
 extension IslandState {
-    var playerDisplayName: String { player == "Spotify" ? "Spotify" : "Apple Music" }
+    var playerDisplayName: String { player == "Firefox" ? (browserPlayback?.music == true ? "YouTube Music · Firefox" : "YouTube · Firefox") : (player == "Spotify" ? "Spotify" : "Apple Music") }
     func openPlayer() {
+        if player == "Firefox" { browserCommand("open"); return }
         let bundleID = player == "Spotify" || (player.isEmpty && prefs.preferredPlayer == "Spotify") ? "com.spotify.client" : "com.apple.Music"
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             showGestureHint("Music app isn’t installed"); return
@@ -99,7 +101,7 @@ extension IslandState {
 extension IslandView {
     var favoriteButton: some View {
         iconButton(model.favorite == true ? "star.fill" : "star",
-                   title: model.player == "Spotify" ? "Open Spotify to save this track" : (model.favorite == true ? "Remove from Apple Music favourites" : "Favourite in Apple Music"),
+                   title: model.player == "Firefox" ? "Save this video in YouTube" : model.player == "Spotify" ? "Open Spotify to save this track" : (model.favorite == true ? "Remove from Apple Music favourites" : "Favourite in Apple Music"),
                    color: model.favorite == true ? tint : .gray) { model.toggleFavorite() }
             .disabled(!model.canFavorite)
     }

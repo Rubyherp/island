@@ -217,6 +217,7 @@ final class IslandState: ObservableObject {
     var fileIcons: [URL: NSImage] = [:]
     let spectrum = AudioSpectrum()
     let audioOutputs = AudioOutputs()
+    var browserPlayback: FirefoxPlayback?
     let mediaBridge = MediaBridge()
     let awakeService = AwakeService()
     var activePlayers: [String] {
@@ -260,6 +261,7 @@ final class IslandState: ObservableObject {
                         enabled: prefs.beatReactive && prefs.visualizerStyle != "Off" && !prefs.reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     func tick() {
+        if player == "Firefox" { syncAudio() }
         if session.running {
             if session.tick(now: Date()) {
                 completed += 1
@@ -276,7 +278,7 @@ final class IslandState: ObservableObject {
         }
         polls += 1
         if polls % 2 == 0, expanded { refreshVolume() }
-        if polls % 2 == 0, mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
+        if mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
         if polls % 30 == 0 { refreshBattery() }
     }
     func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
@@ -336,6 +338,10 @@ final class IslandState: ObservableObject {
         guard !mediaBusy else { return }
         let available = activePlayers
         let preferred = prefs.preferredPlayer
+        if let browser = FirefoxPlayback.latest(), preferred == "Firefox" || (preferred == "Automatic" && (browser.playing || available.isEmpty)) {
+            showFirefox(browser); return
+        }
+        browserPlayback = nil
         let name = available.contains(preferred) ? preferred : available.first ?? ""
         if player != name {
             clearArtwork(); mediaError = false
@@ -410,6 +416,10 @@ final class IslandState: ObservableObject {
     }
     func media(_ command: String, optional: Bool = false, identity: String? = nil) {
         guard !player.isEmpty else { return }
+        if player == "Firefox" {
+            if let action = ["playpause": "toggle", "next track": "next", "previous track": "previous"][command] { browserCommand(action) }
+            return
+        }
         if mediaBusy { pendingMediaCommands.append(PendingMediaCommand(player: player, command: command, optional: optional, identity: identity)); return }
         mediaBusy = true
         mediaBridge.run("tell application \"\(player)\"\n\(command)\nend tell") { _, success in
