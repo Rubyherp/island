@@ -4,7 +4,7 @@
 
 A local macOS notch companion for music, quick controls, focus sessions, and files. Built with SwiftUI and AppKit, with an original interface inspired by Dynamic Island on iPhone and notch utilities on Mac.
 
-**Current version: 1.11.1.** Works on displays with or without a notch.
+**Current version: 1.11.2.** Works on displays with or without a notch.
 
 ## Features
 
@@ -54,7 +54,7 @@ Island runs as a menu bar app. Use its capsule icon to show the panel, open Sett
 - Click **Pin** to keep the panel open. The chevron or Escape collapses it. Instant closing is enabled by default; opening and closing behavior can be adjusted in Settings.
 - The preview includes time, battery, music controls, a favourite star, volume, and the output picker. Preview and full-panel widths are independently adjustable in **Settings → Layout**.
 - Scroll vertically over the music area to change volume; swipe right/left for next/previous track. Configure sensitivity, direction, compact-view gestures, and haptic feedback in Settings.
-- In the shelf, click to select, Command-click to add/remove individual selections, or Shift-click for a range. Command-A selects all while the shelf has focus. Press Space or click **Preview** to open Quick Look; Space/Escape closes it. AirDrop opens the native sharing picker for you to choose a recipient.
+- In the shelf, double-click a file or folder to open it. Single-click to select, Command-click to add/remove individual selections, or Shift-click for a range. Command-A selects all while the shelf has focus. Press Space or click **Preview** to open Quick Look; Space/Escape closes it. AirDrop opens the native sharing picker for you to choose a recipient.
 - Removing a shelf shortcut does not delete the original file. If the original moves, add it again. The arrow button opens the original; the magnifying glass reveals it in Finder.
 - Activity cards dismiss after four seconds, stay visible while hovered, and open the relevant controls when clicked. Preview or disable them in **Settings → General**.
 
