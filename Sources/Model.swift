@@ -213,6 +213,8 @@ final class IslandState: ObservableObject {
     var onPreview: (() -> Void)?
     var polls = 0
     var mediaBusy = false
+    var nativeProbeAt: Date?
+    var nativeProbePlaying = false
     var lastVolumeWrite = Date.distantPast
     var fileIcons: [URL: NSImage] = [:]
     let spectrum = AudioSpectrum()
@@ -247,6 +249,7 @@ final class IslandState: ObservableObject {
             let token = DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
                 guard let self, self.mediaConnected else { return }
                 self.mediaRevision += 1
+                self.nativeProbeAt = nil
                 self.requestMediaRefresh()
             }
             mediaObservers.append(token)
@@ -341,12 +344,30 @@ final class IslandState: ObservableObject {
         // Keep a paused Firefox session selected (player == "Firefox") instead of handing over to a
         // running-but-idle native app, so pausing a YouTube video does not switch to Apple Music/Spotify.
         if let browser = FirefoxPlayback.latest(), preferred == "Firefox" || (preferred == "Automatic" && (browser.playing || player == "Firefox" || available.isEmpty)) {
-            showFirefox(browser); return
+            // A paused/stopped Firefox session is sticky, but yields to a native app that is
+            // actively playing. Running-but-idle native apps never take over (c2bad3e behavior).
+            if preferred == "Firefox" || browser.playing || available.isEmpty {
+                showFirefox(browser); return
+            }
+            if !nativeProbePlaying {
+                if let at = nativeProbeAt, Date() < at { showFirefox(browser); return }
+                nativeProbeAt = Date().addingTimeInterval(3)
+                mediaBusy = true
+                let revision = mediaRevision
+                mediaBridge.run(Self.nativePlayingProbe(players: available)) { result, success in
+                    self.finishMediaRequest()
+                    guard self.mediaRevision == revision else { self.requestMediaRefresh(); return }
+                    self.nativeProbePlaying = success && result.trimmingCharacters(in: .whitespacesAndNewlines) == "playing"
+                    if self.nativeProbePlaying { self.nativeProbeAt = nil; self.requestMediaRefresh() }
+                }
+                return
+            }
+            // A native app is actively playing: fall through and hand over to it.
         }
         browserPlayback = nil
         let name = available.contains(preferred) ? preferred : available.first ?? ""
         if player != name {
-            clearArtwork(); mediaError = false
+            clearArtwork(); mediaError = false; nativeProbePlaying = false
             playerIcon = NSWorkspace.shared.runningApplications.first(where: {
                 $0.bundleIdentifier == (name == "Music" ? "com.apple.Music" : "com.spotify.client")
             })?.icon
@@ -395,10 +416,11 @@ final class IslandState: ObservableObject {
             guard success, let snapshot = MediaSnapshot(result) else {
                 self.track = success ? "Nothing playing" : "Player access unavailable"
                 self.artist = success ? "Choose a track in \(name)" : "Allow Island in Privacy & Security → Automation"
-                self.playing = false; self.clearArtwork(); return
+                self.playing = false; self.nativeProbePlaying = false; self.clearArtwork(); return
             }
             self.track = snapshot.title; self.artist = snapshot.artist
             self.album = snapshot.album; self.playing = snapshot.playing
+            self.nativeProbePlaying = snapshot.playing
             self.playback = snapshot.playback; self.mediaTrackID = snapshot.id; self.favorite = snapshot.favorite
             let key = name + MediaSnapshot.separator + snapshot.key
             if self.artworkKey != key {
@@ -540,5 +562,25 @@ final class IslandState: ObservableObject {
         persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }
         mediaObservers.removeAll()
+    }
+
+    /// Ask each running native player (Apple Music/Spotify) whether it is actively playing,
+    /// without touching `currentItem`. Safe on a running-but-idle app.
+    static func nativePlayingProbe(players: [String]) -> String {
+        var script = "set output to \"stopped\"\n"
+        for name in players {
+            script += """
+            if output is not "playing" then
+            try
+            tell application "\(name)"
+            if player state is playing then set output to "playing"
+            end tell
+            end try
+            end if
+            """
+            script += "\n"
+        }
+        script += "return output"
+        return script
     }
 }

@@ -269,13 +269,22 @@ struct IslandView: View {
                     LazyVStack(spacing: 5) {
                         ForEach(model.files, id: \.self) { url in
                             HStack(spacing: 9) {
-                                Button { model.selectFile(url) } label: {
-                                    HStack(spacing: 9) {
-                                        ShelfThumbnailView(url: url)
-                                        Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                        if model.shelfSelection.contains(url) { Image(systemName: "checkmark.circle.fill").foregroundStyle(tint) }
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityLabel("Select \(url.lastPathComponent)").help("Click to select · Command-click to add · Shift-click for a range · Space to preview")
+                                HStack(spacing: 9) {
+                                    ShelfThumbnailView(url: url)
+                                    Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                    if model.shelfSelection.contains(url) { Image(systemName: "checkmark.circle.fill").foregroundStyle(tint) }
+                                }.contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        model.selectFile(url, modifiers: [])
+                                        model.openFile(url)
+                                    }
+                                    .onTapGesture { model.selectFile(url) }
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(url.lastPathComponent)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityAction { model.selectFile(url) }
+                                    .accessibilityAction(named: Text("Open")) { model.openFile(url) }
+                                    .help("Click to select · Double-click to open · Command-click to add · Shift-click for a range · Space to preview")
                                 iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
                                 iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                                 iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
