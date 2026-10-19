@@ -5,10 +5,14 @@ import UniformTypeIdentifiers
 struct IslandView: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
+    @State private var shimmerOn = false
     var tint: Color { prefs.color }
     var body: some View {
         GeometryReader { geometry in
         ZStack(alignment: .top) {
+            if prefs.theme.motif == .aurora && model.presentation != .compact {
+                AuroraGlow(theme: prefs.theme)
+            }
             // Fixed layout while the native window animates: no compressed controls or hover churn.
             VStack(spacing: 0) {
                 Color.clear.frame(height: model.topInset)
@@ -30,6 +34,42 @@ struct IslandView: View {
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
         .background(.black)
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : 15, bottomTrailingRadius: model.expanded ? 28 : 15))
+        .overlay(alignment: .top) {
+            if prefs.theme.motif != .none && model.presentation == .full && model.contentVisible {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [prefs.theme.start, prefs.theme.end, prefs.theme.start],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 1.5)
+                    LinearGradient(colors: [prefs.theme.start.opacity(0.22), Color.black.opacity(0)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .top) {
+            if prefs.theme.motif == .catEars && model.hasNotch && model.presentation == .full && model.contentVisible {
+                GeometryReader { geo in
+                    let earHeight = min(11, max(0, model.topInset - 2))
+                    ZStack(alignment: .top) {
+                        if earHeight >= 6 {
+                            let notchLeading = (geo.size.width - model.nativeNotchWidth) / 2
+                            EarCap().fill(prefs.theme.gradient).opacity(0.9)
+                                .frame(width: 16, height: earHeight)
+                                .position(x: notchLeading - 8, y: model.topInset - earHeight / 2)
+                            EarCap().fill(prefs.theme.gradient).opacity(0.9)
+                                .scaleEffect(x: -1, y: 1)
+                                .frame(width: 16, height: earHeight)
+                                .position(x: notchLeading + model.nativeNotchWidth + 8, y: model.topInset - earHeight / 2)
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .overlay(alignment: .bottom) {
             if model.dropTarget { RoundedRectangle(cornerRadius: 27).stroke(tint.opacity(0.8), lineWidth: 2).padding(2).allowsHitTesting(false) }
         }
@@ -90,13 +130,38 @@ struct IslandView: View {
                                reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                                color: tint, spectrum: model.spectrum).frame(width: 25, height: 20)
         } else {
-            Image(systemName: model.charging ? "bolt.fill" : "circle.fill").font(.system(size: 8)).foregroundStyle(tint).frame(width: 25)
+            Image(systemName: model.charging ? "bolt.fill" : (prefs.theme.motif == .catEars ? "pawprint.fill" : "circle.fill"))
+                .font(.system(size: prefs.theme.motif == .catEars && !model.charging ? 9 : 8))
+                .foregroundStyle(tint).frame(width: 25)
+        }
+    }
+    @ViewBuilder var headerDot: some View {
+        switch prefs.theme.motif {
+        case .catEars:
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(prefs.theme.gradient)
+                .frame(width: 13, height: 10)
+                .accessibilityHidden(true)
+        case .aurora:
+            Circle().fill(tint).frame(width: 5, height: 5)
+                .opacity(shimmerOn ? (prefs.theme.minOpacity ?? 0.55) : 1.0)
+                .onAppear {
+                    if prefs.allowsShimmer {
+                        withAnimation(.easeInOut(duration: prefs.theme.period ?? 2.6).repeatForever(autoreverses: true)) {
+                            shimmerOn = true
+                        }
+                    }
+                }
+                .onDisappear { shimmerOn = false }
+        case .none:
+            Circle().fill(tint).frame(width: 5, height: 5)
         }
     }
     var expanded: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
-                HStack(spacing: 7) { Circle().fill(tint).frame(width: 5, height: 5); Text("ISLAND").font(.system(size: 10, weight: .bold)).tracking(2.6) }
+                HStack(spacing: 7) { headerDot; Text("ISLAND").font(.system(size: 10, weight: .bold)).tracking(2.6) }
                 Spacer()
                 if model.session.hasActivity && model.tab != 0 {
                     Button { model.openTab(0) } label: {
@@ -115,6 +180,11 @@ struct IslandView: View {
                 iconButton("gearshape", title: "Settings") { model.onSettings?() }
                 iconButton("chevron.up", title: "Collapse Island") { model.onCollapse?() }
             }.frame(height: 24)
+                .overlay(alignment: .bottom) {
+                    if prefs.theme.motif == .catEars && model.presentation == .full {
+                        WhiskerDivider(theme: prefs.theme).allowsHitTesting(false)
+                    }
+                }
             HStack(spacing: 3) {
                 ForEach(model.displayTabs, id: \.self) { index in
                     tab(["Focus", "Music", "Shelf", "Space"][index], icon: ["timer", "waveform", "tray", "square.and.pencil"][index], index: index)
@@ -155,7 +225,7 @@ struct IslandView: View {
         HStack(spacing: 16) {
             ZStack {
                 Circle().stroke(.white.opacity(0.08), lineWidth: 4)
-                Circle().trim(from: 0, to: model.session.progress).stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
+                Circle().trim(from: 0, to: model.session.progress).stroke(prefs.theme.gradient, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
                 VStack(spacing: 6) {
                     Text(model.clock).font(.system(size: 25, weight: .light, design: .rounded)).monospacedDigit()
                     Text(model.session.running ? "IN THE FLOW" : "YOUR TIME").font(.system(size: 8, weight: .semibold)).tracking(1.6).foregroundStyle(.gray)
@@ -167,7 +237,7 @@ struct IslandView: View {
                 HStack(spacing: 10) {
                     Button { model.toggleTimer() } label: {
                         Label(model.session.running ? "Pause" : "Start", systemImage: model.session.running ? "pause.fill" : "play.fill")
-                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 9).background(tint, in: Capsule()).foregroundStyle(.black)
+                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 9).background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
                     }.buttonStyle(.plain)
                     iconButton("arrow.counterclockwise", title: "Reset timer") { model.resetTimer() }
                 }
