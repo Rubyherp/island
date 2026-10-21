@@ -25,14 +25,22 @@ extension SettingsView {
                 }
             }
             card("VISIBLE TABS") {
-                ForEach(0..<4, id: \.self) { index in
-                    Toggle(["Focus", "Music", "Shelf", "Space"][index], isOn: Binding(get: { prefs.visibleTabs.contains(index) }, set: { enabled in
-                        let tabs = enabled ? Array(Set(prefs.visibleTabs + [index])).sorted() : prefs.visibleTabs.filter { $0 != index }
-                        if !tabs.isEmpty { prefs.visibleTabs = tabs }
-                    })).toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
-                        .disabled(prefs.visibleTabs.count == 1 && prefs.visibleTabs.contains(index))
+                ForEach(prefs.tabOrder, id: \.self) { index in
+                    let title = ["Focus", "Music", "Shelf", "Space"][index]
+                    HStack(spacing: 10) {
+                        Toggle(title, isOn: Binding(get: { prefs.visibleTabs.contains(index) }, set: { enabled in
+                            let tabs = enabled ? Array(Set(prefs.visibleTabs + [index])).sorted() : prefs.visibleTabs.filter { $0 != index }
+                            if !tabs.isEmpty { prefs.visibleTabs = tabs }
+                        })).toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
+                            .disabled(prefs.visibleTabs.count == 1 && prefs.visibleTabs.contains(index))
+                        Spacer()
+                        Button { moveTab(index, by: -1) } label: { Image(systemName: "chevron.up").frame(width: 24, height: 24) }
+                            .disabled(prefs.tabOrder.first == index).accessibilityLabel("Move \(title) left")
+                        Button { moveTab(index, by: 1) } label: { Image(systemName: "chevron.down").frame(width: 24, height: 24) }
+                            .disabled(prefs.tabOrder.last == index).accessibilityLabel("Move \(title) right")
+                    }.buttonStyle(.plain)
                 }
-                Text("Keep at least one tab. Opening an activity or quick control can temporarily reveal its hidden tab.").font(.system(size: 10)).foregroundStyle(.secondary)
+                Text("Use the arrows to reorder tabs. Keep at least one tab. Opening an activity or quick control can temporarily reveal its hidden tab.").font(.system(size: 10)).foregroundStyle(.secondary)
             }
             card("DISPLAY SIZES") {
                 row("Preview width", detail: "The small view shown on hover.") {
@@ -46,6 +54,14 @@ extension SettingsView {
                 Text("Compact width follows your notch. When both music and a timer are active, each gets its own clickable side.").font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
+    }
+    func moveTab(_ index: Int, by offset: Int) {
+        guard let position = prefs.tabOrder.firstIndex(of: index) else { return }
+        let destination = position + offset
+        guard prefs.tabOrder.indices.contains(destination) else { return }
+        var updated = prefs.tabOrder
+        updated.swapAt(position, destination)
+        prefs.tabOrder = updated
     }
     func moveControl(_ index: Int, by offset: Int) {
         let destination = index + offset
