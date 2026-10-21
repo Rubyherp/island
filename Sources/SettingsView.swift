@@ -88,11 +88,23 @@ struct SettingsView: View {
     }
     var preview: some View {
         VStack(spacing: 12) {
-            UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15).fill(.black)
-                .frame(width: model.compactWidth, height: model.topInset)
+            ZStack(alignment: .top) {
+                UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15).fill(.black)
+                    .frame(width: model.compactWidth, height: model.topInset)
+                if prefs.theme.motif == .catEars && model.hasNotch {
+                    HStack(spacing: model.nativeNotchWidth) {
+                        EarCap().fill(prefs.theme.gradient).opacity(0.9).frame(width: 16, height: 11)
+                        EarCap().fill(prefs.theme.gradient).opacity(0.9).scaleEffect(x: -1, y: 1).frame(width: 16, height: 11)
+                    }
+                    .scaleEffect(0.6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .frame(width: model.compactWidth, height: model.topInset, alignment: .top)
             Text(model.hasNotch ? "MATCHED TO YOUR MAC’S NOTCH" : "YOUR ISLAND").font(.system(size: 8, weight: .medium)).tracking(2).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity).padding(.bottom, 16)
-            .background(LinearGradient(colors: [prefs.color.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 12))
+            .background(LinearGradient(colors: [prefs.theme.start.opacity(0.14), prefs.theme.end.opacity(0.06), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 12))
     }
     @ViewBuilder var contents: some View {
         switch model.settingsSection {
@@ -100,7 +112,7 @@ struct SettingsView: View {
         case "Appearance":
             card("PERSONALIZATION") {
                 row("Accent color", detail: "Used for controls, highlights, and your notch.") {
-                    Picker("Accent color", selection: $prefs.accent) { ForEach(["Mint", "Lilac", "Sky", "Peach"], id: \.self) { Text($0) } }.labelsHidden().frame(width: 110)
+                    Picker("Accent color", selection: $prefs.accent) { ForEach(["Mint", "Lilac", "Sky", "Peach", "Cozy Cat", "Midnight Aurora"], id: \.self) { Text($0) } }.labelsHidden().frame(width: 140)
                 }
                 Divider()
                 row("Display", detail: "Choose where Island lives.") {

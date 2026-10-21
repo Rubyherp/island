@@ -101,14 +101,9 @@ final class Preferences: ObservableObject {
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
     }
-    var color: Color {
-        switch accent {
-        case "Lilac": return Color(red: 0.77, green: 0.68, blue: 1)
-        case "Sky": return Color(red: 0.49, green: 0.77, blue: 1)
-        case "Peach": return Color(red: 1, green: 0.72, blue: 0.53)
-        default: return Color(red: 0.60, green: 0.96, blue: 0.78)
-        }
-    }
+    var color: Color { theme.primary }
+    var theme: AccentTheme { AccentTheme.named(accent) }
+    var allowsShimmer: Bool { !reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var motionDuration: Double { reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : animationSpeed }
     var closingDelay: Double { instantClose ? 0 : closeDelay }
     func transitionDuration(expanding: Bool) -> Double { !expanding && instantClose ? 0 : motionDuration }

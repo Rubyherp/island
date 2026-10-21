@@ -6,3 +6,6 @@ build/
 .slim/worktrees/
 .slim/worktrees.json
 # END oh-my-opencode-slim worktrees
+
+# superpowers brainstorm session files
+.superpowers/
