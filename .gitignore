@@ -1,5 +1,6 @@
 build/
 .DS_Store
+.serena/
 
 # BEGIN oh-my-opencode-slim worktrees
 .slim/worktrees/

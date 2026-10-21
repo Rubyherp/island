@@ -78,12 +78,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.model.mediaError = false
             if !self.prefs.activityCards { self.activityPresenter.dismiss() }
         }
-        model.$playing.combineLatest(model.$session.map { $0.hasActivity }, model.$awakeUntil.map { $0 != nil })
-            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 }
+        let playingPublisher: AnyPublisher<Bool, Never> = model.$playing.eraseToAnyPublisher()
+        let activityPublisher: AnyPublisher<Bool, Never> = model.$session.map { $0.hasActivity }.eraseToAnyPublisher()
+        let awakePublisher: AnyPublisher<Bool, Never> = model.$awakeUntil.map { $0 != nil }.eraseToAnyPublisher()
+        let activityState: AnyPublisher<(Bool, Bool, Bool), Never> = playingPublisher
+            .combineLatest(activityPublisher, awakePublisher)
+            .removeDuplicates { lhs, rhs in
+                lhs.0 == rhs.0 && lhs.1 == rhs.1 && lhs.2 == rhs.2
+            }
+            .eraseToAnyPublisher()
+        activityState
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
-                self?.configureScreen(); self?.syncAudio()
+                self?.configureScreen()
+                self?.syncAudio()
             }.store(in: &subscriptions)
-        model.$player.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncAudio() }.store(in: &subscriptions)
+        let playerPublisher: AnyPublisher<String, Never> = model.$player.removeDuplicates().eraseToAnyPublisher()
+        playerPublisher.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncAudio() }.store(in: &subscriptions)
         DispatchQueue.main.async { [weak self] in self?.model.requestMediaRefresh() }
         configureScreen()
         panel.orderFrontRegardless()

@@ -40,6 +40,7 @@ final class Preferences: ObservableObject {
     @Published var controlOrder: [String] { didSet { save() } }
     @Published var hiddenControls: [String] { didSet { save() } }
     @Published var visibleTabs: [Int] { didSet { save() } }
+    @Published var tabOrder: [Int] { didSet { save() } }
     @Published var shortcutName: String { didSet { save() } }
     var controls: [QuickControl] { controlOrder.filter { !hiddenControls.contains($0) }.compactMap(QuickControl.init(rawValue:)) }
     var onChange: (() -> Void)?
@@ -56,6 +57,10 @@ final class Preferences: ObservableObject {
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? [0, 1, 2, 3]
         let validTabs = Array(Set(savedTabs.filter { (0...3).contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
+        let savedOrder = (store.array(forKey: "tabOrder") as? [Int] ?? []).filter { (0...3).contains($0) }
+        var orderedTabs: [Int] = []
+        for index in savedOrder + [0, 1, 2, 3] where !orderedTabs.contains(index) { orderedTabs.append(index) }
+        tabOrder = orderedTabs
         shortcutName = store.string(forKey: "shortcutName") ?? ""
         store.register(defaults: ["beatReactive": true, "compactActivity": true])
         beatReactive = store.bool(forKey: "beatReactive")
@@ -119,7 +124,7 @@ final class Preferences: ObservableObject {
         store.set(hoverPreview, forKey: "hoverPreview")
         store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
         store.set(controlOrder, forKey: "controlOrder"); store.set(hiddenControls, forKey: "hiddenControls")
-        store.set(visibleTabs, forKey: "visibleTabs"); store.set(shortcutName, forKey: "shortcutName")
+        store.set(visibleTabs, forKey: "visibleTabs"); store.set(tabOrder, forKey: "tabOrder"); store.set(shortcutName, forKey: "shortcutName")
         store.set(beatReactive, forKey: "beatReactive")
         store.set(compactActivity, forKey: "compactActivity")
         store.set(instantClose, forKey: "instantClose")
@@ -148,7 +153,10 @@ final class IslandState: ObservableObject {
     @Published var nativeNotchWidth: CGFloat = 192
     var showsCompactActivity: Bool { prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil) }
     var wingWidth: CGFloat { session.hasActivity ? 52 : 36 }
-    var displayTabs: [Int] { prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : (prefs.visibleTabs + [tab]).sorted() }
+    var displayTabs: [Int] {
+        let tabs = prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : prefs.visibleTabs + [tab]
+        return prefs.tabOrder.filter(tabs.contains)
+    }
     @Published var hasNotch = false
     @Published var topInset: CGFloat = 34
     @Published var settingsSection = "General"
