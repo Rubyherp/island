@@ -540,15 +540,12 @@ final class IslandState: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDwell, execute: work)
     }
     enum Feedback { case expansion, control, volume }
-    func feedback(_ kind: Feedback, test: Bool = false) {
-        guard prefs.hapticsEnabled else { return }
-        if !test {
-            guard Date().timeIntervalSince(lastHaptic) > 0.075 else { return }
-            switch kind {
-            case .expansion: guard prefs.hapticExpansion else { return }
-            case .control: guard prefs.hapticControls else { return }
-            case .volume: guard prefs.hapticVolume else { return }
-            }
+    func feedback(_ kind: Feedback) {
+        guard prefs.hapticsEnabled, Date().timeIntervalSince(lastHaptic) > 0.075 else { return }
+        switch kind {
+        case .expansion: guard prefs.hapticExpansion else { return }
+        case .control: guard prefs.hapticControls else { return }
+        case .volume: guard prefs.hapticVolume else { return }
         }
         lastHaptic = Date()
         let pattern: NSHapticFeedbackManager.FeedbackPattern
