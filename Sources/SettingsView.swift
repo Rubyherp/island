@@ -246,10 +246,6 @@ struct SettingsView: View {
                 row("Feedback style", detail: "Choose a native macOS haptic pattern.") {
                     Picker("Feedback style", selection: $prefs.hapticStyle) { ForEach(["Subtle", "Crisp", "Firm"], id: \.self) { Text($0) } }.labelsHidden().frame(width: 105)
                 }.disabled(!prefs.hapticsEnabled)
-                Button { model.feedback(.control, test: true) } label: {
-                    Label("Try haptic feedback", systemImage: "hand.tap.fill").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(prefs.color.opacity(0.13), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(prefs.color)
-                }.buttonStyle(.plain).disabled(!prefs.hapticsEnabled)
             }
             card("WHEN TO RESPOND") {
                 toggle("Expand and collapse", detail: "A tap when the full panel opens or closes. The hover preview stays silent.", value: $prefs.hapticExpansion)
