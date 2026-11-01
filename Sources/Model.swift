@@ -42,6 +42,8 @@ final class Preferences: ObservableObject {
     @Published var visibleTabs: [Int] { didSet { save() } }
     @Published var tabOrder: [Int] { didSet { save() } }
     @Published var shortcutName: String { didSet { save() } }
+    @Published var systemHUD: Bool { didSet { save() } }
+    @Published var hudBrightness: Bool { didSet { save() } }
     var controls: [QuickControl] { controlOrder.filter { !hiddenControls.contains($0) }.compactMap(QuickControl.init(rawValue:)) }
     var onChange: (() -> Void)?
     init(store: UserDefaults = .standard) {
@@ -75,7 +77,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto"])
+        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -105,6 +107,8 @@ final class Preferences: ObservableObject {
         showBattery = store.bool(forKey: "showBattery")
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
+        systemHUD = store.bool(forKey: "systemHUD")
+        hudBrightness = store.bool(forKey: "hudBrightness")
     }
     var color: Color { theme.primary }
     var theme: AccentTheme { AccentTheme.named(accent) }
@@ -130,7 +134,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
@@ -210,6 +214,7 @@ final class IslandState: ObservableObject {
     @Published var completed = 0
     var timer: Timer?
     var onActivity: ((ActivityCard) -> Void)?
+    var onHUD: ((HUDKind) -> Void)?
     var onExpand: (() -> Void)?
     var onSettings: (() -> Void)?
     var onCollapse: (() -> Void)?
@@ -291,6 +296,31 @@ final class IslandState: ObservableObject {
     func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }
     func resetTimer(_ minutes: Int? = nil) { feedback(.control); session.reset(minutes: minutes ?? prefs.focusMinutes); notice = ""; persistTimer() }
     func emitActivity(_ card: ActivityCard) { if prefs.activityCards { onActivity?(card) } }
+    func showHUD(_ kind: HUDKind) { onHUD?(kind) }
+    /// Applies one volume step the way the system would have, and reports it to the overlay.
+    @discardableResult
+    func stepVolume(up: Bool) -> Bool {
+        guard volumeAvailable else { return false }
+        setVolume(HUDStep.step(volume, up: up))
+        showHUD(.volume(volume, muted: muted))
+        return true
+    }
+    /// Brightness is written straight to the panel; the model only mirrors what it just set.
+    @discardableResult
+    func stepBrightness(up: Bool) -> Bool {
+        guard let current = SystemBrightness.value() else { return false }
+        let next = HUDStep.step(current, up: up)
+        guard SystemBrightness.set(next) else { return false }
+        showHUD(.brightness(next))
+        return true
+    }
+    @discardableResult
+    func toggleMuteWithHUD() -> Bool {
+        guard SystemAudio.mute(!muted) else { return false }
+        muted.toggle(); feedback(.control)
+        showHUD(.volume(volume, muted: muted))
+        return true
+    }
     func refreshBattery() {
         let wasConnected = charging, hadBattery = hasBattery
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return }

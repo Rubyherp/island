@@ -2,6 +2,26 @@ import Foundation
 
 enum IslandPresentation: Int { case compact, preview, full }
 
+/// macOS moves volume and brightness in sixteen equal steps. Snapping to that grid keeps key
+/// presses predictable: a step never overshoots the ends and never drifts off the grid after
+/// Island writes a value the system did not choose.
+enum HUDStep {
+    static let unit = 100.0 / 16
+    static func step(_ percent: Double, up: Bool) -> Double {
+        let current = (min(100, max(0, percent)) / unit).rounded()
+        let target = min(16, max(0, current + (up ? 1 : -1)))
+        return ((target * unit) * 100).rounded() / 100
+    }
+}
+
+/// Expansion feedback is reserved for the full panel: hovering through the preview stays silent,
+/// so passing the pointer over the notch on the way somewhere else never buzzes.
+enum ExpansionFeedback {
+    static func taps(previous: IslandPresentation, next: IslandPresentation) -> Bool {
+        next == .full || previous == .full
+    }
+}
+
 enum QuickControl: String, CaseIterable, Identifiable {
     case volume, output, focus, awake, notes, shortcuts
     var id: String { rawValue }

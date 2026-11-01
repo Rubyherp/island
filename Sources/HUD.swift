@@ -1,0 +1,264 @@
+import AppKit
+import SwiftUI
+import CoreGraphics
+
+/// NX_SYSDEFINED: the CGEventType carrying media, volume, and brightness keys.
+private let systemDefinedType: UInt32 = 14
+
+/// What the overlay is currently showing. Kept value-typed so the view can animate on change
+/// and so tests never need a window.
+enum HUDKind: Equatable {
+    case volume(Double, muted: Bool)
+    case brightness(Double)
+
+    /// 0...100 for the bar. Muting empties the bar rather than freezing the last level.
+    var level: Double {
+        switch self {
+        case .volume(let value, let muted): return muted ? 0 : min(100, max(0, value))
+        case .brightness(let value): return min(100, max(0, value))
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .volume(let value, let muted):
+            if muted || value <= 0.5 { return "speaker.slash.fill" }
+            return value < 34 ? "speaker.wave.1.fill" : (value < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")
+        case .brightness(let value):
+            return value < 50 ? "sun.min.fill" : "sun.max.fill"
+        }
+    }
+
+    /// Mute and zero volume read as muted so the overlay never claims sound is audible.
+    var valueLabel: String {
+        switch self {
+        case .volume(_, let muted): return muted ? "Muted" : "\(Int(level.rounded()))%"
+        case .brightness: return "\(Int(level.rounded()))%"
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .volume: return "Volume \(valueLabel)"
+        case .brightness: return "Brightness \(valueLabel)"
+        }
+    }
+}
+
+/// Private DisplayServices symbols: macOS has no public brightness setter, and the framework's
+/// binary lives in the dyld shared cache, so symbols are resolved by name at first use.
+/// Everything degrades to "unavailable" instead of crashing if Apple moves them.
+enum SystemBrightness {
+    private typealias GetFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias SetFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
+    private typealias CanChangeFn = @convention(c) (CGDirectDisplayID) -> Bool
+
+    private static let image = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+    private static let getter = resolve("DisplayServicesGetBrightness", GetFn.self)
+    private static let setter = resolve("DisplayServicesSetBrightness", SetFn.self)
+    private static let canChange = resolve("DisplayServicesCanChangeBrightness", CanChangeFn.self)
+
+    private static func resolve<T>(_ name: String, _ type: T.Type) -> T? {
+        guard let image, let symbol = dlsym(image, name) else { return nil }
+        return unsafeBitCast(symbol, to: T.self)
+    }
+
+    /// Only the built-in display is addressed: external monitors keep their own hardware controls.
+    static var supported: Bool {
+        guard getter != nil, setter != nil, let canChange else { return false }
+        return canChange(CGMainDisplayID())
+    }
+
+    static func value() -> Double? {
+        guard let getter else { return nil }
+        var result: Float = 0
+        guard getter(CGMainDisplayID(), &result) == 0, result.isFinite else { return nil }
+        return Double(min(1, max(0, result))) * 100
+    }
+
+    @discardableResult
+    static func set(_ percent: Double) -> Bool {
+        guard let setter else { return false }
+        return setter(CGMainDisplayID(), Float(min(1, max(0, percent / 100)))) == 0
+    }
+}
+
+/// Volume and brightness keys arrive as system-defined events. Consuming one is what suppresses
+/// the stock bezel, and consuming requires Accessibility trust, so the tap is only started when
+/// the user opts in. Anything Island cannot act on is passed straight through to macOS.
+final class MediaKeyTap {
+    enum Action: Int {
+        case volumeUp = 0, volumeDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7
+    }
+
+    private var port: CFMachPort?
+    private var source: CFRunLoopSource?
+    /// Return true to consume the key, false to let macOS handle it.
+    var handle: ((Action) -> Bool)?
+    var running: Bool { port != nil }
+
+    @discardableResult
+    func start() -> Bool {
+        stop()
+        guard AXIsProcessTrusted() else { return false }
+        // NX_SYSDEFINED (14) has no Swift case name on CGEventType, so the raw value is used.
+        let mask = CGEventMask(1) << systemDefinedType
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap,
+                                           place: .headInsertEventTap,
+                                           options: .defaultTap,
+                                           eventsOfInterest: mask,
+                                           callback: { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let tap = Unmanaged<MediaKeyTap>.fromOpaque(refcon).takeUnretainedValue()
+            // A slow callback or a user change disables the tap; re-arm so keys never go dead.
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let port = tap.port { CGEvent.tapEnable(tap: port, enable: true) }
+                return Unmanaged.passUnretained(event)
+            }
+            guard type.rawValue == systemDefinedType, let action = MediaKeyTap.action(for: event) else {
+                return Unmanaged.passUnretained(event)
+            }
+            return (tap.handle?(action) ?? false) ? nil : Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else { return false }
+        self.port = port
+        self.source = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        return true
+    }
+
+    func stop() {
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        if let port { CGEvent.tapEnable(tap: port, enable: false) }
+        source = nil
+        port = nil
+    }
+
+    deinit { stop() }
+
+    /// Key code and press state live in the low-level data1 field of the NX_SYSDEFINED event.
+    /// Only key-down is acted on; holding a key repeats key-down and steps continuously.
+    static func action(for event: CGEvent) -> Action? {
+        guard let nsEvent = NSEvent(cgEvent: event), nsEvent.type == .systemDefined,
+              nsEvent.subtype.rawValue == 8 else { return nil }
+        let data = nsEvent.data1
+        let code = (data & 0xffff0000) >> 16
+        let isDown = ((data & 0x0000ff00) >> 8) == 0xa
+        guard isDown else { return nil }
+        return Action(rawValue: code)
+    }
+}
+
+final class HudState: ObservableObject {
+    @Published var kind: HUDKind = .volume(50, muted: false)
+    @Published var accent = Color.white
+    /// Reduce Motion turns the bar's own tween off; the value still updates instantly.
+    @Published var animate = true
+}
+
+/// A single reusable overlay, positioned under the notch. It ignores the pointer entirely so it
+/// can never block the Island panel, the shelf, or a drag in progress.
+final class HudPresenter {
+    private let state = HudState()
+    private var panel: NSPanel?
+    private var hideWork: DispatchWorkItem?
+    private var generation = 0
+
+    var isVisible: Bool { panel.map { $0.isVisible && $0.alphaValue > 0 } ?? false }
+
+    func show(_ kind: HUDKind, below frame: NSRect, color: Color, motion: Double = 0.18) {
+        let window = panel ?? makePanel()
+        panel = window
+        state.animate = motion > 0
+        state.accent = color
+        state.kind = kind
+        position(below: frame)
+        window.alphaValue = 1
+        window.orderFrontRegardless()
+        generation += 1
+        let revision = generation
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == revision else { return }
+            self.fade()
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15, execute: work)
+    }
+
+    /// Re-positioned whenever Island resizes or moves to another display.
+    func position(below frame: NSRect) {
+        guard let panel else { return }
+        let size = panel.frame.size
+        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY - size.height - 10,
+                              width: size.width, height: size.height), display: false)
+    }
+
+    func dismiss() {
+        generation += 1
+        hideWork?.cancel(); hideWork = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    private func fade() {
+        guard let panel else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = state.animate ? 0.18 : 0
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            // A newer key press during the fade keeps the overlay on screen.
+            guard let self, let panel = self.panel, panel.alphaValue == 0 else { return }
+            panel.orderOut(nil)
+        }
+    }
+
+    private func makePanel() -> NSPanel {
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 190, height: 44),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.level = .statusBar
+        window.ignoresMouseEvents = true
+        window.hidesOnDeactivate = false
+        window.alphaValue = 0
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        let host = NSHostingView(rootView: HudView(state: state))
+        host.sizingOptions = []
+        window.contentView = host
+        return window
+    }
+}
+
+struct HudView: View {
+    @ObservedObject var state: HudState
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: state.kind.symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(state.accent)
+                .frame(width: 21)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.14))
+                    Capsule().fill(state.accent)
+                        .frame(width: max(state.kind.level == 0 ? 0 : 4, geo.size.width * state.kind.level / 100))
+                }
+            }.frame(height: 6)
+            Text(state.kind.valueLabel)
+                .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                .foregroundStyle(.gray).frame(width: 38, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .frame(width: 190, height: 44)
+        .background(.black, in: RoundedRectangle(cornerRadius: 15))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.12)))
+        .environment(\.colorScheme, .dark)
+        .animation(state.animate ? .easeOut(duration: 0.12) : nil, value: state.kind)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.kind.accessibilityLabel)
+    }
+}
