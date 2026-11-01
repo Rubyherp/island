@@ -73,7 +73,7 @@ struct SettingsView: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 5) {
-                Text("ISLAND 1.12.0").font(.system(size: 9, weight: .semibold)).tracking(1.6)
+                Text("ISLAND \(AppInfo.version)").font(.system(size: 9, weight: .semibold)).tracking(1.6)
                 Text("Local. Quiet. Yours.").font(.system(size: 10))
             }.foregroundStyle(.secondary).padding(23)
         }.frame(width: 200).frame(maxHeight: .infinity)
@@ -100,6 +100,17 @@ struct SettingsView: View {
     func openPrivacyPane(_ anchor: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
             NSWorkspace.shared.open(url)
+        }
+    }
+    /// A rebuild changes the binary hash, so a granted app can stop matching with the switch still on.
+    var grantHint: HUDGrantHint {
+        HUDGrantHint.state(trusted: accessibilityTrusted, grantedBefore: prefs.accessibilityGrantedBefore)
+    }
+    var grantDetail: String {
+        switch grantHint {
+        case .granted: return "Granted. Press a volume key to try it."
+        case .neverGranted: return "Required to intercept the keys. Without it, macOS keeps its own HUD."
+        case .lostAfterRebuild: return "This build is a different binary, so the earlier approval no longer matches — even though Island still appears in the list with its switch on. Remove Island with −, then add it again with +."
         }
     }
     var preview: some View {
@@ -145,9 +156,11 @@ struct SettingsView: View {
             card("SYSTEM HUD") {
                 toggle("Replace system HUDs", detail: "Volume, mute, and brightness keys draw Island’s overlay instead of the stock bezel. Island applies the change itself.", value: $prefs.systemHUD)
                 Divider()
-                row("Accessibility access", detail: accessibilityTrusted ? "Granted. Press a volume key to try it." : "Required to intercept the keys. Without it, macOS keeps its own HUD.") {
-                    Button(accessibilityTrusted ? "Open Settings" : "Grant access") { requestAccessibility() }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                row("Accessibility access", detail: grantDetail) {
+                    Button(grantHint == .granted || grantHint == .lostAfterRebuild ? "Open Settings" : "Grant access") {
+                        if grantHint == .lostAfterRebuild { openPrivacyPane("Privacy_Accessibility") } else { requestAccessibility() }
+                    }
+                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
                 }
                 Divider()
                 row("Brightness", detail: SystemBrightness.supported ? "Applies to the built-in display. External monitors keep their own controls." : "This display does not report a writable brightness.") {
@@ -284,6 +297,12 @@ struct SettingsView: View {
                 toggle("Instant closing", detail: "Skip the closing delay and animation. Pinned panels stay open.", value: $prefs.instantClose)
                 Divider()
                 seconds("Closing delay", value: $prefs.closeDelay, range: 0...2).disabled(prefs.instantClose)
+            }
+            card("STARTUP") {
+                toggle("Open at login", detail: "Starts Island when you log in. Added as a login item for this Mac; System Settings → General → Login Items can remove it too.", value: $prefs.launchAtLogin)
+                if prefs.launchAtLogin && !LoginItem.isEnabled {
+                    Text("The login item could not be written. Island still opens when you launch it.").font(.system(size: 10)).foregroundStyle(.orange)
+                }
             }
             card("ACTIVITY CARDS") {
                 toggle("Brief activity cards", detail: "Charging, sound output changes, and completed focus sessions. Cards dismiss after four seconds; hover to keep one visible.", value: $prefs.activityCards)

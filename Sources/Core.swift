@@ -210,3 +210,37 @@ enum ShelfSelection {
         return [url]
     }
 }
+
+/// A login item described as data, so its shape can be asserted without touching the disk.
+enum LoginItemSpec {
+    static let label = "local.island.desktop.login"
+    static let fileName = "local.island.desktop.login.plist"
+
+    static func plist(executable: String) -> [String: Any] {
+        ["Label": label,
+         "ProgramArguments": [executable],
+         "RunAtLoad": true,
+         "KeepAlive": false,
+         "ProcessType": "Interactive"]
+    }
+
+    /// A stored agent stays valid only while it points at this copy of the app.
+    static func matches(_ stored: [String: Any], executable: String) -> Bool {
+        guard stored["Label"] as? String == label,
+              let arguments = stored["ProgramArguments"] as? [String], arguments == [executable] else { return false }
+        return stored["RunAtLoad"] as? Bool == true
+    }
+}
+
+/// Accessibility trust is keyed to the binary hash, so an approved app stops matching after a
+/// rebuild while System Settings still lists it with the switch on.
+enum HUDGrantHint: Equatable {
+    case granted
+    case neverGranted
+    case lostAfterRebuild
+
+    static func state(trusted: Bool, grantedBefore: Bool) -> HUDGrantHint {
+        if trusted { return .granted }
+        return grantedBefore ? .lostAfterRebuild : .neverGranted
+    }
+}

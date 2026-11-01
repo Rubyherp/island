@@ -44,6 +44,9 @@ final class Preferences: ObservableObject {
     @Published var shortcutName: String { didSet { save() } }
     @Published var systemHUD: Bool { didSet { save() } }
     @Published var hudBrightness: Bool { didSet { save() } }
+    @Published var launchAtLogin: Bool { didSet { save() } }
+    /// Only used to tell "never granted" apart from "granted, then invalidated by a rebuild".
+    @Published var accessibilityGrantedBefore: Bool { didSet { save() } }
     var controls: [QuickControl] { controlOrder.filter { !hiddenControls.contains($0) }.compactMap(QuickControl.init(rawValue:)) }
     var onChange: (() -> Void)?
     init(store: UserDefaults = .standard) {
@@ -77,7 +80,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true])
+        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -109,6 +112,8 @@ final class Preferences: ObservableObject {
         screenID = store.string(forKey: "screenID") ?? "auto"
         systemHUD = store.bool(forKey: "systemHUD")
         hudBrightness = store.bool(forKey: "hudBrightness")
+        launchAtLogin = store.bool(forKey: "launchAtLogin")
+        accessibilityGrantedBefore = store.bool(forKey: "accessibilityGrantedBefore")
     }
     var color: Color { theme.primary }
     var theme: AccentTheme { AccentTheme.named(accent) }
@@ -134,7 +139,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "accessibilityGrantedBefore": accessibilityGrantedBefore]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
