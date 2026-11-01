@@ -4,6 +4,25 @@ import Foundation
 struct CoreTests {
     static func main() throws {
         assert(QuickControl.normalizedOrder(["output", "output", "unknown", "volume"]) == ["output", "volume", "focus", "awake", "notes", "shortcuts"])
+        // System HUD: one key press is one sixteenth of the range, clamped at both ends.
+        assert(HUDStep.step(0, up: true) == 6.25)
+        assert(HUDStep.step(0, up: false) == 0, "A key press at silence cannot go negative")
+        assert(HUDStep.step(100, up: true) == 100, "A key press at full volume stays at full volume")
+        assert(HUDStep.step(100, up: false) == 93.75)
+        assert(HUDStep.step(6.25, up: false) == 0)
+        assert(HUDStep.step(50, up: true) == 56.25 && HUDStep.step(56.25, up: false) == 50, "Steps round-trip")
+        assert(HUDStep.step(46.0175, up: true) == 50, "Off-grid hardware values snap to the nearest stop")
+        assert(HUDStep.step(99.9, up: true) == 100)
+        assert(HUDStep.step(-4, up: true) == 6.25 && HUDStep.step(140, up: false) == 93.75, "Out-of-range readings are clamped")
+        print("PASS: HUD volume/brightness steps, grid snapping, clamping at both ends")
+        // Haptic gate: the hover preview must never buzz, only the full panel.
+        assert(ExpansionFeedback.taps(previous: .compact, next: .preview) == false)
+        assert(ExpansionFeedback.taps(previous: .preview, next: .compact) == false)
+        assert(ExpansionFeedback.taps(previous: .compact, next: .full))
+        assert(ExpansionFeedback.taps(previous: .full, next: .compact))
+        assert(ExpansionFeedback.taps(previous: .preview, next: .full))
+        assert(ExpansionFeedback.taps(previous: .full, next: .preview), "Leaving the full panel still taps")
+        print("PASS: expansion haptic fires only for the full panel, never for the hover preview")
         var activity = FocusSession()
         assert(!activity.hasActivity)
         let activityStart = Date(timeIntervalSince1970: 1000)

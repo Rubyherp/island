@@ -23,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var model = IslandState(prefs: prefs)
     var panel: IslandPanel!
     let activityPresenter = ActivityPresenter()
+    let hudPresenter = HudPresenter()
+    let keyTap = MediaKeyTap()
+    var hudWatchdog: Timer?
     let shelfPreview = ShelfPreviewController()
     var settingsWindow: NSWindow?
     var statusItem: NSStatusItem!
@@ -69,6 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onPreview = { [weak self] in self?.showPreview() }
         model.onCollapse = { [weak self] in self?.collapse() }
         model.onSettings = { [weak self] in self?.settings() }
+        model.onHUD = { [weak self] kind in
+            guard let self else { return }
+            self.hudPresenter.show(kind, below: self.panel.frame, color: self.prefs.color,
+                                   motion: self.prefs.motionDuration == 0 ? 0 : 0.18)
+        }
+        keyTap.handle = { [weak self] action in self?.handleSystemKey(action) ?? false }
         prefs.onChange = { [weak self] in
             guard let self else { return }
             if !self.prefs.visibleTabs.contains(self.model.tab) { self.model.selectTab(self.prefs.visibleTabs.first ?? 0) }
@@ -77,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.model.saveShelf()
             self.model.mediaError = false
             if !self.prefs.activityCards { self.activityPresenter.dismiss() }
+            self.syncSystemHUD()
         }
         let playingPublisher: AnyPublisher<Bool, Never> = model.$playing.eraseToAnyPublisher()
         let activityPublisher: AnyPublisher<Bool, Never> = model.$session.map { $0.hasActivity }.eraseToAnyPublisher()
@@ -121,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in self?.trackPointer() }
         pointerTimer = timer; RunLoop.main.add(timer, forMode: .common)
+        // Accessibility trust can be granted while Island is already running, so the key tap is
+        // re-checked on a slow timer instead of only at launch.
+        let watchdog = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.syncSystemHUD() }
+        hudWatchdog = watchdog; RunLoop.main.add(watchdog, forMode: .common)
+        syncSystemHUD()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
             if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
@@ -180,8 +195,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         animationUntil = Date().addingTimeInterval(duration == 0 ? 0 : duration + 0.08)
         model.contentVisible = presentation != .compact
         model.hoveredTab = nil; model.tabHoverWork?.cancel()
+        let previous = model.presentation
         model.presentation = presentation
-        model.feedback(.expansion)
+        // The hover preview stays silent; only the full panel opening or closing taps back.
+        if ExpansionFeedback.taps(previous: previous, next: presentation) { model.feedback(.expansion) }
         if presentation != .full { panel.makeFirstResponder(nil); panel.resignKey() }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
@@ -244,6 +261,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         return true
     }
+    /// The tap exists only while the feature is on and macOS trusts Island. Trust can be revoked
+    /// at any time, so a tap that silently stopped is torn down and retried.
+    func syncSystemHUD() {
+        guard prefs.systemHUD else { keyTap.stop(); return }
+        if keyTap.running && AXIsProcessTrusted() { return }
+        keyTap.stop()
+        _ = keyTap.start()
+    }
+    /// Returning false passes the key to macOS, so an unsupported control never goes dead.
+    func handleSystemKey(_ action: MediaKeyTap.Action) -> Bool {
+        switch action {
+        case .volumeUp: return model.stepVolume(up: true)
+        case .volumeDown: return model.stepVolume(up: false)
+        case .mute: return model.toggleMuteWithHUD()
+        case .brightnessUp: return prefs.hudBrightness && model.stepBrightness(up: true)
+        case .brightnessDown: return prefs.hudBrightness && model.stepBrightness(up: false)
+        }
+    }
     @objc func show() {
         showUntil = Date().addingTimeInterval(prefs.instantClose ? prefs.motionDuration + 0.08 : 2)
         setPresentation(.full); panel.orderFrontRegardless()
@@ -267,5 +302,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func quit() { NSApp.terminate(nil) }
     @objc func screenChanged() { configureScreen() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
-    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
+    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
 }

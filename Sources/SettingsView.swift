@@ -1,9 +1,13 @@
 import AppKit
 import SwiftUI
+import Combine
 
 struct SettingsView: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
+    /// Trust is granted outside the app, so the pane polls it instead of claiming a stale answer.
+    @State private var accessibilityTrusted = AXIsProcessTrusted()
+    private let trustTicker = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
     private let sections: [(String, String, Color)] = [
         ("General", "slider.horizontal.3", .blue),
         ("Appearance", "paintpalette.fill", .purple),
@@ -69,7 +73,7 @@ struct SettingsView: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 5) {
-                Text("ISLAND 1.10.1").font(.system(size: 9, weight: .semibold)).tracking(1.6)
+                Text("ISLAND 1.12.0").font(.system(size: 9, weight: .semibold)).tracking(1.6)
                 Text("Local. Quiet. Yours.").font(.system(size: 10))
             }.foregroundStyle(.secondary).padding(23)
         }.frame(width: 200).frame(maxHeight: .infinity)
@@ -84,6 +88,18 @@ struct SettingsView: View {
         case "Haptics": return "Subtle feedback you can feel."
         case "Focus & Shelf": return "Keep your time and your files close."
         default: return "Fine-tune how Island fits into your day."
+        }
+    }
+    /// Prompts for Accessibility once, then opens the exact pane so the toggle is one click away.
+    func requestAccessibility() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        openPrivacyPane("Privacy_Accessibility")
+    }
+    /// Deep-links to one Privacy & Security pane by its anchor (Accessibility, Automation, …).
+    func openPrivacyPane(_ anchor: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+            NSWorkspace.shared.open(url)
         }
     }
     var preview: some View {
@@ -126,6 +142,25 @@ struct SettingsView: View {
                 Divider()
                 toggle("Activity beside the notch", detail: "Small artwork and audio bars stay visible while music plays. Idle width still matches your notch.", value: $prefs.compactActivity)
             }
+            card("SYSTEM HUD") {
+                toggle("Replace system HUDs", detail: "Volume, mute, and brightness keys draw Island’s overlay instead of the stock bezel. Island applies the change itself.", value: $prefs.systemHUD)
+                Divider()
+                row("Accessibility access", detail: accessibilityTrusted ? "Granted. Press a volume key to try it." : "Required to intercept the keys. Without it, macOS keeps its own HUD.") {
+                    Button(accessibilityTrusted ? "Open Settings" : "Grant access") { requestAccessibility() }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                }
+                Divider()
+                row("Brightness", detail: SystemBrightness.supported ? "Applies to the built-in display. External monitors keep their own controls." : "This display does not report a writable brightness.") {
+                    Toggle("Brightness", isOn: $prefs.hudBrightness).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .disabled(!prefs.systemHUD || !SystemBrightness.supported)
+                }
+                Button("Preview volume overlay") { model.showHUD(.volume(model.volume, muted: model.muted)) }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(prefs.color)
+                    .disabled(!prefs.systemHUD)
+            }.onReceive(trustTicker) { _ in
+                let trusted = AXIsProcessTrusted()
+                if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+            }
             card("MOTION") {
                 toggle("Reduce motion", detail: "System Reduce Motion is respected too.", value: $prefs.reduceMotion)
                 Divider()
@@ -157,6 +192,11 @@ struct SettingsView: View {
             card("PLAYER") {
                 row("Preferred player", detail: "Automatic prefers playing YouTube tabs, then Spotify or Music. Firefox requires the companion extension.") {
                     Picker("Preferred player", selection: $prefs.preferredPlayer) { ForEach(["Automatic", "Music", "Spotify", "Firefox"], id: \.self) { Text($0 == "Music" ? "Apple Music" : $0).tag($0) } }.labelsHidden().frame(width: 125)
+                }
+                Divider()
+                row("Automation access", detail: "macOS asks before Island may read or control Music or Spotify. If playback reports “Player access unavailable”, grant it here.") {
+                    Button("Open Automation") { openPrivacyPane("Privacy_Automation") }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
                 }
             }
             card("MUSIC AT A GLANCE") {
@@ -199,7 +239,7 @@ struct SettingsView: View {
                 }.buttonStyle(.plain).disabled(!prefs.hapticsEnabled)
             }
             card("WHEN TO RESPOND") {
-                toggle("Expand and collapse", detail: "A tap as the notch changes size.", value: $prefs.hapticExpansion)
+                toggle("Expand and collapse", detail: "A tap when the full panel opens or closes. The hover preview stays silent.", value: $prefs.hapticExpansion)
                 Divider()
                 toggle("Tabs and controls", detail: "Feedback for tabs, timers, mute, and playback.", value: $prefs.hapticControls)
                 Divider()

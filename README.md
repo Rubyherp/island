@@ -4,7 +4,7 @@
 
 A local macOS notch companion for music, quick controls, focus sessions, and files. Built with SwiftUI and AppKit, with an original interface inspired by Dynamic Island on iPhone and notch utilities on Mac.
 
-**Current version: 1.11.2.** Works on displays with or without a notch.
+**Current version: 1.12.0.** Works on displays with or without a notch.
 
 ## Features
 
@@ -15,6 +15,7 @@ A local macOS notch companion for music, quick controls, focus sessions, and fil
 | Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
+| System HUD | Volume, mute, and brightness keys draw Island’s own overlay instead of the stock bezel. Needs Accessibility access; brightness applies to the built-in display. |
 | Activity cards | Temporary cards for power-source changes, audio output changes, and completed focus sessions. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
@@ -85,11 +86,23 @@ The customizable quick-control strip includes volume, output, Focus, Keep Awake,
 
 Automatic player selection prefers an actively playing Firefox YouTube tab, then Spotify when both native apps are open. Choose a preferred player in **Settings → Now Playing**. Firefox requires the companion extension described below. Seeking and favourites check track identity before applying changes so an intervening song change cannot affect the wrong track.
 
-macOS may request **Automation** permission to read and control Music or Spotify. The beat-reactive visualizer also needs **audio-recording** permission. It uses a private, unmuted [Core Audio process tap](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps) for the selected player, not the microphone. Check the capture status and **Retry** in Settings → Now Playing if the visualizer stays still.
+macOS may request **Automation** permission to read and control Music or Spotify. **Settings → Now Playing → Automation access** reopens that pane if playback reports an unavailable player. The beat-reactive visualizer also needs **audio-recording** permission. It uses a private, unmuted [Core Audio process tap](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps) for the selected player, not the microphone. Check the capture status and **Retry** in Settings → Now Playing if the visualizer stays still.
 
 Audio samples are analyzed in memory and are not saved or uploaded. Capture stops when playback pauses, beat reaction is disabled, the visualizer is Off, or Reduce Motion is enabled. Protected playback may withhold audio. Some tracks, streams, and output devices do not support seeking or software volume; unavailable controls remain disabled or report an unavailable-control hint.
 
-Haptics require compatible Force Touch hardware. Island's local gestures do not require Accessibility or Input Monitoring permission.
+Haptics require compatible Force Touch hardware. Island’s local gestures do not require Accessibility or Input Monitoring permission; only the optional system HUD does.
+
+## System HUD
+
+Island can replace the stock macOS volume and brightness bezel with its own overlay. It is off by default: turn it on in **Settings → Appearance → System HUD**.
+
+Intercepting those keys needs **Accessibility** access, because consuming a key event is the only way to stop macOS drawing its own HUD. Grant it once in **System Settings → Privacy & Security → Accessibility**; Settings shows the current state and opens that pane for you. Without the grant Island leaves the keys alone and macOS keeps its HUD.
+
+With the HUD on, Island applies the change itself instead of forwarding the key: volume and mute through Core Audio, brightness through the DisplayServices framework. Both move in the same sixteen steps macOS uses, and holding a key repeats. Keys Island cannot act on — media playback keys, or brightness on a display that reports no writable brightness — pass straight through, so no control goes dead.
+
+Brightness covers the built-in display; external monitors keep their own hardware controls. DisplayServices is a private framework, so a later macOS release could change it. If that happens Island reports brightness as unavailable and leaves those keys to macOS.
+
+The overlay sits under the notch, ignores the pointer entirely so it cannot block the panel, a shelf drag, or Quick Look, dismisses itself after about a second, and follows the selected accent colour.
 
 ## YouTube and YouTube Music in Firefox
 
@@ -154,7 +167,7 @@ xcrun swiftc -module-cache-path build/ModuleCache Sources/AudioSpectrum.swift So
 /private/tmp/island-firefox-audio-tests
 ```
 
-The core tests cover timing, media metadata, favourite-state parsing, gesture thresholds, hover behavior, focus-session persistence, spectrum analysis, and shelf selection. Native layout checks exercise real NSPanel resizing, compact/preview/full transitions, preference persistence, audio-route validation, activity-card dismissal, and missing-file handling. Native checks require a logged-in macOS desktop session.
+The core tests cover timing, media metadata, favourite-state parsing, gesture thresholds, hover behavior, focus-session persistence, spectrum analysis, system-HUD key stepping, and shelf selection. Native layout checks exercise real NSPanel resizing, compact/preview/full transitions, preference persistence, audio-route validation, activity-card dismissal, and missing-file handling. Native checks require a logged-in macOS desktop session.
 
 Firefox checks cover tab selection, private-window exclusion from metadata, stale-track command rejection, exact-tab activation, native message framing, local command delivery, and disconnect cleanup. The audio check verifies process selection and disabled/paused silence; it does not prove live audio capture. Firefox audio-process discovery has been verified on the development Mac, but live bar movement and end-to-end browser playback still need manual verification.
 
@@ -172,4 +185,4 @@ Run `./scripts/build-icon.sh` to regenerate the bundled `.icns` from the source 
 
 ## Current limits
 
-This is a personal macOS utility, not full Alcove feature parity. It does not replace system volume/brightness HUDs, mirror other apps' notifications, provide lock-screen widgets, or read calendars and generate meeting reminders. Global keyboard shortcuts, launch-at-login management, Spotify favourites, and Spotify album artwork are not implemented.
+This is a personal macOS utility, not full Alcove feature parity. It does not mirror other apps’ notifications, provide lock-screen widgets, or read calendars and generate meeting reminders. Global keyboard shortcuts, launch-at-login management, Spotify favourites, and Spotify album artwork are not implemented.
