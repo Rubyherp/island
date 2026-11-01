@@ -1,0 +1,46 @@
+# Changelog
+
+Notable changes, newest first. Versions follow [SemVer](https://semver.org) and the format is
+based on [Keep a Changelog](https://keepachangelog.com). `scripts/release.sh` promotes the
+Unreleased section and bumps the version in one step, so add entries here rather than rewriting
+history.
+
+Earlier releases are documented in the commit log.
+
+## [Unreleased]
+
+### Added
+
+- **Open at login.** Settings → General → STARTUP writes a login item for this Mac, repaired at
+  launch if the app has moved. Removable from System Settings → General → Login Items.
+- `scripts/release.sh` bumps the version everywhere it lives (`version.env`, the bundle, the
+  README badge), promotes this changelog section, then runs both test suites and a build before
+  optionally committing and tagging.
+
+### Changed
+
+- The Settings footer and the bundle now share one version source (`version.env`), so a release
+  cannot leave the app reporting an older version than the build.
+- The SYSTEM HUD card now distinguishes a permission that was never granted from one that a
+  rebuild invalidated, instead of showing "Not granted" over a switch that is still on.
+
+## [1.12.0] — 2026-11-01
+
+### Added
+
+- **System HUD replacement.** Volume, mute, and brightness keys draw Island's own overlay under
+  the notch instead of the stock macOS bezel. Island consumes the key and applies the change
+  itself — Core Audio for volume and mute, DisplayServices for brightness — in the same
+  sixteenth-of-the-range steps macOS uses. Keys it cannot act on pass straight through.
+- **Automation access** shortcut in Settings → Now Playing, deep-linking to the Automation pane
+  that Music and Spotify control actually needs.
+
+### Changed
+
+- The hover preview no longer buzzes: expansion haptics are reserved for the full panel.
+- Overlays honour Reduce Motion; the HUD fade and bar tween are skipped rather than fixed.
+
+### Fixed
+
+- Accessibility status is re-checked every 1.5 seconds, so granting the permission takes effect
+  without relaunching Island.

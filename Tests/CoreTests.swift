@@ -153,6 +153,23 @@ struct CoreTests {
         _ = gestureEvent(0, 0, 6.02, ended: true)
         assert(gestureEvent(70, 0, 6.03, began: true) == .next)
         print("PASS: gesture thresholds, axis lock, one skip per swipe, momentum rejection, direction and disabled controls")
+        // Login item: the agent must describe this copy of the app, and a moved app invalidates it.
+        let spec = LoginItemSpec.plist(executable: "/tmp/Island.app/Contents/MacOS/Island")
+        assert(spec["Label"] as? String == "local.island.desktop.login")
+        assert(spec["ProgramArguments"] as? [String] == ["/tmp/Island.app/Contents/MacOS/Island"], "launchd starts the binary")
+        assert(spec["RunAtLoad"] as? Bool == true && spec["KeepAlive"] as? Bool == false, "opens at login, no respawn loop")
+        assert(LoginItemSpec.matches(spec, executable: "/tmp/Island.app/Contents/MacOS/Island"))
+        assert(!LoginItemSpec.matches(spec, executable: "/Applications/Island.app/Contents/MacOS/Island"), "a moved app leaves a stale agent")
+        assert(!LoginItemSpec.matches(["Label": "other"], executable: "/tmp/Island.app/Contents/MacOS/Island"))
+        var relaunched = spec; relaunched["RunAtLoad"] = false
+        assert(!LoginItemSpec.matches(relaunched, executable: "/tmp/Island.app/Contents/MacOS/Island"))
+        print("PASS: login item agent shape, path matching and stale detection")
+        // Accessibility hint: a rebuild changes the hash, so trust must not read as "never asked".
+        assert(HUDGrantHint.state(trusted: true, grantedBefore: false) == .granted)
+        assert(HUDGrantHint.state(trusted: true, grantedBefore: true) == .granted, "still granted stays granted")
+        assert(HUDGrantHint.state(trusted: false, grantedBefore: true) == .lostAfterRebuild)
+        assert(HUDGrantHint.state(trusted: false, grantedBefore: false) == .neverGranted)
+        print("PASS: HUD grant hint distinguishes never-granted from lost-after-rebuild")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
     }

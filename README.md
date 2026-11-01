@@ -50,6 +50,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
+| Launch at login | Opens Island when you log in, through a login item you can also remove from System Settings → General → Login Items. |
 
 ## Requirements
 
@@ -82,7 +83,7 @@ yours to apply. Building outside synced folders avoids Finder metadata that can 
 Without an output argument, `./scripts/build.sh` writes to `build/Island.app`.
 
 It runs as a menu bar app: use the capsule icon to show the panel, open Settings, or quit.
-Launch at login is not currently configured by the app.
+**Settings → General → Open at login** starts it when you log in.
 
 ## Getting around
 
@@ -261,6 +262,6 @@ Generated builds and caches are ignored by Git.
 ## What's not here yet
 
 Island does not mirror other apps' notifications, place widgets on the lock screen, or read your
-calendar to remind you about meetings. Global keyboard shortcuts and launch-at-login management
-are not built in, and Spotify favourites and Spotify album artwork are not supported. Where a
-player cannot do something, Island says so rather than pretending.
+calendar to remind you about meetings. Global keyboard shortcuts are not built in, and Spotify
+favourites and Spotify album artwork are not supported. Where a player cannot do something,
+Island says so rather than pretending.

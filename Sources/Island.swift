@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.model.mediaError = false
             if !self.prefs.activityCards { self.activityPresenter.dismiss() }
             self.syncSystemHUD()
+            LoginItem.sync(enabled: self.prefs.launchAtLogin)
         }
         let playingPublisher: AnyPublisher<Bool, Never> = model.$playing.eraseToAnyPublisher()
         let activityPublisher: AnyPublisher<Bool, Never> = model.$session.map { $0.hasActivity }.eraseToAnyPublisher()
@@ -136,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let watchdog = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.syncSystemHUD() }
         hudWatchdog = watchdog; RunLoop.main.add(watchdog, forMode: .common)
         syncSystemHUD()
+        // Repair the agent at launch, so a copy that moved after it was enabled still opens at login.
+        LoginItem.sync(enabled: prefs.launchAtLogin)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
             if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
@@ -264,6 +267,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The tap exists only while the feature is on and macOS trusts Island. Trust can be revoked
     /// at any time, so a tap that silently stopped is torn down and retried.
     func syncSystemHUD() {
+        // Remember that trust was held once, so a rebuild that invalidates it can say so instead
+        // of looking like a permission that was never given.
+        if !prefs.accessibilityGrantedBefore && AXIsProcessTrusted() { prefs.accessibilityGrantedBefore = true }
         guard prefs.systemHUD else { keyTap.stop(); return }
         if keyTap.running && AXIsProcessTrusted() { return }
         keyTap.stop()
