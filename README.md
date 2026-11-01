@@ -1,12 +1,41 @@
-# Island
+<p align="center">
+  <img src="Assets/IslandIcon.png" width="128" alt="Island app icon">
+</p>
 
-<img src="Assets/IslandIcon.png" width="112" alt="Island app icon">
+<h1 align="center">Island</h1>
 
-A local macOS notch companion for music, quick controls, focus sessions, and files. Built with SwiftUI and AppKit, with an original interface inspired by Dynamic Island on iPhone and notch utilities on Mac.
+<p align="center"><strong>Your Mac's notch, actually useful.</strong><br>
+What's playing, how loud, how bright, how long you've been focused, and the files you're
+moving — all in the one strip of screen you never have to look away from.</p>
 
-**Current version: 1.12.0.** Works on displays with or without a notch.
+<p align="center">
+  <code>macOS 14+</code> · <code>Swift &amp; SwiftUI</code> · <code>No account</code> ·
+  <code>No telemetry</code> · <code>No subscription</code> · <code>v1.12.0</code>
+</p>
 
-## Features
+---
+
+Island turns the camera housing on a modern MacBook — and the menu bar on any other display —
+into a live surface for the things you touch constantly and look at rarely. Hover it for a
+glance, click it for control, and get back to what you were doing. It is a single native app
+with no helper daemons, no third-party dependencies, and nothing to sign in to.
+
+## Why people keep it installed
+
+- **One place for every player.** Apple Music, Spotify, and YouTube or YouTube Music in
+  Firefox, with metadata, seeking, ±15-second jumps, artwork, and click-through to the exact
+  source.
+- **System HUDs that stop interrupting.** Volume, mute, and brightness draw a slim overlay
+  under the notch instead of Apple's centre-screen bezel.
+- **A focus timer where you already look.** Three presets you name yourself, pause and resume,
+  completion sounds, and state that survives a restart.
+- **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
+  it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
+- **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
+  stay in a local preferences domain; the only network request the app can make is a YouTube
+  thumbnail for the video it is currently showing.
+
+## Everything it does
 
 | Feature | What it does |
 | --- | --- |
@@ -15,18 +44,21 @@ A local macOS notch companion for music, quick controls, focus sessions, and fil
 | Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
-| System HUD | Volume, mute, and brightness keys draw Island’s own overlay instead of the stock bezel. Needs Accessibility access; brightness applies to the built-in display. |
+| System HUD | Volume, mute, and brightness keys draw Island's own overlay instead of the stock bezel. Needs Accessibility access; brightness applies to the built-in display. |
 | Activity cards | Temporary cards for power-source changes, audio output changes, and completed focus sessions. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
 
-## Build and install
+## Requirements
 
-You need macOS and Xcode with its command-line tools selected. There are no third-party packages to install.
+macOS 14 or later, with Xcode and its command-line tools selected to build. There are no
+third-party packages to install. Island has been built and checked on an Apple Silicon Mac
+running macOS 26; Intel Macs and earlier releases are untested. The audio-tap implementation
+needs macOS 14.2 or later, but that alone does not establish compatibility for the whole app.
 
-The app has been built and checked on an Apple Silicon Mac running macOS 26. The scripts use the installed Swift compiler and its default deployment target. Compatibility with Intel Macs or earlier macOS versions has not been verified. The audio-tap implementation requires macOS 14.2 or later, but that alone does not establish compatibility for the whole app.
+## Install
 
 ```sh
 git clone https://github.com/Rubyherp/island.git
@@ -45,21 +77,33 @@ codesign --verify --deep --strict "$HOME/Applications/Island.app"
 open "$HOME/Applications/Island.app"
 ```
 
-The app is ad-hoc signed for local use, not notarized for distribution. Building outside synced folders avoids Finder metadata that can invalidate a signature. Without an output argument, `./scripts/build.sh` writes to `build/Island.app`.
+Island is ad-hoc signed for local use and not notarized for distribution, so the signature is
+yours to apply. Building outside synced folders avoids Finder metadata that can invalidate it.
+Without an output argument, `./scripts/build.sh` writes to `build/Island.app`.
 
-Island runs as a menu bar app. Use its capsule icon to show the panel, open Settings, or quit. Launch at login is not currently configured by the app.
+It runs as a menu bar app: use the capsule icon to show the panel, open Settings, or quit.
+Launch at login is not currently configured by the app.
 
-## Everyday use
+## Getting around
 
-- Hover over the notch to open the mini preview. Hover over its expand button for 0.16 seconds, or click it, to open the full panel. Tabs use the same hover delay.
-- Click **Pin** to keep the panel open. The chevron or Escape collapses it. Instant closing is enabled by default; opening and closing behavior can be adjusted in Settings.
-- The preview includes time, battery, music controls, a favourite star, volume, and the output picker. Preview and full-panel widths are independently adjustable in **Settings → Layout**.
-- Scroll vertically over the music area to change volume; swipe right/left for next/previous track. Configure sensitivity, direction, compact-view gestures, and haptic feedback in Settings.
-- In the shelf, double-click a file or folder to open it. Single-click to select, Command-click to add/remove individual selections, or Shift-click for a range. Command-A selects all while the shelf has focus. Press Space or click **Preview** to open Quick Look; Space/Escape closes it. AirDrop opens the native sharing picker for you to choose a recipient.
-- Removing a shelf shortcut does not delete the original file. If the original moves, add it again. The arrow button opens the original; the magnifying glass reveals it in Finder.
-- Activity cards dismiss after four seconds, stay visible while hovered, and open the relevant controls when clicked. Preview or disable them in **Settings → General**.
+- Hover over the notch to open the mini preview. Hover over its expand button for 0.16 seconds,
+  or click it, to open the full panel. Tabs use the same hover delay.
+- Click **Pin** to keep the panel open. The chevron or Escape collapses it. Instant closing is
+  on by default; both delays are adjustable in Settings.
+- The preview includes time, battery, music controls, a favourite star, volume, and the output
+  picker. Preview and full-panel widths are independently adjustable in **Settings → Layout**.
+- Scroll vertically over the music area to change volume; swipe right or left for next and
+  previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
+- In the shelf, double-click to open, single-click to select, Command-click to add or remove,
+  Shift-click for a range, Command-A for everything. Space or **Preview** opens Quick Look.
+  AirDrop opens the native sharing picker so you choose the recipient.
+- Removing a shelf shortcut never deletes the original file. The arrow opens the original; the
+  magnifying glass reveals it in Finder.
+- Activity cards dismiss after four seconds, stay while hovered, and open the relevant controls
+  when clicked. Preview or disable them in **Settings → General**.
 
-Keyboard commands apply while Island receives keyboard input; they are not global shortcuts:
+Keyboard commands apply while Island has keyboard focus — they are deliberately not global
+shortcuts:
 
 | Shortcut | Action |
 | --- | --- |
@@ -69,9 +113,12 @@ Keyboard commands apply while Island receives keyboard input; they are not globa
 | Command-comma | Open Settings |
 | Escape | Close preview or collapse Island, depending on focus |
 
-The customizable quick-control strip includes volume, output, Focus, Keep Awake, notes, and an optional named Apple Shortcut. Shortcuts run only when their button is clicked. Keep Awake prevents idle display sleep, ends when Island quits, and does not override closing the lid or manually sleeping the Mac.
+The customizable quick-control strip holds volume, output, Focus, Keep Awake, notes, and an
+optional named Apple Shortcut. Shortcuts run only when their button is clicked. Keep Awake
+prevents idle display sleep, ends when Island quits, and does not override closing the lid or
+sleeping the Mac yourself.
 
-## Music support and permissions
+## Music
 
 | Capability | Apple Music | Spotify | YouTube / YouTube Music in Firefox |
 | --- | --- | --- | --- |
@@ -80,78 +127,96 @@ The customizable quick-control strip includes volume, output, Focus, Keep Awake,
 | Previous / next | Supported | Supported | When the website provides the controls |
 | Shuffle / repeat | Shuffle; repeat off / all / one | Shuffle; repeat off / all | Use the website |
 | Artwork | Locally supplied album artwork | App icon | Thumbnail fetched from YouTube |
-| Favourite star | Reads and toggles the current track’s favourite state | Not supported | Use the website |
+| Favourite star | Reads and toggles the current track's favourite state | Not supported | Use the website |
 | Beat-reactive visualizer | App audio | App audio | All audible Firefox tabs, including private tabs |
 | Open source | Opens Music | Opens Spotify | Activates the exact browser tab |
 
-Automatic player selection prefers an actively playing Firefox YouTube tab, then Spotify when both native apps are open. Choose a preferred player in **Settings → Now Playing**. Firefox requires the companion extension described below. Seeking and favourites check track identity before applying changes so an intervening song change cannot affect the wrong track.
+Automatic selection prefers an actively playing Firefox YouTube tab, then Spotify when both
+native apps are open. Pin a preferred player in **Settings → Now Playing**. Seeking and
+favourites check track identity before applying changes, so an intervening song change cannot
+affect the wrong track.
 
-macOS may request **Automation** permission to read and control Music or Spotify. **Settings → Now Playing → Automation access** reopens that pane if playback reports an unavailable player. The beat-reactive visualizer also needs **audio-recording** permission. It uses a private, unmuted [Core Audio process tap](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps) for the selected player, not the microphone. Check the capture status and **Retry** in Settings → Now Playing if the visualizer stays still.
+## Permissions, plainly
 
-Audio samples are analyzed in memory and are not saved or uploaded. Capture stops when playback pauses, beat reaction is disabled, the visualizer is Off, or Reduce Motion is enabled. Protected playback may withhold audio. Some tracks, streams, and output devices do not support seeking or software volume; unavailable controls remain disabled or report an unavailable-control hint.
+Island asks for exactly three things, each tied to one feature, each skippable:
 
-Haptics require compatible Force Touch hardware. Island’s local gestures do not require Accessibility or Input Monitoring permission; only the optional system HUD does.
+| Permission | Needed for | Without it |
+| --- | --- | --- |
+| Automation | Reading and controlling Music or Spotify | Playback shows as unavailable; everything else works |
+| Audio recording | The beat-reactive visualizer | Visualizer stays still |
+| Accessibility | Replacing the system volume and brightness HUDs | macOS keeps its own bezel |
+
+**Settings → Now Playing → Automation access** and **Settings → Appearance → System HUD** each
+open the matching pane in Privacy & Security, so nothing has to be hunted for. Gestures,
+haptics, and the shelf need no permission at all.
 
 ## System HUD
 
-Island can replace the stock macOS volume and brightness bezel with its own overlay. It is off by default: turn it on in **Settings → Appearance → System HUD**.
+Island can replace the stock macOS volume and brightness bezel with its own overlay. It is off
+by default: turn it on in **Settings → Appearance → System HUD**.
 
-Intercepting those keys needs **Accessibility** access, because consuming a key event is the only way to stop macOS drawing its own HUD. Grant it once in **System Settings → Privacy & Security → Accessibility**; Settings shows the current state and opens that pane for you. Without the grant Island leaves the keys alone and macOS keeps its HUD.
+Intercepting those keys needs **Accessibility** access, because consuming a key event is the
+only way to stop macOS drawing its own HUD. Without the grant, Island leaves the keys alone and
+macOS keeps its HUD — nothing breaks, the feature simply stays dormant.
 
-With the HUD on, Island applies the change itself instead of forwarding the key: volume and mute through Core Audio, brightness through the DisplayServices framework. Both move in the same sixteen steps macOS uses, and holding a key repeats. Keys Island cannot act on — media playback keys, or brightness on a display that reports no writable brightness — pass straight through, so no control goes dead.
+With the HUD on, Island applies the change itself rather than forwarding the key: volume and
+mute through Core Audio, brightness through the DisplayServices framework. Both move in the
+same sixteen steps macOS uses, and holding a key repeats. Keys Island cannot act on — media
+playback keys, or brightness on a display that reports no writable brightness — pass straight
+through, so no control goes dead.
 
-Brightness covers the built-in display; external monitors keep their own hardware controls. DisplayServices is a private framework, so a later macOS release could change it. If that happens Island reports brightness as unavailable and leaves those keys to macOS.
+Brightness covers the built-in display; external monitors keep their own hardware controls.
+DisplayServices is a private framework, so a later macOS release could change it. If that
+happens Island reports brightness as unavailable and leaves those keys to macOS.
 
-The overlay sits under the notch, ignores the pointer entirely so it cannot block the panel, a shelf drag, or Quick Look, dismisses itself after about a second, and follows the selected accent colour.
+The overlay sits under the notch, ignores the pointer entirely so it cannot block the panel, a
+shelf drag, or Quick Look, dismisses itself after about a second, follows your accent colour,
+and respects Reduce Motion.
 
 ## YouTube and YouTube Music in Firefox
 
-Island 1.11 includes a local companion extension for `www.youtube.com` and
-`music.youtube.com`. It supports title/channel, thumbnail, play/pause, seeking,
-previous/next when the website provides those controls, and clicking the artwork
-to activate the exact browser tab. Live streams without a finite duration cannot
-be scrubbed. Favourites and shuffle/repeat are not supported; use YouTube itself for those features.
-The beat-reactive visualizer captures Firefox app audio, including sound from other
-Firefox tabs (and private tabs if audible), while the selected browser media is playing.
-It excludes other apps and the microphone. Audio is analyzed in memory and never saved.
-Firefox audio-process changes are detected automatically; Settings → Now Playing → Retry
-can restart capture after a macOS audio permission change.
+Island ships a local companion extension for `www.youtube.com` and `music.youtube.com`. It
+supports title and channel, thumbnail, play/pause, seeking, previous/next when the website
+provides those controls, and clicking the artwork to activate the exact browser tab. Live
+streams without a finite duration cannot be scrubbed. Favourites and shuffle/repeat are not
+supported; use YouTube for those.
+
+The visualizer captures Firefox app audio while selected browser media is playing, including
+sound from other Firefox tabs (and private tabs if audible). It excludes other apps and the
+microphone, analyses in memory, and never saves anything.
 
 1. Build and install Island as above, then run `./scripts/install-firefox.sh`.
 2. In Firefox open `about:debugging#/runtime/this-firefox`.
 3. Choose **Load Temporary Add-on…** and select `Browser/Firefox/manifest.json`.
 4. Reload an existing YouTube/YouTube Music tab, then play a video.
-5. For visualization, enable **Settings → Now Playing → Beat-reactive audio**, select Bars, Wave, or Dots, and allow macOS audio recording if asked. If it stays still, click **Retry**; Reduce Motion also disables capture.
+5. For visualization, enable **Settings → Now Playing → Beat-reactive audio**, choose Bars,
+   Wave, or Dots, and allow macOS audio recording if asked. If it stays still, click **Retry**;
+   Reduce Motion also disables capture.
 
-The installer defaults to `~/Applications/Island.app`. If you installed elsewhere,
-pass its path: `./scripts/install-firefox.sh /path/to/Island.app`. The native helper
-is bundled with Island, so no separate Python or Node runtime is needed to use it.
+The installer defaults to `~/Applications/Island.app`; pass a path if you installed elsewhere.
+The native helper is bundled with Island, so there is no separate Python or Node runtime. No
+localhost server is involved: metadata and short-lived commands pass through a user-private
+directory in `~/Library/Caches/local.island.desktop/Firefox`, and the helper removes them when
+Firefox disconnects. The extension runs only on those two hosts, excludes private windows, and
+reads no cookies, history, microphone, or audio samples. Closed or disconnected tabs expire
+within seconds; with multiple tabs, the most recently started playing one wins.
 
-Automatic player selection prefers a playing browser tab. Choose **Firefox** in
-Island’s preferred-player setting to keep paused browser media selected while
-Music or Spotify is also running. With multiple tabs, the most recently started
-playing tab wins. Closed/disconnected tabs expire within a few seconds.
-
-The extension only runs on the two YouTube hosts above and excludes private
-windows. Its `nativeMessaging` permission connects to the bundled local helper;
-there is no localhost server. Playback metadata and short-lived commands pass
-through a user-private directory in `~/Library/Caches/local.island.desktop/Firefox`.
-The helper removes its files when Firefox disconnects normally. Crash leftovers
-are ignored once stale. The extension reads no cookies, browsing history, microphone, or audio samples.
-Island itself analyzes Firefox output audio locally for the visualizer when enabled. The app fetches the thumbnail described above.
-
-**Temporary add-ons are removed when Firefox restarts.** Repeat step 3 after a
-restart. A permanent standard-Firefox installation requires Mozilla signing;
-this development build is unsigned. See [Mozilla’s temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
-
-To disconnect, remove the add-on in Firefox and delete
+**Temporary add-ons are removed when Firefox restarts** — repeat step 3 afterwards. A permanent
+standard-Firefox installation needs Mozilla signing, which this development build does not
+have; see [Mozilla's temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
+To disconnect, remove the add-on and delete
 `~/Library/Application Support/Mozilla/NativeMessagingHosts/local.island.firefox.json`.
 
-## Local data
+## Your data stays yours
 
-Preferences, notes, shelf paths, and timer state are saved in the `local.island.desktop` UserDefaults domain. Shelf entries refer to original files; they are not copies.
+Preferences, notes, shelf paths, and timer state live in the `local.island.desktop` UserDefaults
+domain. Shelf entries refer to your original files — they are never copied.
 
-Island has no backend or analytics. When Firefox playback is displayed, Island downloads its video thumbnail from `i.ytimg.com` using the video ID. Music apps, user-invoked Shortcuts, and macOS sharing services manage their own connections. AirDrop sends only when you choose to share through the system interface.
+Island has no backend and no analytics. When Firefox playback is displayed, Island downloads
+that video's thumbnail from `i.ytimg.com` by video ID. Music apps, user-invoked Shortcuts, and
+macOS sharing services manage their own connections, and AirDrop sends only when you choose to
+share through the system interface. Audio is analysed in memory and never written to disk or
+uploaded.
 
 ## Development and checks
 
@@ -167,11 +232,20 @@ xcrun swiftc -module-cache-path build/ModuleCache Sources/AudioSpectrum.swift So
 /private/tmp/island-firefox-audio-tests
 ```
 
-The core tests cover timing, media metadata, favourite-state parsing, gesture thresholds, hover behavior, focus-session persistence, spectrum analysis, system-HUD key stepping, and shelf selection. Native layout checks exercise real NSPanel resizing, compact/preview/full transitions, preference persistence, audio-route validation, activity-card dismissal, and missing-file handling. Native checks require a logged-in macOS desktop session.
+Core tests cover timing, media metadata, favourite-state parsing, gesture thresholds, hover
+behavior, focus-session persistence, spectrum analysis, system-HUD key stepping, expansion
+haptics, and shelf selection. Native layout checks exercise real NSPanel resizing,
+compact/preview/full transitions, preference persistence, audio-route validation, activity-card
+dismissal, and missing-file handling; they need a logged-in macOS desktop session.
 
-Firefox checks cover tab selection, private-window exclusion from metadata, stale-track command rejection, exact-tab activation, native message framing, local command delivery, and disconnect cleanup. The audio check verifies process selection and disabled/paused silence; it does not prove live audio capture. Firefox audio-process discovery has been verified on the development Mac, but live bar movement and end-to-end browser playback still need manual verification.
-
-Live checks have covered Apple Music metadata, artwork, seeking, favourite-state display, volume gestures, the output picker, shelf Quick Look, and opening the AirDrop picker. Cross-device AirDrop delivery, Spotify-specific controls, favourite mutations, and file dragging still need broader real-world testing. Physical haptic feedback must be assessed on the actual trackpad.
+Firefox checks cover tab selection, private-window exclusion from metadata, stale-track command
+rejection, exact-tab activation, native message framing, local command delivery, and disconnect
+cleanup. The audio check verifies process selection and disabled/paused silence; it does not
+prove live audio capture. Live checks have covered Apple Music metadata and artwork, seeking,
+favourite-state display, volume gestures, the output picker, shelf Quick Look, and the AirDrop
+picker. Cross-device AirDrop delivery, Spotify-specific controls, favourite mutations, and file
+dragging still want wider real-world testing, and physical haptics can only be judged on the
+trackpad itself.
 
 ```text
 Sources/       SwiftUI views, AppKit panels, state, and system integrations
@@ -181,8 +255,12 @@ Assets/        App icon, source artwork, and generation prompt
 scripts/       Build, test, Firefox setup, and icon-generation scripts
 ```
 
-Run `./scripts/build-icon.sh` to regenerate the bundled `.icns` from the source artwork. Generated builds and caches are ignored by Git.
+Run `./scripts/build-icon.sh` to regenerate the bundled `.icns` from the source artwork.
+Generated builds and caches are ignored by Git.
 
-## Current limits
+## What's not here yet
 
-This is a personal macOS utility, not full Alcove feature parity. It does not mirror other apps’ notifications, provide lock-screen widgets, or read calendars and generate meeting reminders. Global keyboard shortcuts, launch-at-login management, Spotify favourites, and Spotify album artwork are not implemented.
+Island does not mirror other apps' notifications, place widgets on the lock screen, or read your
+calendar to remind you about meetings. Global keyboard shortcuts and launch-at-login management
+are not built in, and Spotify favourites and Spotify album artwork are not supported. Where a
+player cannot do something, Island says so rather than pretending.
