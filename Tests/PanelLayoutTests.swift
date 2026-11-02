@@ -10,8 +10,8 @@ struct PanelLayoutTests {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let prefs = Preferences(store: store)
-        assert(prefs.visibleTabs == [0, 1, 2, 3, 4], "Calendar is visible on a fresh install")
-        assert(prefs.tabOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
+        assert(prefs.visibleTabs == [0, 1, 2, 3, 4, 5], "Calendar and Weather are visible on a fresh install")
+        assert(prefs.tabOrder == [0, 1, 4, 5, 2, 3], "Calendar and Weather sit between Music and Shelf")
         // HUD pack: bars carry levels, messages carry device/status text, warnings get their own tint.
         assert(HUDKind.volume(50, muted: false).showsBar && HUDKind.brightness(50).showsBar)
         assert(HUDKind.battery(42, charging: true).showsBar && HUDKind.battery(42, charging: false).level == 42)
@@ -83,10 +83,11 @@ struct PanelLayoutTests {
         // Publishing changes while collapsed must not grow the window again.
         model.tab = 3; model.note = "Layout test"; model.battery = 57
         drain(); verify(compact, "Collapsed after state updates")
-        // The Calendar tab must lay out inside the same fixed body as the other tabs.
+        // The Calendar and Weather tabs must lay out inside the same fixed body as the others.
         model.tab = IslandTab.calendar.rawValue
         change(true, animated: false)
         change(false, animated: false)
+        model.tab = IslandTab.weather.rawValue
         change(true, animated: false)
         change(false, animated: false)
         // A screen/settings reconfiguration can set a different compact geometry.
@@ -313,15 +314,40 @@ struct PanelLayoutTests {
         assert(model.peekEvent?.id == "far" && model.nextEvent == nil && model.calendarBadge.isEmpty && !model.showsCalendarActivity,
                "The hover preview can show the next event before the notch countdown window")
         print("PASS: calendar filters, duplicate invites, urgency over music, preview look-ahead and hidden-calendar persistence")
-        // An old preference domain grows the Calendar tab once, between Music and Shelf.
+        // Weather compact activity yields to an imminent calendar event.
+        let weatherNow = WeatherSnapshot(
+            city: "Singapore", timezone: "Asia/Singapore",
+            current: .init(time: "2026-11-02T16:45", temperature: 30, apparent: 35,
+                           humidity: 66, code: 1, isDay: true, wind: 1.9),
+            hourly: [.init(time: "2026-11-02T17:00", temperature: 30, code: 1, precipitation: 0, isDay: true)],
+            daily: [.init(date: "2026-11-02", code: 1, high: 31, low: 25, precipitation: 0)],
+            fetchedAt: Date())
+        model.calendarEvents = []
+        model.refreshCalendar(now: Date())
+        model.weather = weatherNow
+        prefs.weatherCompact = true
+        assert(model.showsWeatherActivity && model.idleTab == IslandTab.weather.rawValue && model.showsCompactActivity,
+               "Weather appears in the idle compact notch")
+        let soon = Date().addingTimeInterval(10 * 60)
+        model.calendarEvents = [CalendarEventSnapshot(id: "soon", title: "Standup",
+                                                      start: soon, end: soon.addingTimeInterval(1800),
+                                                      calendarName: "Work", calendarID: "work")]
+        model.refreshCalendar(now: Date())
+        assert(!model.showsWeatherActivity && model.idleTab == IslandTab.calendar.rawValue,
+               "A calendar countdown takes priority over the compact temperature")
+        model.calendarEvents = []
+        model.refreshCalendar(now: Date())
+        model.weather = nil
+        print("PASS: compact weather yields to calendar, then returns when the notch is idle")
+        // An old preference domain grows Calendar and Weather once, beside each other.
         let legacySuite = "local.island.layout-legacy.\(UUID().uuidString)"
         let legacy = UserDefaults(suiteName: legacySuite)!
         legacy.set([0, 1, 2, 3], forKey: "visibleTabs")
         legacy.set([0, 1, 2, 3], forKey: "tabOrder")
         let migrated = Preferences(store: legacy)
-        assert(migrated.visibleTabs == [0, 1, 2, 3, 4] && migrated.tabOrder == [0, 1, 4, 2, 3])
+        assert(migrated.visibleTabs == [0, 1, 2, 3, 4, 5] && migrated.tabOrder == [0, 1, 4, 5, 2, 3])
         legacy.removePersistentDomain(forName: legacySuite)
-        print("PASS: old tab preferences migrate Calendar in once, without reordering the rest")
+        print("PASS: old tab preferences migrate Calendar and Weather in once, without reordering the rest")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

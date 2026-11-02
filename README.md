@@ -5,8 +5,9 @@
 <h1 align="center">Island</h1>
 
 <p align="center"><strong>Your Mac's notch, actually useful.</strong><br>
-What's playing, what's next, how loud, how bright, how long you've been focused, and the files
-you're moving — all in the one strip of screen you never have to look away from.</p>
+What's playing, what's next, what the sky's doing, how loud, how bright, how long you've been
+focused, and the files you're moving — all in the one strip of screen you never have to look away
+from.</p>
 
 <p align="center">
   <code>macOS 14+</code> · <code>Swift &amp; SwiftUI</code> · <code>No account</code> ·
@@ -33,11 +34,15 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
   beside the notch when a meeting is within the hour, and the next event in the hover preview.
   A ten-minute nudge before it starts, with a Join button when the event carries a meeting link.
   Read-only, and only if you grant access.
+- **The sky, without opening Weather.** Current conditions, the next four hours, and a three-day
+  forecast for a city you choose. The compact notch shows the temperature when it is idle, and
+  calendar countdowns take priority. Celsius or Fahrenheit, cached for when you go offline.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
   it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
 - **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
-  stay in a local preferences domain; the only network request the app can make is a YouTube
-  thumbnail for the video it is currently showing.
+  stay in a local preferences domain. Weather is the one deliberate network request: it sends
+  the coordinates of the city you choose to Open-Meteo, never your device location. YouTube
+  thumbnails are the only other image request.
 
 ## Everything it does
 
@@ -52,6 +57,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Activity cards | Temporary cards for charging when Island HUDs are off, audio output changes, completed focus sessions, and meetings starting within ten minutes. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
 | Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, the next event in the hover preview, and a ten-minute activity card that can join a meeting when the event carries a link. Birthdays start hidden; every calendar has a toggle. |
+| Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, °C/°F, and a cached last reading when offline. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
@@ -103,6 +109,10 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
   next event regardless of distance. Within fifteen minutes of an event that carries a meeting
   link, its row, preview, and activity card offer **Join**. **Settings → Calendar** controls the
   glance, meeting alerts, and which calendars appear.
+- The Weather tab shows current conditions, four hours, and three days for the city in
+  **Settings → Weather**. The temperature appears beside the collapsed notch when it is idle;
+  an imminent calendar event takes that space instead. Units and the city are changed in the
+  same pane.
 - Scroll vertically over the music area to change volume; swipe right or left for next and
   previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
 - In the shelf, double-click to open, single-click to select, Command-click to add or remove,
@@ -160,7 +170,8 @@ Island asks for exactly four things, each tied to one feature, each skippable:
 
 **Settings → Now Playing → Automation access**, **Settings → Appearance → System HUD**, and
 **Settings → Calendar** each open the matching pane in Privacy & Security, so nothing has to be
-hunted for. Gestures, haptics, and the shelf need no permission at all.
+hunted for. Gestures, haptics, and the shelf need no permission at all. Weather is not a
+permission either: it uses the network, not your location — the city is typed in Settings.
 
 ## System HUD
 
@@ -238,6 +249,12 @@ share through the system interface. Audio is analysed in memory and never writte
 uploaded. Calendar access, when granted, is read-only: event titles, times, locations, calendar
 names and colours, and structured event links are read through EventKit to draw the tab,
 countdown, preview, and meeting alert. Nothing is written back, and no event data leaves the Mac.
+
+Weather is fetched from [Open-Meteo](https://open-meteo.com/) using only the latitude and
+longitude of the city you choose; the city name and coordinates live in the same local
+preferences domain. Island never asks for or reads your device location, and the last successful
+forecast is cached locally so the tab can show it when the network is unavailable. No weather
+data is sent anywhere else.
 
 ## Development and checks
 

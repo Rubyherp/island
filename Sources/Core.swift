@@ -2,11 +2,11 @@ import Foundation
 
 enum IslandPresentation: Int { case compact, preview, full }
 
-/// Tabs keep stable integer identities because the user's chosen order is persisted. Calendar is
-/// appended rather than inserted, so preferences written before it existed still describe the
-/// same tabs; only its position in the default strip is new.
+/// Tabs keep stable integer identities because the user's chosen order is persisted. Calendar and
+/// Weather are appended rather than inserted, so preferences written before they existed still
+/// describe the same tabs; only their positions in the default strip are new.
 enum IslandTab: Int, CaseIterable {
-    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4
+    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4, weather = 5
 
     var title: String {
         switch self {
@@ -15,6 +15,7 @@ enum IslandTab: Int, CaseIterable {
         case .shelf: return "Shelf"
         case .space: return "Space"
         case .calendar: return "Calendar"
+        case .weather: return "Weather"
         }
     }
     var icon: String {
@@ -24,11 +25,12 @@ enum IslandTab: Int, CaseIterable {
         case .shelf: return "tray"
         case .space: return "square.and.pencil"
         case .calendar: return "calendar"
+        case .weather: return "cloud.sun.fill"
         }
     }
     static var all: [Int] { allCases.map(\.rawValue) }
-    /// Calendar sits with the daily-use tabs instead of at the far end of the strip.
-    static let defaultOrder = [0, 1, 4, 2, 3]
+    /// Calendar and Weather sit with the daily-use tabs instead of at the far end of the strip.
+    static let defaultOrder = [0, 1, 4, 5, 2, 3]
 }
 
 /// Privacy panes are addressed by anchor rather than by guessing the window layout.
@@ -503,5 +505,145 @@ enum HUDGrantHint: Equatable {
     static func state(trusted: Bool, grantedBefore: Bool) -> HUDGrantHint {
         if trusted { return .granted }
         return grantedBefore ? .lostAfterRebuild : .neverGranted
+    }
+}
+
+// MARK: - Weather
+
+/// A place the user picked for the weather tab. Coordinates are stored so a refresh never needs
+/// location permission; the city is typed once in Settings.
+struct WeatherCity: Codable, Equatable, Identifiable {
+    let name: String
+    let country: String
+    let admin1: String?
+    let latitude: Double
+    let longitude: Double
+
+    var id: String { "\(latitude),\(longitude)" }
+    var displayName: String {
+        var parts = [name]
+        if let admin1, !admin1.isEmpty, admin1 != name { parts.append(admin1) }
+        if !country.isEmpty, country != name { parts.append(country) }
+        return parts.joined(separator: ", ")
+    }
+
+    static let singapore = WeatherCity(name: "Singapore", country: "Singapore", admin1: nil,
+                                       latitude: 1.28967, longitude: 103.85007)
+}
+
+struct WeatherSnapshot: Codable, Equatable {
+    struct Current: Codable, Equatable {
+        let time: String
+        let temperature: Double
+        let apparent: Double
+        let humidity: Int
+        let code: Int
+        let isDay: Bool
+        let wind: Double
+    }
+    struct Hour: Codable, Equatable, Identifiable {
+        let time: String
+        let temperature: Double
+        let code: Int
+        let precipitation: Int
+        let isDay: Bool
+        var id: String { time }
+    }
+    struct Day: Codable, Equatable, Identifiable {
+        let date: String
+        let code: Int
+        let high: Double
+        let low: Double
+        let precipitation: Int
+        var id: String { date }
+    }
+
+    let city: String
+    let timezone: String
+    let current: Current
+    let hourly: [Hour]
+    let daily: [Day]
+    let fetchedAt: Date
+}
+
+enum WeatherUnit: String, CaseIterable, Codable {
+    case celsius, fahrenheit
+    var label: String { self == .celsius ? "°C" : "°F" }
+    func value(_ celsius: Double) -> Double {
+        self == .celsius ? celsius : celsius * 9 / 5 + 32
+    }
+}
+
+enum WeatherCode {
+    static func condition(_ code: Int) -> String {
+        switch code {
+        case 0: return "Clear"
+        case 1: return "Mostly clear"
+        case 2: return "Partly cloudy"
+        case 3: return "Overcast"
+        case 45, 48: return "Fog"
+        case 51, 53, 55: return "Drizzle"
+        case 56, 57: return "Freezing drizzle"
+        case 61, 63, 65: return "Rain"
+        case 66, 67: return "Freezing rain"
+        case 71, 73, 75, 77: return "Snow"
+        case 80, 81, 82: return "Rain showers"
+        case 85, 86: return "Snow showers"
+        case 95: return "Thunderstorm"
+        case 96, 99: return "Thunderstorm with hail"
+        default: return "Cloudy"
+        }
+    }
+
+    static func symbol(_ code: Int, isDay: Bool) -> String {
+        switch code {
+        case 0: return isDay ? "sun.max.fill" : "moon.stars.fill"
+        case 1: return isDay ? "sun.min.fill" : "moon.fill"
+        case 2: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51, 53, 55: return "cloud.drizzle.fill"
+        case 56, 57: return "cloud.sleet.fill"
+        case 61, 63, 65: return "cloud.rain.fill"
+        case 66, 67: return "cloud.sleet.fill"
+        case 71, 73, 75, 77: return "cloud.snow.fill"
+        case 80, 81: return isDay ? "cloud.sun.rain.fill" : "cloud.moon.rain.fill"
+        case 82: return "cloud.heavyrain.fill"
+        case 85, 86: return "cloud.snow.fill"
+        case 95, 96, 99: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+}
+
+enum WeatherPlanner {
+    static func temperature(_ celsius: Double, unit: WeatherUnit) -> String {
+        "\(Int(unit.value(celsius).rounded()))°"
+    }
+
+    static func highLow(_ day: WeatherSnapshot.Day, unit: WeatherUnit) -> String {
+        "\(temperature(day.high, unit: unit)) / \(temperature(day.low, unit: unit))"
+    }
+
+    /// Open-Meteo returns the whole day, so start at the current hour rather than midnight.
+    static func nextHours(_ snapshot: WeatherSnapshot, limit: Int = 4) -> [WeatherSnapshot.Hour] {
+        let cutoff = String(snapshot.current.time.prefix(13))
+        return Array(snapshot.hourly.filter { String($0.time.prefix(13)) >= cutoff }.prefix(limit))
+    }
+
+    static func nextDays(_ snapshot: WeatherSnapshot, limit: Int = 3) -> [WeatherSnapshot.Day] {
+        Array(snapshot.daily.prefix(limit))
+    }
+
+    static func hourLabel(_ time: String) -> String { String(time.suffix(5)) }
+
+    static func weekday(_ date: String, timezone: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: timezone) ?? .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let day = formatter.date(from: date) else { return date }
+        formatter.dateFormat = "EEE"
+        return formatter.string(from: day)
     }
 }

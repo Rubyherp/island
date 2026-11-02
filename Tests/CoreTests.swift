@@ -287,8 +287,45 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
+        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 2, 3], "Weather sits beside Calendar")
+        assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
+        // Weather: real Open-Meteo shapes, unit conversion, current-hour filtering and labels.
+        let weather = WeatherSnapshot(
+            city: "Singapore", timezone: "Asia/Singapore",
+            current: .init(time: "2026-11-02T16:45", temperature: 30.3, apparent: 35.6,
+                           humidity: 66, code: 1, isDay: true, wind: 1.9),
+            hourly: [
+                .init(time: "2026-11-02T15:00", temperature: 30, code: 1, precipitation: 10, isDay: true),
+                .init(time: "2026-11-02T16:00", temperature: 31, code: 2, precipitation: 20, isDay: true),
+                .init(time: "2026-11-02T17:00", temperature: 30, code: 61, precipitation: 60, isDay: true),
+                .init(time: "2026-11-02T18:00", temperature: 29, code: 3, precipitation: 30, isDay: false),
+                .init(time: "2026-11-02T19:00", temperature: 28, code: 0, precipitation: 0, isDay: false)
+            ],
+            daily: [
+                .init(date: "2026-11-02", code: 2, high: 31, low: 25, precipitation: 40),
+                .init(date: "2026-11-03", code: 61, high: 30, low: 24, precipitation: 80),
+                .init(date: "2026-11-04", code: 0, high: 32, low: 25, precipitation: 0)
+            ],
+            fetchedAt: Date(timeIntervalSince1970: 0))
+        assert(WeatherPlanner.nextHours(weather).map(\.time) ==
+               ["2026-11-02T16:00", "2026-11-02T17:00", "2026-11-02T18:00", "2026-11-02T19:00"],
+               "Hourly starts at the current hour, not midnight")
+        assert(WeatherPlanner.nextDays(weather).count == 3)
+        assert(WeatherPlanner.temperature(30, unit: .celsius) == "30°")
+        assert(WeatherPlanner.temperature(30, unit: .fahrenheit) == "86°")
+        assert(WeatherPlanner.temperature(-5, unit: .fahrenheit) == "23°")
+        assert(WeatherPlanner.highLow(weather.daily[0], unit: .celsius) == "31° / 25°")
+        assert(WeatherPlanner.hourLabel("2026-11-02T16:00") == "16:00")
+        assert(WeatherPlanner.weekday("2026-11-02", timezone: "Asia/Singapore") == "Mon")
+        assert(WeatherCode.condition(61) == "Rain" && WeatherCode.condition(95) == "Thunderstorm")
+        assert(WeatherCode.symbol(0, isDay: true) == "sun.max.fill" && WeatherCode.symbol(0, isDay: false) == "moon.stars.fill")
+        assert(WeatherCode.symbol(95, isDay: true) == "cloud.bolt.rain.fill")
+        assert(WeatherCode.symbol(66, isDay: true) == "cloud.sleet.fill", "Freezing rain is sleet, not ordinary rain")
+        assert(WeatherCode.symbol(80, isDay: true) == "cloud.sun.rain.fill" && WeatherCode.symbol(80, isDay: false) == "cloud.moon.rain.fill")
+        assert(WeatherCode.symbol(82, isDay: true) == "cloud.heavyrain.fill")
+        assert(WeatherCity.singapore.displayName == "Singapore")
+        print("PASS: weather units, WMO icons/conditions, current-hour filtering and weekday labels")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and ten-minute meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
