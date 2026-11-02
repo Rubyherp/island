@@ -201,8 +201,8 @@ struct IslandView: View {
             if model.showingSections {
                 SectionsGallery(model: model, tint: tint).frame(height: 196)
             } else {
-                tabStrip.frame(height: 40)
-                bodyContent.frame(height: 110)
+                if model.showsTabStrip { tabStrip.frame(height: 40) }
+                bodyContent.frame(height: model.showsTabStrip ? 110 : 158)
                 controlStrip.frame(height: 24)
             }
         }

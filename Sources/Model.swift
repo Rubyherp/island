@@ -267,9 +267,14 @@ final class IslandState: ObservableObject {
         !calendarInfo.isEmpty && calendarInfo.contains { !prefs.hiddenCalendarIDs.contains($0.id) }
     }
     var wingWidth: CGFloat { session.hasActivity ? 52 : 36 }
+    /// The strip is exactly the tabs Settings → Layout leaves visible. A section
+    /// opened from the gallery is never slotted in beside them.
     var displayTabs: [Int] {
-        let tabs = prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : prefs.visibleTabs + [tab]
-        return prefs.tabOrder.filter(tabs.contains)
+        prefs.tabOrder.filter(prefs.visibleTabs.contains)
+    }
+    /// A section outside the strip has no strip: the page takes its room instead.
+    var showsTabStrip: Bool {
+        !showingSections && displayTabs.contains(tab)
     }
     /// The section gallery lists every tab in the user's order. Hiding a tab in
     /// Settings → Layout governs the strip only, never the gallery.

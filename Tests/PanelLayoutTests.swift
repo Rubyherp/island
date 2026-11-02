@@ -214,8 +214,10 @@ struct PanelLayoutTests {
         assert(layoutPrefs.controls.map(\.rawValue) == ["notes", "output", "volume", "shortcuts"])
         assert(layoutPrefs.visibleTabs == [1, 2] && !layoutPrefs.hoverPreview)
         assert(layoutPrefs.previewWidth == 320 && layoutPrefs.fullWidth == 600)
-        model.tab = 0; assert(model.displayTabs == [0, 1, 2])
-        model.selectTab(1); assert(model.displayTabs == [1, 2])
+        model.tab = 0
+        assert(model.displayTabs == [1, 2], "A section outside the strip is never slotted into it")
+        assert(!model.showsTabStrip, "No strip while a hidden section is open")
+        model.selectTab(1); assert(model.displayTabs == [1, 2] && model.showsTabStrip)
         prefs.hiddenControls = []
         prefs.fullWidth = 480
         model.presentation = .full; model.contentVisible = true
@@ -391,6 +393,10 @@ struct PanelLayoutTests {
                "The gallery lists every section whatever the strip shows")
         assert(model.sectionGalleryTabs == prefs.tabOrder, "The gallery follows the user's section order")
         assert(!model.displayTabs.contains(IslandTab.focus.rawValue), "The strip still honours hidden tabs")
+        assert(model.showsTabStrip, "A visible section keeps its strip")
+        model.tab = IslandTab.focus.rawValue
+        assert(!model.showsTabStrip, "A hidden section opens without a strip and takes its room")
+        model.tab = 1
         prefs.visibleTabs = IslandTab.all
         prefs.cornerControls = false
         assert(!Preferences(store: prefs.store).cornerControls, "Turning corner controls off persists")
