@@ -10,9 +10,14 @@ struct PanelLayoutTests {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let prefs = Preferences(store: store)
+        assert(prefs.visibleTabs == [0, 1, 2, 3, 4], "Calendar is visible on a fresh install")
+        assert(prefs.tabOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
         prefs.hapticsEnabled = false
         prefs.beatReactive = false
         let model = IslandState(prefs: prefs)
+        // The real 1s tick polls Music/Spotify and can overwrite the simulated playback state
+        // mid-test; the suite drives tick() explicitly where it needs time to pass.
+        model.timer?.invalidate()
         let originalOutput = SystemAudio.device()
         let availableOutputs = SystemAudio.outputDevices()
         assert(Set(availableOutputs.map(\.id)).count == availableOutputs.count)
@@ -68,6 +73,10 @@ struct PanelLayoutTests {
         // Publishing changes while collapsed must not grow the window again.
         model.tab = 3; model.note = "Layout test"; model.battery = 57
         drain(); verify(compact, "Collapsed after state updates")
+        // The Calendar tab must lay out inside the same fixed body as the other tabs.
+        model.tab = IslandTab.calendar.rawValue
+        change(true, animated: false)
+        change(false, animated: false)
         change(true, animated: false)
         change(false, animated: false)
         // A screen/settings reconfiguration can set a different compact geometry.
@@ -203,6 +212,106 @@ struct PanelLayoutTests {
         assert(model.availableSelection().isEmpty)
         model.removeSelection(); assert(model.files.isEmpty && model.shelfSelection.isEmpty)
         print("PASS: activity settings, one-shot timer card, missing-file filtering and selection removal")
+        // Calendar state drives the tab, the compact wing and a one-shot alert without EventKit.
+        let calNow = Date()
+        let design = CalendarEventSnapshot(id: "design", title: "Design review",
+                                           start: calNow.addingTimeInterval(600),
+                                           end: calNow.addingTimeInterval(2400),
+                                           location: "Zoom", calendarName: "Work")
+        let standup = CalendarEventSnapshot(id: "standup", title: "Standup",
+                                            start: calNow.addingTimeInterval(2 * 3600),
+                                            end: calNow.addingTimeInterval(2.5 * 3600),
+                                            calendarName: "Work")
+        let seminar = CalendarEventSnapshot(id: "seminar", title: "Seminar",
+                                            start: calNow.addingTimeInterval(5 * 3600),
+                                            end: calNow.addingTimeInterval(6 * 3600),
+                                            calendarName: "NUS")
+        model.calendarEvents = [seminar, design, standup]
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.map(\.id) == ["design", "standup", "seminar"])
+        assert(model.nextEvent?.id == "design" && model.calendarBadge == "10m")
+        model.playing = false; model.session.reset(minutes: 25); model.awakeUntil = nil
+        assert(model.showsCalendarActivity && model.showsCompactActivity)
+        prefs.calendarCompact = false
+        assert(!model.showsCalendarActivity && !model.showsCompactActivity)
+        prefs.calendarCompact = true
+        var meetingCards = [ActivityCard]()
+        model.onActivity = { meetingCards.append($0) }
+        model.calendarAccess = .granted
+        model.alertedEvents = []
+        let imminent = Date().addingTimeInterval(240)
+        model.calendarEvents = [CalendarEventSnapshot(id: "meeting", title: "Design review",
+                                                      start: imminent, end: imminent.addingTimeInterval(1800),
+                                                      calendarName: "Work", calendarID: "work",
+                                                      url: URL(string: "https://zoom.us/j/999"))]
+        model.tick()
+        assert(meetingCards.count == 1 && meetingCards[0].kind == .calendar, "A ten-minute meeting card fires")
+        assert(meetingCards[0].url?.host == "zoom.us" && meetingCards[0].detail.contains("Join"),
+               "A meeting link turns the card into a Join action")
+        model.tick()
+        assert(meetingCards.count == 1, "The same meeting never alerts twice")
+        print("PASS: calendar tab data, compact countdown, one-shot meeting alert and calendar preference")
+        // Per-calendar toggles, duplicate invites and urgency over music.
+        model.calendarInfo = [
+            CalendarInfo(id: "work", title: "Work", colorHex: "#FF0000"),
+            CalendarInfo(id: "birthdays", title: "Birthdays", source: "iCloud", isBirthday: true)
+        ]
+        prefs.store.set(false, forKey: "calendarDefaultsV1")
+        prefs.hiddenCalendarIDs = []
+        model.applyCalendarDefaultsIfNeeded()
+        assert(prefs.hiddenCalendarIDs == ["birthdays"], "Birthdays start hidden")
+        prefs.store.set(true, forKey: "calendarDefaultsV1")
+        prefs.hiddenCalendarIDs = ["birthdays"]
+        let workEvent = CalendarEventSnapshot(id: "work-event", title: "Design review",
+                                              start: calNow.addingTimeInterval(600),
+                                              end: calNow.addingTimeInterval(2400),
+                                              calendarName: "Work", calendarID: "work")
+        let birthdayEvent = CalendarEventSnapshot(id: "birthday-event", title: "Wei's birthday",
+                                                  start: calNow.addingTimeInterval(600),
+                                                  end: calNow.addingTimeInterval(2400),
+                                                  calendarName: "Birthdays", calendarID: "birthdays")
+        model.calendarEvents = [workEvent, birthdayEvent]
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.map(\.id) == ["work-event"], "Hidden calendars are filtered before the glance")
+        prefs.hiddenCalendarIDs = []
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.count == 2)
+        let duplicateWork = CalendarEventSnapshot(id: "work-dup", title: "Design review",
+                                                  start: workEvent.start, end: workEvent.end,
+                                                  location: "Zoom", calendarName: "Personal", calendarID: "personal",
+                                                  url: URL(string: "https://zoom.us/j/9"))
+        model.calendarEvents = [workEvent, duplicateWork]
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.count == 1 && model.upcomingEvents[0].id == "work-dup")
+        assert(Preferences(store: store).hiddenCalendarIDs == [])
+        let urgentEvent = CalendarEventSnapshot(id: "urgent", title: "Standup",
+                                                start: Date().addingTimeInterval(4 * 60),
+                                                end: Date().addingTimeInterval(34 * 60),
+                                                calendarName: "Work", calendarID: "work")
+        model.calendarEvents = [urgentEvent]
+        model.refreshCalendar(now: Date())
+        model.playing = true
+        assert(model.calendarUrgent && model.compactSecondaryTab == IslandTab.calendar.rawValue,
+               "An imminent meeting outranks music in the second wing")
+        model.playing = false
+        let farEvent = CalendarEventSnapshot(id: "far", title: "healthx",
+                                             start: Date().addingTimeInterval(4 * 3600),
+                                             end: Date().addingTimeInterval(6 * 3600),
+                                             calendarName: "Work", calendarID: "work")
+        model.calendarEvents = [farEvent]
+        model.refreshCalendar(now: Date())
+        assert(model.peekEvent?.id == "far" && model.nextEvent == nil && model.calendarBadge.isEmpty && !model.showsCalendarActivity,
+               "The hover preview can show the next event before the notch countdown window")
+        print("PASS: calendar filters, duplicate invites, urgency over music, preview look-ahead and hidden-calendar persistence")
+        // An old preference domain grows the Calendar tab once, between Music and Shelf.
+        let legacySuite = "local.island.layout-legacy.\(UUID().uuidString)"
+        let legacy = UserDefaults(suiteName: legacySuite)!
+        legacy.set([0, 1, 2, 3], forKey: "visibleTabs")
+        legacy.set([0, 1, 2, 3], forKey: "tabOrder")
+        let migrated = Preferences(store: legacy)
+        assert(migrated.visibleTabs == [0, 1, 2, 3, 4] && migrated.tabOrder == [0, 1, 4, 2, 3])
+        legacy.removePersistentDomain(forName: legacySuite)
+        print("PASS: old tab preferences migrate Calendar in once, without reordering the rest")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

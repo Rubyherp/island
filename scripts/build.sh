@@ -19,7 +19,7 @@ APP="${1:-$PWD/build/Island.app}"
 mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
 cp Assets/Island.icns "$APP/Contents/Resources/Island.icns"
-xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$PWD/build/ModuleCache" Sources/*.swift -parse-as-library -O -o "$APP/Contents/MacOS/Island" -framework AppKit -framework SwiftUI -framework IOKit -framework CoreAudio -framework QuartzCore -framework Accelerate -framework QuickLookUI -framework QuickLookThumbnailing
+xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$PWD/build/ModuleCache" Sources/*.swift -parse-as-library -O -o "$APP/Contents/MacOS/Island" -framework AppKit -framework SwiftUI -framework IOKit -framework CoreAudio -framework QuartzCore -framework Accelerate -framework QuickLookUI -framework QuickLookThumbnailing -framework EventKit
 xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -O Browser/Host/main.swift -o "$APP/Contents/MacOS/IslandBrowserHost"
 codesign --force --sign "$SIGN" "$APP/Contents/MacOS/IslandBrowserHost"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -37,6 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSUIElement</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Island controls playback and displays the current track from Music or Spotify.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Island analyzes your music player’s audio in memory to animate the beat-reactive visualizer. Audio is never saved or sent anywhere. Your microphone is not used.</string>
+<key>NSCalendarsUsageDescription</key><string>Island shows your next meeting in the notch. It reads event titles, times, and locations and never changes your calendar.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Island shows your next meeting in the notch. It reads event titles, times, and locations and never changes your calendar.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

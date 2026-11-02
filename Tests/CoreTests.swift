@@ -170,6 +170,86 @@ struct CoreTests {
         assert(HUDGrantHint.state(trusted: false, grantedBefore: true) == .lostAfterRebuild)
         assert(HUDGrantHint.state(trusted: false, grantedBefore: false) == .neverGranted)
         print("PASS: HUD grant hint distinguishes never-granted from lost-after-rebuild")
+        // Calendar: the list is chronological, all-day events never count down, and only one
+        // alert fires per event inside the five-minute lead window.
+        let calendarNow = Date(timeIntervalSince1970: 1_700_000_000)
+        func event(_ id: String, _ offset: TimeInterval, _ duration: TimeInterval = 1800,
+                   allDay: Bool = false) -> CalendarEventSnapshot {
+            CalendarEventSnapshot(id: id, title: id, start: calendarNow.addingTimeInterval(offset),
+                                  end: calendarNow.addingTimeInterval(offset + duration), allDay: allDay,
+                                  calendarName: "Work", colorHex: "#FF0000")
+        }
+        let midnight = Calendar.current.startOfDay(for: calendarNow)
+        let allDay = CalendarEventSnapshot(id: "holiday", title: "Holiday", start: midnight,
+                                           end: midnight.addingTimeInterval(86_400), allDay: true)
+        let running = event("running", -600, 3600)
+        let soon = event("soon", 12 * 60)
+        let later = event("later", 3 * 3600)
+        let past = event("past", -7200)
+        let list = CalendarPlanner.upcoming([later, past, soon, running, allDay], now: calendarNow)
+        assert(list.map(\.id) == ["running", "soon", "later"], "Chronological, capped at three, past events removed")
+        assert(CalendarPlanner.upcoming([allDay, later], now: calendarNow).map(\.id) == ["later", "holiday"],
+               "All-day entries fill a row when there is room")
+        assert(CalendarPlanner.focused([allDay, later, soon], now: calendarNow)?.id == "soon", "All-day and far events do not drive the notch")
+        assert(CalendarPlanner.focused([running, soon], now: calendarNow)?.id == "running", "An event in progress is current")
+        assert(CalendarPlanner.compactBadge(for: soon, now: calendarNow) == "12m")
+        assert(CalendarPlanner.compactBadge(for: running, now: calendarNow) == "now")
+        assert(CalendarPlanner.compactBadge(for: later, now: calendarNow) == nil)
+        assert(CalendarPlanner.compactBadge(for: allDay, now: calendarNow) == nil)
+        assert(CalendarPlanner.relativeLabel(for: soon, now: calendarNow) == "in 12m")
+        assert(CalendarPlanner.relativeLabel(for: running, now: calendarNow) == "now")
+        let imminent = event("imminent", 4 * 60)
+        assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: [])?.id == "imminent")
+        assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: ["imminent"]) == nil, "An event alerts once")
+        assert(CalendarPlanner.alert([soon], now: calendarNow, alerted: []) == nil, "Outside the ten-minute lead window")
+        assert(CalendarPlanner.alert([allDay, imminent], now: calendarNow, alerted: [])?.id == "imminent")
+        let tenMinute = event("ten", 9 * 60)
+        assert(CalendarPlanner.alert([tenMinute], now: calendarNow, alerted: [])?.id == "ten", "Nine minutes is inside the lead")
+        assert(CalendarPlanner.alert([event("eleven", 11 * 60)], now: calendarNow, alerted: []) == nil)
+        assert(CalendarPlanner.focusWindow == 3600 && CalendarPlanner.alertLead == 600)
+        assert(CalendarPlanner.compactBadge(for: event("near", 59 * 60), now: calendarNow) == "59m")
+        assert(CalendarPlanner.compactBadge(for: event("boundary", 60 * 60), now: calendarNow) == "1h")
+        assert(CalendarPlanner.compactBadge(for: event("far", 90 * 60), now: calendarNow) == nil)
+        let duplicateA = CalendarEventSnapshot(id: "dup-a", title: "Design review",
+                                               start: calendarNow.addingTimeInterval(600),
+                                               end: calendarNow.addingTimeInterval(2400),
+                                               calendarName: "Work", calendarID: "work")
+        let duplicateB = CalendarEventSnapshot(id: "dup-b", title: "Design review",
+                                               start: calendarNow.addingTimeInterval(600),
+                                               end: calendarNow.addingTimeInterval(2400),
+                                               location: "Zoom", calendarName: "Personal", calendarID: "personal",
+                                               url: URL(string: "https://zoom.us/j/123"))
+        let deduped = CalendarPlanner.deduplicated([duplicateA, duplicateB])
+        assert(deduped.count == 1 && deduped[0].id == "dup-b", "Duplicate invite keeps the copy with a meeting link")
+        assert(CalendarPlanner.deduplicated([duplicateA, event("different", 12 * 60)]).count == 2)
+        // Meeting links come from the structured URL or a link written into the location field.
+        let zoomURL = URL(string: "https://zoom.us/j/123")!
+        let zoomEvent = CalendarEventSnapshot(id: "zoom", title: "Standup",
+                                              start: calendarNow.addingTimeInterval(10 * 60),
+                                              end: calendarNow.addingTimeInterval(40 * 60),
+                                              url: zoomURL)
+        assert(CalendarPlanner.meetingURL(for: zoomEvent) == zoomURL)
+        assert(CalendarPlanner.isJoinable(zoomEvent, now: calendarNow))
+        assert(!CalendarPlanner.isJoinable(zoomEvent, now: calendarNow.addingTimeInterval(60 * 60)))
+        let locationEvent = CalendarEventSnapshot(id: "location-link", title: "Lecture",
+                                                  start: calendarNow.addingTimeInterval(5 * 60),
+                                                  end: calendarNow.addingTimeInterval(65 * 60),
+                                                  location: "Join at https://meet.google.com/abc-defg-hij.")
+        assert(CalendarPlanner.meetingURL(for: locationEvent)?.absoluteString == "https://meet.google.com/abc-defg-hij")
+        let fileEvent = CalendarEventSnapshot(id: "file", title: "Local",
+                                              start: calendarNow.addingTimeInterval(5 * 60),
+                                              end: calendarNow.addingTimeInterval(35 * 60),
+                                              url: URL(fileURLWithPath: "/tmp/meeting"))
+        assert(CalendarPlanner.meetingURL(for: fileEvent) == nil)
+        let allDayLink = CalendarEventSnapshot(id: "all-day-link", title: "Conference day",
+                                               start: midnight, end: midnight.addingTimeInterval(86_400),
+                                               allDay: true, location: "https://zoom.us/j/1")
+        assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
+        assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
+        assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
+        assert(IslandTab.defaultOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
+        assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
+        print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and ten-minute meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
     }

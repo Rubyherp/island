@@ -13,6 +13,7 @@ struct SettingsView: View {
         ("Appearance", "paintpalette.fill", .purple),
         ("Layout", "square.grid.2x2.fill", .indigo),
         ("Now Playing", "music.note", .pink),
+        ("Calendar", "calendar", .red),
         ("Gestures", "hand.draw.fill", .cyan),
         ("Haptics", "waveform.path", .orange),
         ("Focus & Shelf", "square.stack.3d.up.fill", .green)
@@ -84,6 +85,7 @@ struct SettingsView: View {
         case "Appearance": return "A small space. Your own style."
         case "Layout": return "Your controls, in your order."
         case "Now Playing": return "Your music, always within reach."
+        case "Calendar": return "What's next, without leaving the notch."
         case "Gestures": return "A swipe, a scroll, and you're in control."
         case "Haptics": return "Subtle feedback you can feel."
         case "Focus & Shelf": return "Keep your time and your files close."
@@ -111,6 +113,39 @@ struct SettingsView: View {
         case .granted: return "Granted. Press a volume key to try it."
         case .neverGranted: return "Required to intercept the keys. Without it, macOS keeps its own HUD."
         case .lostAfterRebuild: return "This build is a different binary, so the earlier approval no longer matches — even though Island still appears in the list with its switch on. Remove Island with −, then add it again with +."
+        }
+    }
+    var calendarGrantDetail: String {
+        switch model.calendarAccess {
+        case .granted: return "Granted. Island reads events and never writes to them."
+        case .notDetermined: return "Island has not asked yet. Access is read-only."
+        case .denied: return "Off in System Settings → Privacy & Security → Calendars."
+        }
+    }
+    var calendarGrantButton: String {
+        switch model.calendarAccess {
+        case .granted: return "Open Calendar"
+        case .notDetermined: return "Connect Calendar"
+        case .denied: return "Open Settings"
+        }
+    }
+    var calendarSummary: String {
+        guard model.calendarAccess == .granted else { return "Connect your calendar to see what's next." }
+        if model.upcomingEvents.isEmpty { return "Nothing scheduled in the next three days." }
+        let count = model.upcomingEvents.count
+        return "\(count) upcoming event\(count == 1 ? "" : "s") in the tab."
+    }
+    func calendarRow(_ calendar: CalendarInfo) -> some View {
+        HStack(spacing: 9) {
+            Circle().fill(Color(calendarHex: calendar.colorHex)).frame(width: 7, height: 7)
+            Toggle(calendar.title, isOn: Binding(get: { !prefs.hiddenCalendarIDs.contains(calendar.id) }, set: { enabled in
+                var hidden = Set(prefs.hiddenCalendarIDs)
+                if enabled { hidden.remove(calendar.id) } else { hidden.insert(calendar.id) }
+                prefs.hiddenCalendarIDs = hidden.sorted()
+            })).toggleStyle(.switch).controlSize(.small).font(.system(size: 12)).lineLimit(1)
+            Spacer(minLength: 6)
+            Text(calendar.isBirthday ? "Birthdays" : calendar.source)
+                .font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
         }
     }
     var preview: some View {
@@ -219,6 +254,35 @@ struct SettingsView: View {
                 Divider()
                 info("hand.draw", "Control with your trackpad", "Scroll for volume and swipe to skip. Customize the controls in Gestures.")
                 Button("Configure gestures →") { model.settingsSection = "Gestures" }.buttonStyle(.plain).foregroundStyle(prefs.color).font(.system(size: 12, weight: .medium))
+            }
+        case "Calendar":
+            card("CALENDAR ACCESS") {
+                row("Access", detail: calendarGrantDetail) {
+                    Button(calendarGrantButton) { model.requestCalendarAccess() }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                }
+                Divider()
+                info("lock.fill", "Read-only", "Island reads event titles, times, and locations to show what's next. It never creates, edits, or deletes events.")
+            }
+            card("CALENDARS") {
+                if model.calendarAccess != .granted {
+                    Text("Connect your calendar to choose which calendars appear.").font(.system(size: 10)).foregroundStyle(.secondary)
+                } else if model.calendarInfo.isEmpty {
+                    Text("No calendars found.").font(.system(size: 10)).foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.calendarInfo) { calendar in calendarRow(calendar) }
+                }
+                Text("Birthdays start hidden. Turning a calendar off only hides it from Island; Calendar itself is unchanged.").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            card("IN THE NOTCH") {
+                toggle("Next event in the notch", detail: "Show a small calendar icon and countdown beside the collapsed notch for events within the hour, and the next event in the hover preview.", value: $prefs.calendarCompact)
+                Divider()
+                toggle("Ten-minute meeting alert", detail: "A brief activity card before an event starts. Click it to open the Calendar tab.", value: $prefs.calendarAlerts)
+            }
+            card("WHAT IT READS") {
+                info("calendar", "The calendars you choose", "Every calendar enabled in Calendar is listed above. Turning one off hides it from Island without changing Calendar.")
+                Divider()
+                info("clock", "Next three events", calendarSummary)
             }
         case "Gestures":
             card("MUSIC CONTROLS") {

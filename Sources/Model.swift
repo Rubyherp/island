@@ -31,6 +31,9 @@ final class Preferences: ObservableObject {
     @Published var hapticStyle: String { didSet { save() } }
     @Published var beatReactive: Bool { didSet { save() } }
     @Published var compactActivity: Bool { didSet { save() } }
+    @Published var calendarCompact: Bool { didSet { save() } }
+    @Published var calendarAlerts: Bool { didSet { save() } }
+    @Published var hiddenCalendarIDs: [String] { didSet { save() } }
     @Published var instantClose: Bool { didSet { save() } }
     @Published var visualizerStyle: String { didSet { save() } }
     @Published var focusPresets: [FocusPreset] { didSet { save() } }
@@ -59,17 +62,34 @@ final class Preferences: ObservableObject {
         fullWidth = min(600, max(480, store.double(forKey: "fullWidth")))
         controlOrder = QuickControl.normalizedOrder(store.stringArray(forKey: "controlOrder") ?? [])
         hiddenControls = store.stringArray(forKey: "hiddenControls") ?? ["notes", "shortcuts"]
-        let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? [0, 1, 2, 3]
-        let validTabs = Array(Set(savedTabs.filter { (0...3).contains($0) })).sorted()
+        // Calendar joins the strip for existing installs once, between Music and Shelf. The flag
+        // keeps a later "hide Calendar" choice from being undone on the next launch.
+        if !store.bool(forKey: "calendarTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.calendar.rawValue) { tabs.append(IslandTab.calendar.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.calendar.rawValue) {
+                order.insert(IslandTab.calendar.rawValue, at: min(2, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "calendarTabV1")
+        }
+        let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+        let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
-        let savedOrder = (store.array(forKey: "tabOrder") as? [Int] ?? []).filter { (0...3).contains($0) }
+        let savedOrder = (store.array(forKey: "tabOrder") as? [Int] ?? []).filter { IslandTab.all.contains($0) }
         var orderedTabs: [Int] = []
-        for index in savedOrder + [0, 1, 2, 3] where !orderedTabs.contains(index) { orderedTabs.append(index) }
+        for index in savedOrder + IslandTab.all where !orderedTabs.contains(index) { orderedTabs.append(index) }
         tabOrder = orderedTabs
         shortcutName = store.string(forKey: "shortcutName") ?? ""
         store.register(defaults: ["beatReactive": true, "compactActivity": true])
         beatReactive = store.bool(forKey: "beatReactive")
         compactActivity = store.bool(forKey: "compactActivity")
+        store.register(defaults: ["calendarCompact": true, "calendarAlerts": true])
+        calendarCompact = store.bool(forKey: "calendarCompact")
+        calendarAlerts = store.bool(forKey: "calendarAlerts")
+        hiddenCalendarIDs = store.stringArray(forKey: "hiddenCalendarIDs") ?? []
         store.register(defaults: ["instantClose": true, "visualizerStyle": "Bars"])
         instantClose = store.bool(forKey: "instantClose")
         visualizerStyle = store.string(forKey: "visualizerStyle") ?? "Bars"
@@ -136,6 +156,9 @@ final class Preferences: ObservableObject {
         store.set(visibleTabs, forKey: "visibleTabs"); store.set(tabOrder, forKey: "tabOrder"); store.set(shortcutName, forKey: "shortcutName")
         store.set(beatReactive, forKey: "beatReactive")
         store.set(compactActivity, forKey: "compactActivity")
+        store.set(calendarCompact, forKey: "calendarCompact")
+        store.set(calendarAlerts, forKey: "calendarAlerts")
+        store.set(hiddenCalendarIDs, forKey: "hiddenCalendarIDs")
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
@@ -160,7 +183,29 @@ final class IslandState: ObservableObject {
     @Published var dropTarget = false
     @Published var compactWidth: CGFloat = 192
     @Published var nativeNotchWidth: CGFloat = 192
-    var showsCompactActivity: Bool { prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil) }
+    var showsCalendarActivity: Bool { prefs.calendarCompact && nextEvent != nil && !calendarBadge.isEmpty }
+    var showsCompactActivity: Bool {
+        prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil || showsCalendarActivity)
+    }
+    var idleTab: Int { showsCalendarActivity ? IslandTab.calendar.rawValue : IslandTab.space.rawValue }
+    var compactPrimaryTab: Int {
+        if playing { return IslandTab.music.rawValue }
+        if session.hasActivity { return IslandTab.focus.rawValue }
+        return idleTab
+    }
+    var compactSecondaryTab: Int {
+        if session.hasActivity { return IslandTab.focus.rawValue }
+        if calendarUrgent { return IslandTab.calendar.rawValue }
+        if playing { return IslandTab.music.rawValue }
+        return idleTab
+    }
+    var calendarUrgent: Bool {
+        guard prefs.calendarCompact, let event = nextEvent else { return false }
+        return CalendarPlanner.isSoon(event, now: Date(), within: 5 * 60)
+    }
+    var hasVisibleCalendar: Bool {
+        !calendarInfo.isEmpty && calendarInfo.contains { !prefs.hiddenCalendarIDs.contains($0.id) }
+    }
     var wingWidth: CGFloat { session.hasActivity ? 52 : 36 }
     var displayTabs: [Int] {
         let tabs = prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : prefs.visibleTabs + [tab]
@@ -191,6 +236,14 @@ final class IslandState: ObservableObject {
     @Published var muted = false
     @Published var volumeAvailable = false
     @Published var session = FocusSession()
+    @Published var calendarEvents: [CalendarEventSnapshot] = []
+    @Published var calendarInfo: [CalendarInfo] = []
+    @Published var upcomingEvents: [CalendarEventSnapshot] = []
+    @Published var calendarAccess: CalendarAccess = .notDetermined
+    @Published var nextEvent: CalendarEventSnapshot?
+    @Published var peekEvent: CalendarEventSnapshot?
+    @Published var calendarBadge = ""
+    var alertedEvents = Set<String>()
     @Published var files: [URL] = []
     @Published var shelfSelection = Set<URL>()
     var shelfAnchor: URL?
@@ -232,6 +285,7 @@ final class IslandState: ObservableObject {
     var fileIcons: [URL: NSImage] = [:]
     let spectrum = AudioSpectrum()
     let audioOutputs = AudioOutputs()
+    let calendar = CalendarStore()
     var browserPlayback: FirefoxPlayback?
     let mediaBridge = MediaBridge()
     let awakeService = AwakeService()
@@ -249,6 +303,19 @@ final class IslandState: ObservableObject {
         }
         note = prefs.store.string(forKey: "quickNote") ?? ""
         completed = prefs.store.integer(forKey: "completed")
+        calendar.onChange = { [weak self] in
+            guard let self else { return }
+            if self.calendarEvents != self.calendar.events { self.calendarEvents = self.calendar.events }
+            if self.calendarInfo != self.calendar.calendars { self.calendarInfo = self.calendar.calendars }
+            if self.calendarAccess != self.calendar.access { self.calendarAccess = self.calendar.access }
+            self.applyCalendarDefaultsIfNeeded()
+            self.refreshCalendar()
+        }
+        calendarEvents = calendar.events
+        calendarInfo = calendar.calendars
+        calendarAccess = calendar.access
+        applyCalendarDefaultsIfNeeded()
+        refreshCalendar()
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
         if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
@@ -277,9 +344,10 @@ final class IslandState: ObservableObject {
                         enabled: prefs.beatReactive && prefs.visualizerStyle != "Off" && !prefs.reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     func tick() {
+        let now = Date()
         if player == "Firefox" { syncAudio() }
         if session.running {
-            if session.tick(now: Date()) {
+            if session.tick(now: now) {
                 completed += 1
                 prefs.store.set(completed, forKey: "completed")
                 if prefs.sound { NSSound.beep() }
@@ -290,12 +358,51 @@ final class IslandState: ObservableObject {
         }
         if let end = awakeUntil {
             awakeMinutes = max(0, Int(ceil(end.timeIntervalSinceNow / 60)))
-            if Date() >= end { stopAwake() }
+            if now >= end { stopAwake() }
         }
+        refreshCalendar(now: now)
         polls += 1
         if polls % 2 == 0, expanded { refreshVolume() }
         if mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
-        if polls % 30 == 0 { refreshBattery() }
+        if polls % 30 == 0 { refreshBattery(); calendar.refresh() }
+        if prefs.calendarAlerts, calendarAccess == .granted,
+           let event = CalendarPlanner.alert(upcomingEvents, now: now, alerted: alertedEvents) {
+            alertedEvents.insert(event.id)
+            let url = CalendarPlanner.meetingURL(for: event)
+            let detail = [url == nil ? nil : "Join", CalendarPlanner.timeText(event.start), event.calendarName]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            emitActivity(ActivityCard(kind: .calendar,
+                                      title: "\(event.displayTitle) \(CalendarPlanner.relativeLabel(for: event, now: now))",
+                                      detail: detail, url: url))
+        }
+    }
+    /// Recomputes the three visible events and the compact badge without touching EventKit.
+    func refreshCalendar(now: Date = Date()) {
+        let hidden = Set(prefs.hiddenCalendarIDs)
+        // Hide calendars the user turned off, then collapse the same invite arriving twice.
+        let visible = CalendarPlanner.deduplicated(calendarEvents.filter { !hidden.contains($0.calendarID) })
+        let upcoming = CalendarPlanner.upcoming(visible, now: now)
+        if upcoming != upcomingEvents { upcomingEvents = upcoming }
+        let next = CalendarPlanner.focused(upcoming, now: now)
+        if next != nextEvent { nextEvent = next }
+        // The hover preview is on demand, so it can show the next event even when the always-on
+        // notch countdown has not entered its one-hour window yet.
+        let peek = upcoming.first
+        if peek != peekEvent { peekEvent = peek }
+        let badge = next.flatMap { CalendarPlanner.compactBadge(for: $0, now: now) } ?? ""
+        if badge != calendarBadge { calendarBadge = badge }
+        let live = Set(visible.map(\.id))
+        if !alertedEvents.isSubset(of: live) { alertedEvents.formIntersection(live) }
+    }
+    /// Birthdays are noise in a three-row glance, so the first successful read hides them once.
+    func applyCalendarDefaultsIfNeeded() {
+        guard !prefs.store.bool(forKey: "calendarDefaultsV1"), !calendarInfo.isEmpty else { return }
+        let birthdays = calendarInfo.filter(\.isBirthday).map(\.id)
+        if !birthdays.isEmpty {
+            let merged = Array(Set(prefs.hiddenCalendarIDs).union(birthdays)).sorted()
+            if merged != prefs.hiddenCalendarIDs { prefs.hiddenCalendarIDs = merged }
+        }
+        prefs.store.set(true, forKey: "calendarDefaultsV1")
     }
     func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
     func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }
@@ -508,6 +615,23 @@ final class IslandState: ObservableObject {
         if let url = components.url, NSWorkspace.shared.open(url) { feedback(.control) }
         else { showGestureHint("Couldn’t open Shortcuts") }
     }
+    /// One action for every state the Calendar card can be in.
+    func requestCalendarAccess() {
+        switch calendarAccess {
+        case .notDetermined: calendar.request()
+        case .denied: openPrivacyPane(PrivacyPane.calendars)
+        case .granted: openCalendar()
+        }
+    }
+    func openCalendar() { CalendarStore.openCalendar() }
+    func openMeeting(_ url: URL) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https" else { return }
+        NSWorkspace.shared.open(url)
+    }
+    func openPrivacyPane(_ anchor: String) {
+        if let url = PrivacyPane.url(anchor) { NSWorkspace.shared.open(url) }
+    }
     func hoverTab(_ index: Int, inside: Bool) {
         if inside { hoveredTab = index }
         else if hoveredTab == index { hoveredTab = nil }
@@ -593,6 +717,7 @@ final class IslandState: ObservableObject {
         powerSource = nil
         cancelExpandHover()
         audioOutputs.stop()
+        calendar.stop()
         spectrum.stop()
         persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }

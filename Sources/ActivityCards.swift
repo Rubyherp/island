@@ -2,13 +2,20 @@ import AppKit
 import SwiftUI
 
 struct ActivityCard: Identifiable {
-    enum Kind { case power, output, timer }
+    enum Kind { case power, output, timer, calendar }
     let id = UUID()
     let kind: Kind
     let title: String
     let detail: String
+    var url: URL? = nil
     var symbol: String {
-        switch kind { case .power: return "bolt.fill"; case .output: return "airplay.audio"; case .timer: return "checkmark.circle.fill" }
+        if kind == .calendar && url != nil { return "video.fill" }
+        switch kind {
+        case .power: return "bolt.fill"
+        case .output: return "airplay.audio"
+        case .timer: return "checkmark.circle.fill"
+        case .calendar: return "calendar.badge.clock"
+        }
     }
 }
 
@@ -18,7 +25,7 @@ final class ActivityPresenter {
     private var dismissal: DispatchWorkItem?
     private var generation = 0
     private var current: ActivityCard?
-    var onAction: ((ActivityCard.Kind) -> Void)?
+    var onAction: ((ActivityCard) -> Void)?
     func show(_ card: ActivityCard, below frame: NSRect, color: Color) {
         dismiss()
         current = card
@@ -27,7 +34,7 @@ final class ActivityPresenter {
         window.level = .statusBar; window.hasShadow = true; window.hidesOnDeactivate = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.contentView = NSHostingView(rootView: ActivityCardView(card: card, color: color, action: { [weak self] in
-            self?.onAction?(card.kind); self?.dismiss()
+            self?.onAction?(card); self?.dismiss()
         }, dismiss: { [weak self] in self?.dismiss() }, hover: { [weak self] inside in
             if inside { self?.dismissal?.cancel() } else { self?.scheduleDismissal() }
         }))

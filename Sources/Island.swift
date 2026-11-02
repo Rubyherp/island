@@ -58,12 +58,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.activityPresenter.show(card, below: self.panel.frame, color: self.prefs.color)
         }
-        activityPresenter.onAction = { [weak self] kind in
+        activityPresenter.onAction = { [weak self] card in
             guard let self else { return }
-            switch kind {
-            case .timer: self.model.openTab(0)
+            switch card.kind {
+            case .timer: self.model.openTab(IslandTab.focus.rawValue)
             case .output: self.model.settingsSection = "Now Playing"; self.settings()
             case .power: self.model.settingsSection = "Appearance"; self.settings()
+            case .calendar:
+                if let url = card.url { self.model.openMeeting(url) }
+                else { self.model.openTab(IslandTab.calendar.rawValue) }
             }
         }
         model.onShelfFocus = { [weak self] in self?.panel.makeKey(); self?.panel.makeFirstResponder(self?.panel.contentView) }
@@ -82,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if !self.prefs.visibleTabs.contains(self.model.tab) { self.model.selectTab(self.prefs.visibleTabs.first ?? 0) }
             self.configureScreen()
+            self.model.refreshCalendar()
             self.syncAudio()
             self.model.saveShelf()
             self.model.mediaError = false
@@ -92,10 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let playingPublisher: AnyPublisher<Bool, Never> = model.$playing.eraseToAnyPublisher()
         let activityPublisher: AnyPublisher<Bool, Never> = model.$session.map { $0.hasActivity }.eraseToAnyPublisher()
         let awakePublisher: AnyPublisher<Bool, Never> = model.$awakeUntil.map { $0 != nil }.eraseToAnyPublisher()
-        let activityState: AnyPublisher<(Bool, Bool, Bool), Never> = playingPublisher
-            .combineLatest(activityPublisher, awakePublisher)
+        let calendarPublisher: AnyPublisher<Bool, Never> = model.$calendarBadge.map { !$0.isEmpty }.eraseToAnyPublisher()
+        let activityState: AnyPublisher<(Bool, Bool, Bool, Bool), Never> = playingPublisher
+            .combineLatest(activityPublisher, awakePublisher, calendarPublisher)
             .removeDuplicates { lhs, rhs in
-                lhs.0 == rhs.0 && lhs.1 == rhs.1 && lhs.2 == rhs.2
+                lhs.0 == rhs.0 && lhs.1 == rhs.1 && lhs.2 == rhs.2 && lhs.3 == rhs.3
             }
             .eraseToAnyPublisher()
         activityState
@@ -307,6 +312,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func screenChanged() { configureScreen() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Returning from System Settings must pick up a Calendar grant without a relaunch.
+        model.calendar.refreshAccess()
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
     func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
 }
