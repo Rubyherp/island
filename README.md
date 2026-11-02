@@ -175,7 +175,7 @@ Island asks for exactly five things, each tied to one feature, each skippable:
 | Audio recording | The beat-reactive visualizer | Visualizer stays still |
 | Accessibility | Replacing the system volume and brightness HUDs | macOS keeps its own bezel |
 | Calendar | The Calendar tab, its notch and preview countdown, and meeting alerts | Calendar features stay off; everything else works |
-| Reminders | The Reminders tab and ticking a task complete | Reminders features stay off; everything else works |
+| Reminders | The Tasks tab, backed by Apple Reminders, and ticking a task complete | Reminders features stay off; everything else works |
 
 **Settings → Now Playing → Automation access**, **Settings → Appearance → System HUD**,
 **Settings → Calendar**, and **Settings → Reminders** each open the matching pane in Privacy &
