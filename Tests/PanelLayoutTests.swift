@@ -12,6 +12,14 @@ struct PanelLayoutTests {
         let prefs = Preferences(store: store)
         assert(prefs.visibleTabs == [0, 1, 2, 3, 4], "Calendar is visible on a fresh install")
         assert(prefs.tabOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
+        // HUD pack: bars carry levels, messages carry device/status text, warnings get their own tint.
+        assert(HUDKind.volume(50, muted: false).showsBar && HUDKind.brightness(50).showsBar)
+        assert(HUDKind.battery(42, charging: true).showsBar && HUDKind.battery(42, charging: false).level == 42)
+        assert(HUDKind.batteryLow(8).warningColor != nil && HUDKind.batteryLow(19).warningColor != nil)
+        let bluetoothHUD = HUDKind.message(title: "AirPods Pro", detail: "Connected · 77%", symbol: "airpodspro")
+        assert(!bluetoothHUD.showsBar && bluetoothHUD.symbol == "airpodspro" && bluetoothHUD.title == "AirPods Pro")
+        assert(HUDKind.volume(50, muted: false).displayDuration == 1.15 && HUDKind.battery(50, charging: true).displayDuration == 2.4)
+        print("PASS: HUD kind levels, message layout, warning tint and display durations")
         prefs.hapticsEnabled = false
         prefs.beatReactive = false
         let model = IslandState(prefs: prefs)

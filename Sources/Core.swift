@@ -216,6 +216,45 @@ enum CalendarPlanner {
     }
 }
 
+/// Battery notifications are edge-triggered: one power-source HUD per transition, one low warning
+/// per discharge cycle, and a second at ten percent. Charging resets the warning ladder.
+struct BatteryWatch {
+    enum Event: Equatable {
+        case power(Int, charging: Bool)
+        case low(Int)
+    }
+
+    private(set) var lowNotified = false
+    private(set) var criticalNotified = false
+
+    mutating func update(battery: Int, charging: Bool, hadBattery: Bool, wasCharging: Bool) -> [Event] {
+        guard hadBattery else { return [] }
+        if charging != wasCharging {
+            if charging {
+                lowNotified = false
+                criticalNotified = false
+            }
+            // Do not stack a low warning on the same refresh as the power transition.
+            return [.power(battery, charging: charging)]
+        }
+        if charging {
+            lowNotified = false
+            criticalNotified = false
+            return []
+        }
+        if battery <= 10, !criticalNotified {
+            criticalNotified = true
+            lowNotified = true
+            return [.low(battery)]
+        }
+        if battery <= 20, !lowNotified {
+            lowNotified = true
+            return [.low(battery)]
+        }
+        return []
+    }
+}
+
 /// macOS moves volume and brightness in sixteen equal steps. Snapping to that grid keeps key
 /// presses predictable: a step never overshoots the ends and never drifts off the grid after
 /// Island writes a value the system did not choose.

@@ -2,5 +2,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-xcrun swiftc -module-cache-path build/ModuleCache Sources/Core.swift Sources/SpectrumAnalyzer.swift Tests/CoreTests.swift -o build/core-tests
+xcrun swiftc -module-cache-path build/ModuleCache Sources/Core.swift Sources/Bluetooth.swift Sources/SpectrumAnalyzer.swift Tests/CoreTests.swift -o build/core-tests
 build/core-tests

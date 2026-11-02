@@ -11,6 +11,10 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **HUD pack.** Charging, on-battery, 20%/10% low-battery, and Bluetooth connect/disconnect
+  overlays join volume, mute, and brightness. Battery and Bluetooth need no extra permission;
+  Focus mode is deliberately not included because macOS gates it behind Full Disk Access or
+  private DND APIs.
 - **Calendar.** A read-only Calendar tab lists the next three events with their calendar colours,
   a countdown appears in the notch when an event is within the hour, and the hover preview shows
   the next event. A ten-minute activity card nudges you before it starts, and events carrying a

@@ -10,13 +10,23 @@ private let systemDefinedType: UInt32 = 14
 enum HUDKind: Equatable {
     case volume(Double, muted: Bool)
     case brightness(Double)
+    case battery(Int, charging: Bool)
+    case batteryLow(Int)
+    case message(title: String, detail: String, symbol: String)
 
     /// 0...100 for the bar. Muting empties the bar rather than freezing the last level.
     var level: Double {
         switch self {
         case .volume(let value, let muted): return muted ? 0 : min(100, max(0, value))
         case .brightness(let value): return min(100, max(0, value))
+        case .battery(let value, _), .batteryLow(let value): return min(100, max(0, Double(value)))
+        case .message: return 0
         }
+    }
+
+    var showsBar: Bool {
+        if case .message = self { return false }
+        return true
     }
 
     var symbol: String {
@@ -26,6 +36,17 @@ enum HUDKind: Equatable {
             return value < 34 ? "speaker.wave.1.fill" : (value < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")
         case .brightness(let value):
             return value < 50 ? "sun.min.fill" : "sun.max.fill"
+        case .battery(let value, let charging):
+            if charging { return "battery.100percent.bolt" }
+            if value <= 10 { return "battery.0percent" }
+            if value <= 25 { return "battery.25percent" }
+            if value <= 50 { return "battery.50percent" }
+            if value <= 75 { return "battery.75percent" }
+            return "battery.100percent"
+        case .batteryLow(let value):
+            return value <= 10 ? "battery.0percent" : "battery.25percent"
+        case .message(_, _, let symbol):
+            return symbol
         }
     }
 
@@ -34,6 +55,47 @@ enum HUDKind: Equatable {
         switch self {
         case .volume(_, let muted): return muted ? "Muted" : "\(Int(level.rounded()))%"
         case .brightness: return "\(Int(level.rounded()))%"
+        case .battery(let value, _), .batteryLow(let value): return "\(value)%"
+        case .message: return ""
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .battery(_, let charging): return charging ? "Charging" : "On battery"
+        case .batteryLow: return "Battery low"
+        case .message(let title, _, _): return title
+        default: return ""
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .battery(let value, _), .batteryLow(let value): return "\(value)%"
+        case .message(_, let detail, _): return detail
+        default: return ""
+        }
+    }
+
+    var warningColor: Color? {
+        switch self {
+        case .battery(let value, let charging) where !charging && value <= 10:
+            return .red
+        case .battery(let value, let charging) where !charging && value <= 20:
+            return .orange
+        case .batteryLow(let value):
+            return value <= 10 ? .red : .orange
+        default:
+            return nil
+        }
+    }
+
+    var displayDuration: TimeInterval {
+        switch self {
+        case .battery: return 2.4
+        case .batteryLow: return 2.8
+        case .message: return 2.2
+        case .volume, .brightness: return 1.15
         }
     }
 
@@ -41,6 +103,9 @@ enum HUDKind: Equatable {
         switch self {
         case .volume: return "Volume \(valueLabel)"
         case .brightness: return "Brightness \(valueLabel)"
+        case .battery(_, let charging): return "Battery \(level.rounded() == 100 ? "full" : valueLabel), \(charging ? "charging" : "on battery")"
+        case .batteryLow: return "Battery low, \(valueLabel)"
+        case .message(let title, let detail, _): return detail.isEmpty ? title : "\(title), \(detail)"
         }
     }
 }
@@ -184,7 +249,7 @@ final class HudPresenter {
             self.fade()
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + kind.displayDuration, execute: work)
     }
 
     /// Re-positioned whenever Island resizes or moves to another display.
@@ -235,22 +300,31 @@ final class HudPresenter {
 
 struct HudView: View {
     @ObservedObject var state: HudState
+    var accent: Color { state.kind.warningColor ?? state.accent }
     var body: some View {
         HStack(spacing: 11) {
             Image(systemName: state.kind.symbol)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(state.accent)
+                .foregroundStyle(accent)
                 .frame(width: 21)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.14))
-                    Capsule().fill(state.accent)
-                        .frame(width: max(state.kind.level == 0 ? 0 : 4, geo.size.width * state.kind.level / 100))
+            if state.kind.showsBar {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.14))
+                        Capsule().fill(accent)
+                            .frame(width: max(state.kind.level == 0 ? 0 : 4, geo.size.width * state.kind.level / 100))
+                    }
+                }.frame(height: 6)
+                Text(state.kind.valueLabel)
+                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(.gray).frame(width: 38, alignment: .trailing)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.kind.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Text(state.kind.detail).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
                 }
-            }.frame(height: 6)
-            Text(state.kind.valueLabel)
-                .font(.system(size: 10, weight: .medium)).monospacedDigit()
-                .foregroundStyle(.gray).frame(width: 38, alignment: .trailing)
+                Spacer(minLength: 0)
+            }
         }
         .padding(.horizontal, 14)
         .frame(width: 190, height: 44)
