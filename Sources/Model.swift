@@ -283,8 +283,10 @@ final class IslandState: ObservableObject {
     var nativeProbePlaying = false
     var lastVolumeWrite = Date.distantPast
     var fileIcons: [URL: NSImage] = [:]
+    var batteryWatch = BatteryWatch()
     let spectrum = AudioSpectrum()
     let audioOutputs = AudioOutputs()
+    let bluetooth = BluetoothMonitor()
     let calendar = CalendarStore()
     var browserPlayback: FirefoxPlayback?
     let mediaBridge = MediaBridge()
@@ -297,8 +299,14 @@ final class IslandState: ObservableObject {
         self.prefs = prefs
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
-            if let output = self.audioOutputs.selected { self.emitActivity(ActivityCard(kind: .output, title: "Sound output changed", detail: output.name)) }
+            if let output = self.audioOutputs.selected {
+                let bluetoothRoute = output.isBluetooth || self.audioOutputs.previous?.isBluetooth == true
+                if OutputAnnouncement.shouldEmitCard(bluetoothRoute: bluetoothRoute, hudEnabled: self.prefs.systemHUD) {
+                    self.emitActivity(ActivityCard(kind: .output, title: "Sound output changed", detail: output.name))
+                }
+            }
             self.refreshVolume(force: true)
+            self.bluetooth.refresh()
             self.spectrum.retry(); self.syncAudio()
         }
         note = prefs.store.string(forKey: "quickNote") ?? ""
@@ -316,6 +324,18 @@ final class IslandState: ObservableObject {
         calendarAccess = calendar.access
         applyCalendarDefaultsIfNeeded()
         refreshCalendar()
+        bluetooth.onChange = { [weak self] changes in
+            guard let self, self.prefs.systemHUD else { return }
+            for change in changes {
+                switch change {
+                case .connected(let device):
+                    self.showHUD(.message(title: device.name, detail: device.detail, symbol: device.symbol))
+                case .disconnected(let device):
+                    self.showHUD(.message(title: device.name, detail: "Disconnected", symbol: device.symbol))
+                }
+            }
+        }
+        bluetooth.start()
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
         if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
@@ -440,7 +460,26 @@ final class IslandState: ObservableObject {
             guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any], let current = d[kIOPSCurrentCapacityKey] as? Int, let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
             hasBattery = true; battery = current * 100 / maximum
             charging = (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
-            if hadBattery && charging != wasConnected { emitActivity(ActivityCard(kind: .power, title: charging ? "Power connected" : "On battery", detail: "\(battery)% charged")) }
+            for event in batteryWatch.update(battery: battery, charging: charging,
+                                             hadBattery: hadBattery, wasCharging: wasConnected) {
+                switch event {
+                case .power(let percent, let charging):
+                    if prefs.systemHUD {
+                        showHUD(.battery(percent, charging: charging))
+                    } else {
+                        emitActivity(ActivityCard(kind: .power,
+                                                  title: charging ? "Power connected" : "On battery",
+                                                  detail: "\(percent)% charged"))
+                    }
+                case .low(let percent):
+                    if prefs.systemHUD {
+                        showHUD(.batteryLow(percent))
+                    } else {
+                        emitActivity(ActivityCard(kind: .power, title: "Battery low",
+                                                  detail: "\(percent)% remaining · Plug in when you can"))
+                    }
+                }
+            }
             return
         }
         hasBattery = false
@@ -717,6 +756,7 @@ final class IslandState: ObservableObject {
         powerSource = nil
         cancelExpandHover()
         audioOutputs.stop()
+        bluetooth.stop()
         calendar.stop()
         spectrum.stop()
         persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()

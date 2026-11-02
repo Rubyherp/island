@@ -15,6 +15,14 @@ struct CoreTests {
         assert(HUDStep.step(99.9, up: true) == 100)
         assert(HUDStep.step(-4, up: true) == 6.25 && HUDStep.step(140, up: false) == 93.75, "Out-of-range readings are clamped")
         print("PASS: HUD volume/brightness steps, grid snapping, clamping at both ends")
+        // Bluetooth route changes already have a connect/disconnect HUD; don't stack a card.
+        assert(!OutputAnnouncement.shouldEmitCard(bluetoothRoute: true, hudEnabled: true),
+               "AirPods connect must not also emit a Sound output card")
+        assert(OutputAnnouncement.shouldEmitCard(bluetoothRoute: true, hudEnabled: false),
+               "With Island HUDs off, the card is the only announcement")
+        assert(OutputAnnouncement.shouldEmitCard(bluetoothRoute: false, hudEnabled: true),
+               "Wired and built-in route changes still get a card")
+        print("PASS: Bluetooth route changes collapse into the Bluetooth HUD")
         // Haptic gate: the hover preview must never buzz, only the full panel.
         assert(ExpansionFeedback.taps(previous: .compact, next: .preview) == false)
         assert(ExpansionFeedback.taps(previous: .preview, next: .compact) == false)
@@ -170,6 +178,38 @@ struct CoreTests {
         assert(HUDGrantHint.state(trusted: false, grantedBefore: true) == .lostAfterRebuild)
         assert(HUDGrantHint.state(trusted: false, grantedBefore: false) == .neverGranted)
         print("PASS: HUD grant hint distinguishes never-granted from lost-after-rebuild")
+        // Battery HUDs are edge-triggered, warn once per discharge cycle, and reset on charge.
+        var batteryWatch = BatteryWatch()
+        assert(batteryWatch.update(battery: 50, charging: false, hadBattery: true, wasCharging: false).isEmpty)
+        assert(batteryWatch.update(battery: 20, charging: false, hadBattery: true, wasCharging: false) == [.low(20)])
+        assert(batteryWatch.update(battery: 19, charging: false, hadBattery: true, wasCharging: false).isEmpty)
+        assert(batteryWatch.update(battery: 10, charging: false, hadBattery: true, wasCharging: false) == [.low(10)])
+        assert(batteryWatch.update(battery: 9, charging: false, hadBattery: true, wasCharging: false).isEmpty)
+        assert(batteryWatch.update(battery: 9, charging: true, hadBattery: true, wasCharging: false) == [.power(9, charging: true)])
+        assert(!batteryWatch.lowNotified && !batteryWatch.criticalNotified, "Charging resets the warning ladder")
+        assert(batteryWatch.update(battery: 9, charging: false, hadBattery: true, wasCharging: true) == [.power(9, charging: false)])
+        assert(batteryWatch.update(battery: 9, charging: false, hadBattery: true, wasCharging: false) == [.low(9)])
+        assert(batteryWatch.update(battery: 5, charging: false, hadBattery: false, wasCharging: false).isEmpty, "Desktops never warn")
+        print("PASS: battery power transitions, one low warning, critical warning, reset on charge")
+        // Bluetooth devices come from system_profiler JSON, so no Bluetooth permission is needed.
+        let bluetoothJSON = """
+        {"SPBluetoothDataType":[{"device_connected":[{"AirPods Pro":{"device_address":"AA:BB","device_batteryLevelLeft":"77%","device_minorType":"Headset"}},{"Keyboard":{"device_address":"CC:DD","device_minorType":"Keyboard"}}],"device_not_connected":[{"WH-1000XM5":{"device_address":"EE:FF"}}]}]}
+        """
+        let bluetoothDevices = BluetoothPlanner.connected(fromJSON: Data(bluetoothJSON.utf8))!
+        assert(bluetoothDevices.count == 2)
+        let airpods = bluetoothDevices.first { $0.name == "AirPods Pro" }!
+        assert(airpods.id == "AA:BB" && airpods.battery == "77%" && airpods.detail == "Connected · 77%")
+        assert(airpods.symbol == "airpodspro")
+        assert(bluetoothDevices.first { $0.name == "Keyboard" }?.symbol == "keyboard")
+        assert(BluetoothPlanner.connected(fromJSON: Data("{}".utf8)) == nil)
+        assert(BluetoothPlanner.connected(fromJSON: Data("{\"SPBluetoothDataType\":[]}".utf8)) == [])
+        let previousDevices = Dictionary(uniqueKeysWithValues: bluetoothDevices.map { ($0.id, $0) })
+        let replacement = BluetoothDevice(id: "GG:HH", name: "MX Master", minorType: "Mouse", battery: nil)
+        let changes = BluetoothPlanner.changes(previous: previousDevices, current: [replacement])
+        assert(changes.contains(.connected(replacement)))
+        assert(changes.contains(.disconnected(airpods)))
+        assert(changes.count == 3)
+        print("PASS: Bluetooth JSON parsing, device symbols, battery text, connect and disconnect diffs")
         // Calendar: the list is chronological, all-day events never count down, and only one
         // alert fires per event inside the five-minute lead window.
         let calendarNow = Date(timeIntervalSince1970: 1_700_000_000)

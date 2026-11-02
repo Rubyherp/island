@@ -10,13 +10,23 @@ private let systemDefinedType: UInt32 = 14
 enum HUDKind: Equatable {
     case volume(Double, muted: Bool)
     case brightness(Double)
+    case battery(Int, charging: Bool)
+    case batteryLow(Int)
+    case message(title: String, detail: String, symbol: String)
 
     /// 0...100 for the bar. Muting empties the bar rather than freezing the last level.
     var level: Double {
         switch self {
         case .volume(let value, let muted): return muted ? 0 : min(100, max(0, value))
         case .brightness(let value): return min(100, max(0, value))
+        case .battery(let value, _), .batteryLow(let value): return min(100, max(0, Double(value)))
+        case .message: return 0
         }
+    }
+
+    var showsBar: Bool {
+        if case .message = self { return false }
+        return true
     }
 
     var symbol: String {
@@ -26,6 +36,17 @@ enum HUDKind: Equatable {
             return value < 34 ? "speaker.wave.1.fill" : (value < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")
         case .brightness(let value):
             return value < 50 ? "sun.min.fill" : "sun.max.fill"
+        case .battery(let value, let charging):
+            if charging { return "battery.100percent.bolt" }
+            if value <= 10 { return "battery.0percent" }
+            if value <= 25 { return "battery.25percent" }
+            if value <= 50 { return "battery.50percent" }
+            if value <= 75 { return "battery.75percent" }
+            return "battery.100percent"
+        case .batteryLow(let value):
+            return value <= 10 ? "battery.0percent" : "battery.25percent"
+        case .message(_, _, let symbol):
+            return symbol
         }
     }
 
@@ -34,6 +55,47 @@ enum HUDKind: Equatable {
         switch self {
         case .volume(_, let muted): return muted ? "Muted" : "\(Int(level.rounded()))%"
         case .brightness: return "\(Int(level.rounded()))%"
+        case .battery(let value, _), .batteryLow(let value): return "\(value)%"
+        case .message: return ""
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .battery(_, let charging): return charging ? "Charging" : "On battery"
+        case .batteryLow: return "Battery low"
+        case .message(let title, _, _): return title
+        default: return ""
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .battery(let value, _), .batteryLow(let value): return "\(value)%"
+        case .message(_, let detail, _): return detail
+        default: return ""
+        }
+    }
+
+    var warningColor: Color? {
+        switch self {
+        case .battery(let value, let charging) where !charging && value <= 10:
+            return .red
+        case .battery(let value, let charging) where !charging && value <= 20:
+            return .orange
+        case .batteryLow(let value):
+            return value <= 10 ? .red : .orange
+        default:
+            return nil
+        }
+    }
+
+    var displayDuration: TimeInterval {
+        switch self {
+        case .battery: return 2.4
+        case .batteryLow: return 2.8
+        case .message: return 2.2
+        case .volume, .brightness: return 1.15
         }
     }
 
@@ -41,6 +103,9 @@ enum HUDKind: Equatable {
         switch self {
         case .volume: return "Volume \(valueLabel)"
         case .brightness: return "Brightness \(valueLabel)"
+        case .battery(_, let charging): return "Battery \(level.rounded() == 100 ? "full" : valueLabel), \(charging ? "charging" : "on battery")"
+        case .batteryLow: return "Battery low, \(valueLabel)"
+        case .message(let title, let detail, _): return detail.isEmpty ? title : "\(title), \(detail)"
         }
     }
 }
@@ -87,12 +152,15 @@ enum SystemBrightness {
 /// the stock bezel, and consuming requires Accessibility trust, so the tap is only started when
 /// the user opts in. Anything Island cannot act on is passed straight through to macOS.
 final class MediaKeyTap {
-    enum Action: Int {
+    enum Action: Int, Hashable {
         case volumeUp = 0, volumeDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7
     }
 
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
+    /// Keys whose key-down Island handled. Their key-up is swallowed too: macOS 26 can draw the
+    /// stock bezel from the release event even after the press was consumed.
+    private var handledKeys = Set<Action>()
     /// Return true to consume the key, false to let macOS handle it.
     var handle: ((Action) -> Bool)?
     var running: Bool { port != nil }
@@ -115,10 +183,16 @@ final class MediaKeyTap {
                 if let port = tap.port { CGEvent.tapEnable(tap: port, enable: true) }
                 return Unmanaged.passUnretained(event)
             }
-            guard type.rawValue == systemDefinedType, let action = MediaKeyTap.action(for: event) else {
+            guard type.rawValue == systemDefinedType, let press = MediaKeyTap.press(for: event) else {
                 return Unmanaged.passUnretained(event)
             }
-            return (tap.handle?(action) ?? false) ? nil : Unmanaged.passUnretained(event)
+            if !press.down {
+                // Consume the release of a press we handled; let every other release through.
+                return tap.handledKeys.remove(press.action) != nil ? nil : Unmanaged.passUnretained(event)
+            }
+            let handled = tap.handle?(press.action) ?? false
+            if handled { tap.handledKeys.insert(press.action) }
+            return handled ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else { return false }
         self.port = port
@@ -133,20 +207,20 @@ final class MediaKeyTap {
         if let port { CGEvent.tapEnable(tap: port, enable: false) }
         source = nil
         port = nil
+        handledKeys.removeAll()
     }
 
     deinit { stop() }
 
     /// Key code and press state live in the low-level data1 field of the NX_SYSDEFINED event.
-    /// Only key-down is acted on; holding a key repeats key-down and steps continuously.
-    static func action(for event: CGEvent) -> Action? {
+    static func press(for event: CGEvent) -> (action: Action, down: Bool)? {
         guard let nsEvent = NSEvent(cgEvent: event), nsEvent.type == .systemDefined,
               nsEvent.subtype.rawValue == 8 else { return nil }
         let data = nsEvent.data1
         let code = (data & 0xffff0000) >> 16
         let isDown = ((data & 0x0000ff00) >> 8) == 0xa
-        guard isDown else { return nil }
-        return Action(rawValue: code)
+        guard let action = Action(rawValue: code) else { return nil }
+        return (action, isDown)
     }
 }
 
@@ -184,7 +258,7 @@ final class HudPresenter {
             self.fade()
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + kind.displayDuration, execute: work)
     }
 
     /// Re-positioned whenever Island resizes or moves to another display.
@@ -235,22 +309,31 @@ final class HudPresenter {
 
 struct HudView: View {
     @ObservedObject var state: HudState
+    var accent: Color { state.kind.warningColor ?? state.accent }
     var body: some View {
         HStack(spacing: 11) {
             Image(systemName: state.kind.symbol)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(state.accent)
+                .foregroundStyle(accent)
                 .frame(width: 21)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.14))
-                    Capsule().fill(state.accent)
-                        .frame(width: max(state.kind.level == 0 ? 0 : 4, geo.size.width * state.kind.level / 100))
+            if state.kind.showsBar {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.14))
+                        Capsule().fill(accent)
+                            .frame(width: max(state.kind.level == 0 ? 0 : 4, geo.size.width * state.kind.level / 100))
+                    }
+                }.frame(height: 6)
+                Text(state.kind.valueLabel)
+                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(.gray).frame(width: 38, alignment: .trailing)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.kind.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Text(state.kind.detail).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
                 }
-            }.frame(height: 6)
-            Text(state.kind.valueLabel)
-                .font(.system(size: 10, weight: .medium)).monospacedDigit()
-                .foregroundStyle(.gray).frame(width: 38, alignment: .trailing)
+                Spacer(minLength: 0)
+            }
         }
         .padding(.horizontal, 14)
         .frame(width: 190, height: 44)

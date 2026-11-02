@@ -25,8 +25,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 - **One place for every player.** Apple Music, Spotify, and YouTube or YouTube Music in
   Firefox, with metadata, seeking, ±15-second jumps, artwork, and click-through to the exact
   source.
-- **System HUDs that stop interrupting.** Volume, mute, and brightness draw a slim overlay
-  under the notch instead of Apple's centre-screen bezel.
+- **System HUDs that stop interrupting.** Volume, mute, brightness, battery, and Bluetooth draw a
+  slim overlay under the notch instead of Apple's centre-screen bezel.
 - **A focus timer where you already look.** Three presets you name yourself, pause and resume,
   completion sounds, and state that survives a restart.
 - **What's next, without opening Calendar.** The next three events in the panel, a countdown
@@ -48,8 +48,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
-| System HUD | Volume, mute, and brightness keys draw Island's own overlay instead of the stock bezel. Needs Accessibility access; brightness applies to the built-in display. |
-| Activity cards | Temporary cards for power-source changes, audio output changes, completed focus sessions, and meetings starting within ten minutes. |
+| System HUD | Volume, mute, brightness, battery, and Bluetooth draw Island's own overlay instead of the stock bezel. Volume, mute, and brightness keys need Accessibility; battery and Bluetooth do not. Brightness applies to the built-in display. |
+| Activity cards | Temporary cards for charging when Island HUDs are off, audio output changes, completed focus sessions, and meetings starting within ten minutes. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
 | Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, the next event in the hover preview, and a ten-minute activity card that can join a meeting when the event carries a link. Birthdays start hidden; every calendar has a toggle. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
@@ -164,12 +164,13 @@ hunted for. Gestures, haptics, and the shelf need no permission at all.
 
 ## System HUD
 
-Island can replace the stock macOS volume and brightness bezel with its own overlay. It is off
-by default: turn it on in **Settings → Appearance → System HUD**.
+Island can replace the stock macOS volume and brightness bezel and add its own overlays for
+charging, low battery, and Bluetooth devices. It is off by default: turn it on in
+**Settings → Appearance → System HUD**.
 
-Intercepting those keys needs **Accessibility** access, because consuming a key event is the
-only way to stop macOS drawing its own HUD. Without the grant, Island leaves the keys alone and
-macOS keeps its HUD — nothing breaks, the feature simply stays dormant.
+Intercepting the volume and brightness keys needs **Accessibility** access, because consuming a
+key event is the only way to stop macOS drawing its own HUD. Without the grant, Island leaves the
+keys alone and macOS keeps its HUD — nothing breaks, the feature simply stays dormant.
 
 With the HUD on, Island applies the change itself rather than forwarding the key: volume and
 mute through Core Audio, brightness through the DisplayServices framework. Both move in the
@@ -178,6 +179,12 @@ playback keys, or brightness on a display that reports no writable brightness �
 through, so no control goes dead.
 
 Brightness covers the built-in display; external monitors keep their own hardware controls.
+Battery and Bluetooth use the same overlay but need no permission: battery comes from
+`IOPowerSources`, Bluetooth device names and levels from `system_profiler`. Low battery warns at
+20% and 10% once per discharge cycle; charging resets the warning ladder. A Bluetooth audio route
+change shows one Bluetooth HUD instead of also posting a second “Sound output changed” card, and
+Island consumes the release of a media key it handled as well as the press, so macOS cannot draw
+its stock bezel from the release.
 DisplayServices is a private framework, so a later macOS release could change it. If that
 happens Island reports brightness as unavailable and leaves those keys to macOS.
 
@@ -275,7 +282,8 @@ Generated builds and caches are ignored by Git.
 
 ## What's not here yet
 
-Island does not mirror other apps' notifications, place widgets on the lock screen, or write to
-your calendar. Global keyboard shortcuts are not built in, and Spotify favourites and Spotify
-album artwork are not supported. Where a player cannot do something, Island says so rather than
-pretending.
+Island does not show Focus mode changes: macOS exposes the state only through Full Disk Access or
+private DND APIs, and Island asks for neither. Island also does not mirror other apps'
+notifications, place widgets on the lock screen, or write to your calendar. Global keyboard
+shortcuts are not built in, and Spotify favourites and Spotify album artwork are not supported.
+Where a player cannot do something, Island says so rather than pretending.

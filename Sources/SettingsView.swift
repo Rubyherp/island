@@ -189,7 +189,7 @@ struct SettingsView: View {
                 toggle("Activity beside the notch", detail: "Small artwork and audio bars stay visible while music plays. Idle width still matches your notch.", value: $prefs.compactActivity)
             }
             card("SYSTEM HUD") {
-                toggle("Replace system HUDs", detail: "Volume, mute, and brightness keys draw Island’s overlay instead of the stock bezel. Island applies the change itself.", value: $prefs.systemHUD)
+                toggle("Island HUDs", detail: "Volume, mute, brightness, battery, and Bluetooth draw Island’s overlay. Volume, mute, and brightness keys need Accessibility; Island applies those changes itself.", value: $prefs.systemHUD)
                 Divider()
                 row("Accessibility access", detail: grantDetail) {
                     Button(grantHint == .granted || grantHint == .lostAfterRebuild ? "Open Settings" : "Grant access") {
@@ -202,6 +202,7 @@ struct SettingsView: View {
                     Toggle("Brightness", isOn: $prefs.hudBrightness).labelsHidden().toggleStyle(.switch).controlSize(.small)
                         .disabled(!prefs.systemHUD || !SystemBrightness.supported)
                 }
+                Text("Battery and Bluetooth overlays need no extra permission.").font(.system(size: 10)).foregroundStyle(.secondary)
                 Button("Preview volume overlay") { model.showHUD(.volume(model.volume, muted: model.muted)) }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(prefs.color)
                     .disabled(!prefs.systemHUD)
@@ -365,7 +366,7 @@ struct SettingsView: View {
                 }
             }
             card("ACTIVITY CARDS") {
-                toggle("Brief activity cards", detail: "Charging, sound output changes, and completed focus sessions. Cards dismiss after four seconds; hover to keep one visible.", value: $prefs.activityCards)
+                toggle("Brief activity cards", detail: "Charging when Island HUDs are off, sound output changes, completed focus sessions, and meetings. Cards dismiss after four seconds; hover to keep one visible.", value: $prefs.activityCards)
                 Button("Preview activity card") { model.emitActivity(ActivityCard(kind: .power, title: "Power connected", detail: "Example activity card")) }
                     .buttonStyle(.plain).foregroundStyle(prefs.color).disabled(!prefs.activityCards)
             }
