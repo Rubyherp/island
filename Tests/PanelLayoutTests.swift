@@ -384,10 +384,18 @@ struct PanelLayoutTests {
         model.showingSections = true
         model.selectTab(IslandTab.calendar.rawValue)
         assert(!model.showingSections, "Choosing a section closes the gallery")
+        // Hiding tabs governs the strip only; the gallery always lists every section.
+        prefs.visibleTabs = [1, 2]
+        model.tab = 1
+        assert(model.sectionGalleryTabs.count == IslandTab.allCases.count,
+               "The gallery lists every section whatever the strip shows")
+        assert(model.sectionGalleryTabs == prefs.tabOrder, "The gallery follows the user's section order")
+        assert(!model.displayTabs.contains(IslandTab.focus.rawValue), "The strip still honours hidden tabs")
+        prefs.visibleTabs = IslandTab.all
         prefs.cornerControls = false
         assert(!Preferences(store: prefs.store).cornerControls, "Turning corner controls off persists")
         prefs.cornerControls = true
-        print("PASS: corner controls default on, gallery closes on collapse and selection, toggle persists")
+        print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, toggle persists")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

@@ -102,7 +102,6 @@ struct CornerControls: View {
 /// bottom-right tile opens Settings, which is where tabs are hidden or ordered.
 struct SectionsGallery: View {
     @ObservedObject var model: IslandState
-    @ObservedObject var prefs: Preferences
     let tint: Color
 
     @State private var hovered: Int?
@@ -111,7 +110,7 @@ struct SectionsGallery: View {
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(model.displayTabs, id: \.self) { index in
+            ForEach(model.sectionGalleryTabs, id: \.self) { index in
                 tile(index)
             }
             settingsTile
@@ -121,7 +120,6 @@ struct SectionsGallery: View {
     private func tile(_ index: Int) -> some View {
         let spec = IslandTab(rawValue: index)
         let selected = model.tab == index
-        let hidden = !prefs.visibleTabs.contains(index)
         return Button { model.selectTab(index) } label: {
             VStack(spacing: 7) {
                 Image(systemName: spec?.icon ?? "questionmark")
@@ -132,7 +130,7 @@ struct SectionsGallery: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(selected ? .white : .white.opacity(hidden ? 0.45 : 0.75))
+            .foregroundStyle(selected ? .white : .white.opacity(0.75))
             .frame(maxWidth: .infinity)
             .frame(height: 90)
             .background(selected ? Color.white.opacity(0.13) : Color.white.opacity(hovered == index ? 0.08 : 0.045),
@@ -141,21 +139,13 @@ struct SectionsGallery: View {
                 RoundedRectangle(cornerRadius: 11)
                     .strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(0.05), lineWidth: 1)
             }
-            .overlay(alignment: .topTrailing) {
-                if hidden {
-                    Image(systemName: "eye.slash")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.4))
-                        .padding(7)
-                }
-            }
             .contentShape(RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
         .onHover { inside in
             if inside { hovered = index } else if hovered == index { hovered = nil }
         }
-        .help(hidden ? "\(spec?.title ?? "Tab") is hidden from the strip; open it anyway" : "Open \(spec?.title ?? "tab")")
+        .help("Open \(spec?.title ?? "section")")
         .accessibilityLabel(spec?.title ?? "Tab")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

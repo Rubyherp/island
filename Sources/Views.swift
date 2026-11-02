@@ -199,7 +199,7 @@ struct IslandView: View {
         VStack(spacing: 8) {
             header
             if model.showingSections {
-                SectionsGallery(model: model, prefs: prefs, tint: tint).frame(height: 196)
+                SectionsGallery(model: model, tint: tint).frame(height: 196)
             } else {
                 tabStrip.frame(height: 40)
                 bodyContent.frame(height: 110)

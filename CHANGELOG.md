@@ -13,8 +13,8 @@ Earlier releases are documented in the commit log.
 
 - **Corner controls.** Four round buttons hang beside the expanded panel, one per corner, in a
   transparent margin the window reserves so the black shape keeps its width and the notch does not
-  move. Top-left opens a section gallery with every tab at a readable size (including tabs hidden
-  from the strip) and turns into a back arrow while it is open; the other corners pin, collapse,
+  move. Top-left opens the section gallery — every tab at a readable size, in your order, whatever
+  the strip is set to show — and turns into a back arrow while it is open; the other corners pin, collapse,
   and open Settings, replacing those header buttons. Off in **Settings → General → Corner controls**
   restores the old header and the narrower window. Escaping closes the gallery before it collapses
   the panel.

@@ -271,6 +271,11 @@ final class IslandState: ObservableObject {
         let tabs = prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : prefs.visibleTabs + [tab]
         return prefs.tabOrder.filter(tabs.contains)
     }
+    /// The section gallery lists every tab in the user's order. Hiding a tab in
+    /// Settings → Layout governs the strip only, never the gallery.
+    var sectionGalleryTabs: [Int] {
+        prefs.tabOrder.filter { IslandTab(rawValue: $0) != nil }
+    }
     @Published var hasNotch = false
     @Published var topInset: CGFloat = 34
     @Published var settingsSection = "General"
