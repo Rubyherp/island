@@ -57,10 +57,14 @@ struct CalendarEventSnapshot: Identifiable, Equatable {
     let calendarID: String
     let colorHex: String
     let url: URL?
+    /// The EventKit identifier and recurrence flag are what Calendar's own URL scheme needs.
+    let calendarItemIdentifier: String
+    let recurring: Bool
 
     init(id: String, title: String, start: Date, end: Date, allDay: Bool = false,
          location: String = "", calendarName: String = "", calendarID: String = "",
-         colorHex: String = "#8E8E93", url: URL? = nil) {
+         colorHex: String = "#8E8E93", url: URL? = nil,
+         calendarItemIdentifier: String = "", recurring: Bool = false) {
         self.id = id
         self.title = title
         self.start = start
@@ -71,6 +75,8 @@ struct CalendarEventSnapshot: Identifiable, Equatable {
         self.calendarID = calendarID
         self.colorHex = colorHex
         self.url = url
+        self.calendarItemIdentifier = calendarItemIdentifier
+        self.recurring = recurring
     }
 
     var displayTitle: String {
@@ -215,6 +221,30 @@ enum CalendarPlanner {
         if !event.location.isEmpty { parts.append(event.location) }
         if !event.calendarName.isEmpty { parts.append(event.calendarName) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Calendar's private-but-stable URL scheme opens one event. Non-recurring events use the item
+/// identifier alone; recurring occurrences need the occurrence start in UTC before the identifier.
+enum CalendarLinker {
+    static func url(for event: CalendarEventSnapshot) -> URL? {
+        guard !event.calendarItemIdentifier.isEmpty else { return nil }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        let identifier = event.calendarItemIdentifier.addingPercentEncoding(withAllowedCharacters: allowed)
+            ?? event.calendarItemIdentifier
+        var link = "ical://ekevent/"
+        if event.recurring { link += utcStart(event.start) + "/" }
+        link += identifier + "?method=show&options=more"
+        return URL(string: link)
+    }
+
+    static func utcStart(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        return formatter.string(from: date)
     }
 }
 

@@ -8,6 +8,7 @@ struct ActivityCard: Identifiable {
     let title: String
     let detail: String
     var url: URL? = nil
+    var calendarURL: URL? = nil
     var symbol: String {
         if kind == .calendar && url != nil { return "video.fill" }
         switch kind {

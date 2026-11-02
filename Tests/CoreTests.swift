@@ -246,7 +246,24 @@ struct CoreTests {
         let tenMinute = event("ten", 9 * 60)
         assert(CalendarPlanner.alert([tenMinute], now: calendarNow, alerted: [])?.id == "ten", "Nine minutes is inside the lead")
         assert(CalendarPlanner.alert([event("eleven", 11 * 60)], now: calendarNow, alerted: []) == nil)
+        assert(CalendarPlanner.alert([soon], now: calendarNow, alerted: [], lead: 15 * 60)?.id == "soon",
+               "A longer lead catches the same event")
+        assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: [], lead: 2 * 60) == nil,
+               "A shorter lead leaves it alone")
         assert(CalendarPlanner.focusWindow == 3600 && CalendarPlanner.alertLead == 600)
+        // Calendar's URL scheme: item identifier alone for one-offs, UTC occurrence prefix for recurring.
+        let oneOff = CalendarEventSnapshot(id: "one", title: "One", start: Date(timeIntervalSince1970: 0),
+                                            end: Date(timeIntervalSince1970: 3600),
+                                            calendarItemIdentifier: "ABC:123")
+        assert(CalendarLinker.url(for: oneOff)?.absoluteString.hasPrefix("ical://ekevent/") == true)
+        assert(CalendarLinker.url(for: oneOff)?.absoluteString.contains("ABC") == true)
+        assert(CalendarLinker.url(for: oneOff)?.absoluteString.contains("19700101T000000Z") == false)
+        let recurring = CalendarEventSnapshot(id: "rec", title: "Recurring", start: Date(timeIntervalSince1970: 0),
+                                               end: Date(timeIntervalSince1970: 3600),
+                                               calendarItemIdentifier: "ABC:123", recurring: true)
+        assert(CalendarLinker.url(for: recurring)?.absoluteString.contains("19700101T000000Z") == true)
+        assert(CalendarLinker.url(for: CalendarEventSnapshot(id: "empty", title: "Empty",
+                                                              start: Date(), end: Date())) == nil)
         assert(CalendarPlanner.compactBadge(for: event("near", 59 * 60), now: calendarNow) == "59m")
         assert(CalendarPlanner.compactBadge(for: event("boundary", 60 * 60), now: calendarNow) == "1h")
         assert(CalendarPlanner.compactBadge(for: event("far", 90 * 60), now: calendarNow) == nil)
@@ -326,7 +343,7 @@ struct CoreTests {
         assert(WeatherCode.symbol(82, isDay: true) == "cloud.heavyrain.fill")
         assert(WeatherCity.singapore.displayName == "Singapore")
         print("PASS: weather units, WMO icons/conditions, current-hour filtering and weekday labels")
-        print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and ten-minute meeting alerts")
+        print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
     }

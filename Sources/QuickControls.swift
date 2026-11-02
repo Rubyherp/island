@@ -64,7 +64,7 @@ extension IslandView {
     func calendarPeek(_ event: CalendarEventSnapshot) -> some View {
         let join = CalendarPlanner.isJoinable(event, now: Date()) ? CalendarPlanner.meetingURL(for: event) : nil
         return HStack(spacing: 8) {
-            Button { model.openTab(IslandTab.calendar.rawValue) } label: {
+            Button { model.openCalendarEvent(event) } label: {
                 HStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 11).fill((model.calendarUrgent ? Color.orange : tint).opacity(0.14))
@@ -77,7 +77,7 @@ extension IslandView {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
-                .help("Open Calendar")
+                .help("Open event in Calendar")
                 .accessibilityLabel("Next event: \(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: Date()))")
             if let join {
                 Button("Join") { model.openMeeting(join) }

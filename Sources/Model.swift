@@ -33,6 +33,7 @@ final class Preferences: ObservableObject {
     @Published var compactActivity: Bool { didSet { save() } }
     @Published var calendarCompact: Bool { didSet { save() } }
     @Published var calendarAlerts: Bool { didSet { save() } }
+    @Published var calendarLeadMinutes: Int { didSet { save() } }
     @Published var hiddenCalendarIDs: [String] { didSet { save() } }
     @Published var weatherCity: WeatherCity { didSet { save() } }
     @Published var weatherUnit: String { didSet { save() } }
@@ -101,9 +102,10 @@ final class Preferences: ObservableObject {
         store.register(defaults: ["beatReactive": true, "compactActivity": true])
         beatReactive = store.bool(forKey: "beatReactive")
         compactActivity = store.bool(forKey: "compactActivity")
-        store.register(defaults: ["calendarCompact": true, "calendarAlerts": true])
+        store.register(defaults: ["calendarCompact": true, "calendarAlerts": true, "calendarLeadMinutes": 10])
         calendarCompact = store.bool(forKey: "calendarCompact")
         calendarAlerts = store.bool(forKey: "calendarAlerts")
+        calendarLeadMinutes = min(60, max(1, store.integer(forKey: "calendarLeadMinutes")))
         hiddenCalendarIDs = store.stringArray(forKey: "hiddenCalendarIDs") ?? []
         store.register(defaults: ["weatherUnit": WeatherUnit.celsius.rawValue, "weatherCompact": true])
         weatherCity = store.data(forKey: "weatherCity").flatMap { try? JSONDecoder().decode(WeatherCity.self, from: $0) } ?? .singapore
@@ -177,6 +179,7 @@ final class Preferences: ObservableObject {
         store.set(compactActivity, forKey: "compactActivity")
         store.set(calendarCompact, forKey: "calendarCompact")
         store.set(calendarAlerts, forKey: "calendarAlerts")
+        store.set(calendarLeadMinutes, forKey: "calendarLeadMinutes")
         store.set(hiddenCalendarIDs, forKey: "hiddenCalendarIDs")
         store.set(weatherUnit, forKey: "weatherUnit")
         store.set(weatherCompact, forKey: "weatherCompact")
@@ -232,8 +235,8 @@ final class IslandState: ObservableObject {
         return idleTab
     }
     var compactSecondaryTab: Int {
-        if session.hasActivity { return IslandTab.focus.rawValue }
         if calendarUrgent { return IslandTab.calendar.rawValue }
+        if session.hasActivity { return IslandTab.focus.rawValue }
         if playing { return IslandTab.music.rawValue }
         return idleTab
     }
@@ -444,14 +447,16 @@ final class IslandState: ObservableObject {
         if mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
         if polls % 30 == 0 { refreshBattery(); calendar.refresh() }
         if prefs.calendarAlerts, calendarAccess == .granted,
-           let event = CalendarPlanner.alert(upcomingEvents, now: now, alerted: alertedEvents) {
+           let event = CalendarPlanner.alert(upcomingEvents, now: now, alerted: alertedEvents,
+                                             lead: TimeInterval(prefs.calendarLeadMinutes * 60)) {
             alertedEvents.insert(event.id)
             let url = CalendarPlanner.meetingURL(for: event)
             let detail = [url == nil ? nil : "Join", CalendarPlanner.timeText(event.start), event.calendarName]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             emitActivity(ActivityCard(kind: .calendar,
                                       title: "\(event.displayTitle) \(CalendarPlanner.relativeLabel(for: event, now: now))",
-                                      detail: detail, url: url))
+                                      detail: detail, url: url,
+                                      calendarURL: CalendarLinker.url(for: event)))
         }
     }
     /// Recomputes the three visible events and the compact badge without touching EventKit.
@@ -721,6 +726,7 @@ final class IslandState: ObservableObject {
         }
     }
     func openCalendar() { CalendarStore.openCalendar() }
+    func openCalendarEvent(_ event: CalendarEventSnapshot) { CalendarStore.openEvent(event) }
     func openMeeting(_ url: URL) {
         let scheme = url.scheme?.lowercased() ?? ""
         guard scheme == "http" || scheme == "https" else { return }

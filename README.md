@@ -32,7 +32,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
   completion sounds, and state that survives a restart.
 - **What's next, without opening Calendar.** The next three events in the panel, a countdown
   beside the notch when a meeting is within the hour, and the next event in the hover preview.
-  A ten-minute nudge before it starts, with a Join button when the event carries a meeting link.
+  A nudge before it starts at your chosen lead time, with a Join button when the event carries a
+  meeting link.
   Read-only, and only if you grant access.
 - **The sky, without opening Weather.** Current conditions, the next four hours, and a three-day
   forecast for a city you choose. The compact notch shows the temperature when it is idle, and
@@ -54,10 +55,10 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
 | System HUD | Volume, mute, brightness, battery, and Bluetooth draw Island's own overlay instead of the stock bezel. Volume, mute, and brightness keys need Accessibility; battery and Bluetooth do not. Brightness applies to the built-in display. |
-| Activity cards | Temporary cards for charging when Island HUDs are off, audio output changes, completed focus sessions, and meetings starting within ten minutes. |
+| Activity cards | Temporary cards for charging when Island HUDs are off, audio output changes, completed focus sessions, and meetings at your chosen lead time. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
-| Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, the next event in the hover preview, and a ten-minute activity card that can join a meeting when the event carries a link. Birthdays start hidden; every calendar has a toggle. |
-| Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, °C/°F, and a cached last reading when offline. |
+| Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, and the next event in the hover preview. Click an event to open that exact occurrence in Calendar; a configurable meeting alert can join a link when one exists. Birthdays start hidden; every calendar has a toggle. |
+| Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, precipitation chances, °C/°F, and a cached last reading when offline. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
@@ -106,13 +107,14 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
   picker. Preview and full-panel widths are independently adjustable in **Settings → Layout**.
 - The Calendar tab shows the next three events. When nothing is playing and an event is within
   the hour, the collapsed notch shows a calendar icon and a countdown; the hover preview shows the
-  next event regardless of distance. Within fifteen minutes of an event that carries a meeting
-  link, its row, preview, and activity card offer **Join**. **Settings → Calendar** controls the
-  glance, meeting alerts, and which calendars appear.
+  next event regardless of distance. Click an event row to open that exact occurrence in Calendar.
+  Within fifteen minutes of an event that carries a meeting link, its row, preview, and activity
+  card offer **Join**. **Settings → Calendar** controls the glance, meeting alert lead, and which
+  calendars appear.
 - The Weather tab shows current conditions, four hours, and three days for the city in
   **Settings → Weather**. The temperature appears beside the collapsed notch when it is idle;
-  an imminent calendar event takes that space instead. Units and the city are changed in the
-  same pane.
+  an imminent calendar event takes that space instead. Precipitation chances sit under the
+  hourly and daily icons when there is a chance. Units and the city are changed in the same pane.
 - Scroll vertically over the music area to change volume; swipe right or left for next and
   previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
 - In the shelf, double-click to open, single-click to select, Command-click to add or remove,

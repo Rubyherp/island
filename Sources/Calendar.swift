@@ -132,7 +132,9 @@ final class CalendarStore: ObservableObject {
             calendarName: event.calendar?.title ?? "",
             calendarID: event.calendar?.calendarIdentifier ?? "",
             colorHex: hex(event.calendar?.color),
-            url: event.url
+            url: event.url,
+            calendarItemIdentifier: event.calendarItemIdentifier,
+            recurring: event.hasRecurrenceRules
         )
     }
 
@@ -155,6 +157,12 @@ final class CalendarStore: ObservableObject {
     static func openCalendar() {
         if let url = URL(string: "ical://") { NSWorkspace.shared.open(url) }
     }
+
+    /// Open the exact occurrence when Calendar accepts its URL; otherwise fall back to Calendar.
+    static func openEvent(_ event: CalendarEventSnapshot) {
+        if let url = CalendarLinker.url(for: event), NSWorkspace.shared.open(url) { return }
+        openCalendar()
+    }
 }
 
 /// The Calendar tab: one glance at what is next, never a full calendar app in the notch.
@@ -166,6 +174,7 @@ struct CalendarTabView: View {
     let onRequest: () -> Void
     let onOpenSettings: () -> Void
     let onOpenCalendar: () -> Void
+    let onOpenEvent: (CalendarEventSnapshot) -> Void
     let onJoin: (URL) -> Void
 
     var body: some View {
@@ -210,7 +219,7 @@ struct CalendarTabView: View {
                 VStack(spacing: 3) {
                     ForEach(events.prefix(3)) { event in
                         CalendarEventRow(event: event, now: context.date, tint: tint,
-                                         action: onOpenCalendar, onJoin: onJoin)
+                                         onOpenEvent: onOpenEvent, onJoin: onJoin)
                     }
                 }
             }
@@ -244,7 +253,7 @@ struct CalendarEventRow: View {
     let event: CalendarEventSnapshot
     let now: Date
     let tint: Color
-    let action: () -> Void
+    let onOpenEvent: (CalendarEventSnapshot) -> Void
     let onJoin: (URL) -> Void
 
     private var joinURL: URL? {
@@ -254,7 +263,7 @@ struct CalendarEventRow: View {
 
     var body: some View {
         Button {
-            if let url = joinURL { onJoin(url) } else { action() }
+            if let url = joinURL { onJoin(url) } else { onOpenEvent(event) }
         } label: {
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Color(calendarHex: event.colorHex))
@@ -289,7 +298,7 @@ struct CalendarEventRow: View {
                         in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .help(joinURL == nil ? "Open Calendar" : "Join meeting")
+            .help(joinURL == nil ? "Open event in Calendar" : "Join meeting")
             .accessibilityLabel(joinURL == nil
                                 ? "\(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: now))"
                                 : "Join \(event.displayTitle)")

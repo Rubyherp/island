@@ -101,13 +101,13 @@ struct IslandView: View {
                     Color.clear.frame(width: model.nativeNotchWidth).allowsHitTesting(false)
                     Button { model.openTab(model.compactSecondaryTab) } label: {
                         compactTrailing.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
+                    }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }
             } else if !model.hasNotch {
                 HStack {
                     Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.frame(width: 32, height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
                     Spacer(minLength: 0)
-                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
+                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }.padding(.horizontal, 10)
             }
         }.frame(width: model.compactWidth, height: model.topInset)
@@ -128,14 +128,14 @@ struct IslandView: View {
         }
     }
     @ViewBuilder var compactTrailing: some View {
-        if model.session.hasActivity {
+        if model.calendarUrgent {
+            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
+                .monospacedDigit().foregroundStyle(.orange).frame(width: 25)
+        } else if model.session.hasActivity {
             HStack(spacing: 3) {
                 Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
                 Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit()
             }.foregroundStyle(tint)
-        } else if model.calendarUrgent {
-            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().foregroundStyle(.orange).frame(width: 25)
         } else if model.playing {
             PlaybackVisualizer(style: "Bars", playing: model.playing, visible: !model.expanded,
                                reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -426,6 +426,7 @@ struct IslandView: View {
                         onRequest: { model.requestCalendarAccess() },
                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.calendars) },
                         onOpenCalendar: { model.openCalendar() },
+                        onOpenEvent: { model.openCalendarEvent($0) },
                         onJoin: { model.openMeeting($0) })
     }
     var weatherView: some View {
