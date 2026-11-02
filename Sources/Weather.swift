@@ -250,6 +250,7 @@ struct WeatherTabView: View {
                     }
                 }
             }.frame(height: 48)
+                .help("Humidity \(snapshot.current.humidity)% · Wind \(Int(snapshot.current.wind.rounded())) km/h")
 
             HStack(spacing: 0) {
                 ForEach(hours) { hour in
@@ -260,7 +261,14 @@ struct WeatherTabView: View {
                         Text(WeatherPlanner.temperature(hour.temperature, unit: unit))
                             .font(.system(size: 9, weight: .semibold)).monospacedDigit()
                             .foregroundStyle(.white)
+                        if hour.precipitation > 0 {
+                            HStack(spacing: 1) {
+                                Image(systemName: "drop.fill").font(.system(size: 6))
+                                Text("\(hour.precipitation)%").font(.system(size: 7, weight: .medium)).monospacedDigit()
+                            }.foregroundStyle(.gray)
+                        }
                     }.frame(maxWidth: .infinity)
+                        .help("\(WeatherCode.condition(hour.code)) · \(hour.precipitation)% chance")
                 }
                 if !hours.isEmpty && !days.isEmpty {
                     Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 30)
@@ -275,7 +283,14 @@ struct WeatherTabView: View {
                             Text(WeatherPlanner.temperature(day.high, unit: unit)).foregroundStyle(.white)
                             Text(WeatherPlanner.temperature(day.low, unit: unit)).foregroundStyle(.gray)
                         }.font(.system(size: 9, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+                        if day.precipitation > 0 {
+                            HStack(spacing: 1) {
+                                Image(systemName: "drop.fill").font(.system(size: 6))
+                                Text("\(day.precipitation)%").font(.system(size: 7, weight: .medium)).monospacedDigit()
+                            }.foregroundStyle(.gray)
+                        }
                     }.frame(maxWidth: .infinity)
+                        .help("\(WeatherCode.condition(day.code)) · \(day.precipitation)% chance")
                 }
             }.frame(height: 46)
         }

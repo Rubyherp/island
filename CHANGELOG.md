@@ -13,8 +13,9 @@ Earlier releases are documented in the commit log.
 
 - **Weather.** A Weather tab shows current conditions, the next four hours, and a three-day
   forecast for a city chosen in Settings. The collapsed notch carries the current temperature
-  unless a calendar countdown needs the space. Celsius/Fahrenheit, cached last reading, and
-  Open-Meteo as the only data source — no location permission and no account.
+  unless a calendar countdown needs the space. Precipitation chances appear under the hourly and
+  daily icons, Celsius/Fahrenheit, cached last reading, and Open-Meteo as the only data source —
+  no location permission and no account.
 - **HUD pack.** Charging, on-battery, 20%/10% low-battery, and Bluetooth connect/disconnect
   overlays join volume, mute, and brightness. Bluetooth route changes collapse into one HUD
   instead of also posting a “Sound output changed” card, and a handled key's release is consumed
@@ -23,10 +24,12 @@ Earlier releases are documented in the commit log.
   private DND APIs.
 - **Calendar.** A read-only Calendar tab lists the next three events with their calendar colours,
   a countdown appears in the notch when an event is within the hour, and the hover preview shows
-  the next event. A ten-minute activity card nudges you before it starts, and events carrying a
-  meeting link gain a Join button in the row, preview, and card. Duplicate invites collapse to one
-  row, birthdays start hidden, and every calendar has a toggle in Settings. Calendar joins the tab
-  strip between Music and Shelf; an existing tab order keeps its other tabs exactly where they were.
+  the next event. Clicking an event opens that exact occurrence in Calendar; a configurable lead
+  time controls the activity card, and events carrying a meeting link gain a Join button in the
+  row, preview, and card. An imminent meeting also claims a compact wing while the focus timer
+  runs. Duplicate invites collapse to one row, birthdays start hidden, and every calendar has a
+  toggle in Settings. Calendar joins the tab strip between Music and Shelf; an existing tab order
+  keeps its other tabs exactly where they were.
 - **Open at login.** Settings → General → STARTUP writes a login item for this Mac, repaired at
   launch if the app has moved. Removable from System Settings → General → Login Items.
 - `scripts/release.sh` bumps the version everywhere it lives (`version.env`, the bundle, the

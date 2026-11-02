@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .power: self.model.settingsSection = "Appearance"; self.settings()
             case .calendar:
                 if let url = card.url { self.model.openMeeting(url) }
+                else if let url = card.calendarURL { NSWorkspace.shared.open(url) }
                 else { self.model.openTab(IslandTab.calendar.rawValue) }
             }
         }

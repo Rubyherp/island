@@ -305,6 +305,10 @@ struct PanelLayoutTests {
         assert(model.calendarUrgent && model.compactSecondaryTab == IslandTab.calendar.rawValue,
                "An imminent meeting outranks music in the second wing")
         model.playing = false
+        model.session.toggle(now: Date())
+        assert(model.calendarUrgent && model.compactSecondaryTab == IslandTab.calendar.rawValue,
+               "An imminent meeting also gets a wing while the focus timer runs")
+        model.session.reset(minutes: 25)
         let farEvent = CalendarEventSnapshot(id: "far", title: "healthx",
                                              start: Date().addingTimeInterval(4 * 3600),
                                              end: Date().addingTimeInterval(6 * 3600),

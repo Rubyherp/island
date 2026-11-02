@@ -280,7 +280,13 @@ struct SettingsView: View {
             card("IN THE NOTCH") {
                 toggle("Next event in the notch", detail: "Show a small calendar icon and countdown beside the collapsed notch for events within the hour, and the next event in the hover preview.", value: $prefs.calendarCompact)
                 Divider()
-                toggle("Ten-minute meeting alert", detail: "A brief activity card before an event starts. Click it to open the Calendar tab.", value: $prefs.calendarAlerts)
+                toggle("Meeting alert", detail: "A brief activity card before an event starts. Click it to open that event in Calendar.", value: $prefs.calendarAlerts)
+                row("Alert lead", detail: "How early the activity card appears.") {
+                    Picker("Alert lead", selection: $prefs.calendarLeadMinutes) {
+                        ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) min").tag($0) }
+                    }.labelsHidden().frame(width: 100)
+                        .disabled(!prefs.calendarAlerts)
+                }
             }
             card("WHAT IT READS") {
                 info("calendar", "The calendars you choose", "Every calendar enabled in Calendar is listed above. Turning one off hides it from Island without changing Calendar.")
