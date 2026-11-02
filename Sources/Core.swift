@@ -2,6 +2,152 @@ import Foundation
 
 enum IslandPresentation: Int { case compact, preview, full }
 
+/// Tabs keep stable integer identities because the user's chosen order is persisted. Calendar is
+/// appended rather than inserted, so preferences written before it existed still describe the
+/// same tabs; only its position in the default strip is new.
+enum IslandTab: Int, CaseIterable {
+    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4
+
+    var title: String {
+        switch self {
+        case .focus: return "Focus"
+        case .music: return "Music"
+        case .shelf: return "Shelf"
+        case .space: return "Space"
+        case .calendar: return "Calendar"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .focus: return "timer"
+        case .music: return "waveform"
+        case .shelf: return "tray"
+        case .space: return "square.and.pencil"
+        case .calendar: return "calendar"
+        }
+    }
+    static var all: [Int] { allCases.map(\.rawValue) }
+    /// Calendar sits with the daily-use tabs instead of at the far end of the strip.
+    static let defaultOrder = [0, 1, 4, 2, 3]
+}
+
+/// Privacy panes are addressed by anchor rather than by guessing the window layout.
+enum PrivacyPane {
+    static let accessibility = "Privacy_Accessibility"
+    static let automation = "Privacy_Automation"
+    static let calendars = "Privacy_Calendars"
+    static func url(_ anchor: String) -> URL? {
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+    }
+}
+
+enum CalendarAccess: Equatable { case notDetermined, granted, denied }
+
+/// What Island needs from EventKit, with no EventKit types in the tested core.
+struct CalendarEventSnapshot: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let start: Date
+    let end: Date
+    let allDay: Bool
+    let location: String
+    let calendarName: String
+    let colorHex: String
+
+    init(id: String, title: String, start: Date, end: Date, allDay: Bool = false,
+         location: String = "", calendarName: String = "", colorHex: String = "#8E8E93") {
+        self.id = id
+        self.title = title
+        self.start = start
+        self.end = end
+        self.allDay = allDay
+        self.location = location
+        self.calendarName = calendarName
+        self.colorHex = colorHex
+    }
+
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Untitled event" : trimmed
+    }
+    func isRunning(at now: Date) -> Bool { !allDay && start <= now && now < end }
+}
+
+enum CalendarPlanner {
+    /// The compact notch only speaks up when an event is close enough to act on.
+    static let focusWindow: TimeInterval = 2 * 60 * 60
+    static let alertLead: TimeInterval = 5 * 60
+
+    static func upcoming(_ events: [CalendarEventSnapshot], now: Date, limit: Int = 3) -> [CalendarEventSnapshot] {
+        guard limit > 0 else { return [] }
+        let live = events.filter { $0.end > now }.sorted { lhs, rhs in
+            // Timed events are actionable; all-day entries fill the remaining row if there is room.
+            if lhs.allDay != rhs.allDay { return !lhs.allDay }
+            if lhs.start != rhs.start { return lhs.start < rhs.start }
+            return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
+        }
+        return Array(live.prefix(limit))
+    }
+
+    /// All-day events belong in the list but never drive a countdown.
+    static func focused(_ events: [CalendarEventSnapshot], now: Date) -> CalendarEventSnapshot? {
+        upcoming(events, now: now, limit: max(1, events.count)).first { event in
+            guard !event.allDay else { return false }
+            return event.start <= now || event.start.timeIntervalSince(now) <= focusWindow
+        }
+    }
+
+    /// "12m", "1h", "now" — short enough for a 36pt wing beside the notch.
+    static func compactBadge(for event: CalendarEventSnapshot, now: Date) -> String? {
+        guard !event.allDay, event.end > now else { return nil }
+        if event.start <= now { return "now" }
+        let remaining = event.start.timeIntervalSince(now)
+        guard remaining <= focusWindow else { return nil }
+        let minutes = max(1, Int((remaining / 60).rounded(.up)))
+        return minutes <= 59 ? "\(minutes)m" : "\(minutes / 60)h"
+    }
+
+    /// Human wording for the panel and activity card; "Tomorrow" beats "in 18h" for a 9am event.
+    static func relativeLabel(for event: CalendarEventSnapshot, now: Date) -> String {
+        if event.allDay { return "All day" }
+        if event.start <= now { return event.end > now ? "now" : "ended" }
+        let minutes = max(1, Int((event.start.timeIntervalSince(now) / 60).rounded(.up)))
+        if minutes <= 59 { return "in \(minutes)m" }
+        if Calendar.current.isDateInTomorrow(event.start) { return "Tomorrow" }
+        let hours = minutes / 60
+        let rest = minutes % 60
+        return rest == 0 ? "in \(hours)h" : "in \(hours)h \(rest)m"
+    }
+
+    /// The single earliest event that has just entered the five-minute lead window.
+    static func alert(_ events: [CalendarEventSnapshot], now: Date, alerted: Set<String>,
+                      lead: TimeInterval = alertLead) -> CalendarEventSnapshot? {
+        events.filter { event in
+            !event.allDay && event.start > now && event.start.timeIntervalSince(now) <= lead && !alerted.contains(event.id)
+        }.min { $0.start < $1.start }
+    }
+
+    static func isSoon(_ event: CalendarEventSnapshot, now: Date, within: TimeInterval = 15 * 60) -> Bool {
+        event.end > now && (event.start <= now || event.start.timeIntervalSince(now) <= within)
+    }
+
+    private static let shortTime: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+    static func timeText(_ date: Date) -> String { shortTime.string(from: date) }
+
+    static func detail(for event: CalendarEventSnapshot, now: Date) -> String {
+        var parts: [String] = []
+        if event.isRunning(at: now) { parts.append("Until \(timeText(event.end))") }
+        if !event.location.isEmpty { parts.append(event.location) }
+        if !event.calendarName.isEmpty { parts.append(event.calendarName) }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// macOS moves volume and brightness in sixteen equal steps. Snapping to that grid keeps key
 /// presses predictable: a step never overshoots the ends and never drifts off the grid after
 /// Island writes a value the system did not choose.

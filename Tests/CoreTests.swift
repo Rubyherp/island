@@ -170,6 +170,43 @@ struct CoreTests {
         assert(HUDGrantHint.state(trusted: false, grantedBefore: true) == .lostAfterRebuild)
         assert(HUDGrantHint.state(trusted: false, grantedBefore: false) == .neverGranted)
         print("PASS: HUD grant hint distinguishes never-granted from lost-after-rebuild")
+        // Calendar: the list is chronological, all-day events never count down, and only one
+        // alert fires per event inside the five-minute lead window.
+        let calendarNow = Date(timeIntervalSince1970: 1_700_000_000)
+        func event(_ id: String, _ offset: TimeInterval, _ duration: TimeInterval = 1800,
+                   allDay: Bool = false) -> CalendarEventSnapshot {
+            CalendarEventSnapshot(id: id, title: id, start: calendarNow.addingTimeInterval(offset),
+                                  end: calendarNow.addingTimeInterval(offset + duration), allDay: allDay,
+                                  calendarName: "Work", colorHex: "#FF0000")
+        }
+        let midnight = Calendar.current.startOfDay(for: calendarNow)
+        let allDay = CalendarEventSnapshot(id: "holiday", title: "Holiday", start: midnight,
+                                           end: midnight.addingTimeInterval(86_400), allDay: true)
+        let running = event("running", -600, 3600)
+        let soon = event("soon", 12 * 60)
+        let later = event("later", 3 * 3600)
+        let past = event("past", -7200)
+        let list = CalendarPlanner.upcoming([later, past, soon, running, allDay], now: calendarNow)
+        assert(list.map(\.id) == ["running", "soon", "later"], "Chronological, capped at three, past events removed")
+        assert(CalendarPlanner.upcoming([allDay, later], now: calendarNow).map(\.id) == ["later", "holiday"],
+               "All-day entries fill a row when there is room")
+        assert(CalendarPlanner.focused([allDay, later, soon], now: calendarNow)?.id == "soon", "All-day and far events do not drive the notch")
+        assert(CalendarPlanner.focused([running, soon], now: calendarNow)?.id == "running", "An event in progress is current")
+        assert(CalendarPlanner.compactBadge(for: soon, now: calendarNow) == "12m")
+        assert(CalendarPlanner.compactBadge(for: running, now: calendarNow) == "now")
+        assert(CalendarPlanner.compactBadge(for: later, now: calendarNow) == nil)
+        assert(CalendarPlanner.compactBadge(for: allDay, now: calendarNow) == nil)
+        assert(CalendarPlanner.relativeLabel(for: soon, now: calendarNow) == "in 12m")
+        assert(CalendarPlanner.relativeLabel(for: running, now: calendarNow) == "now")
+        let imminent = event("imminent", 4 * 60)
+        assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: [])?.id == "imminent")
+        assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: ["imminent"]) == nil, "An event alerts once")
+        assert(CalendarPlanner.alert([soon], now: calendarNow, alerted: []) == nil, "Outside the five-minute lead window")
+        assert(CalendarPlanner.alert([allDay, imminent], now: calendarNow, alerted: [])?.id == "imminent")
+        assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
+        assert(IslandTab.defaultOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
+        assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
+        print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling and one-shot meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
     }

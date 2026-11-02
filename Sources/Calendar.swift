@@ -1,0 +1,242 @@
+import AppKit
+import EventKit
+import SwiftUI
+
+extension Color {
+    /// EKCalendar colours arrive as NSColor. The core only carries a hex string, so the view
+    /// reconstructs the colour without importing EventKit anywhere else.
+    init(calendarHex: String) {
+        let digits = calendarHex.hasPrefix("#") ? String(calendarHex.dropFirst()) : calendarHex
+        var value: UInt64 = 0
+        Scanner(string: digits).scanHexInt64(&value)
+        self.init(red: Double((value >> 16) & 0xFF) / 255,
+                  green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255)
+    }
+}
+
+/// Read-only EventKit bridge. It never asks for write access and never mutates the store.
+final class CalendarStore: ObservableObject {
+    @Published private(set) var events: [CalendarEventSnapshot] = []
+    @Published private(set) var access: CalendarAccess = .notDetermined
+    @Published private(set) var error = ""
+    var onChange: (() -> Void)?
+
+    private let store = EKEventStore()
+    private let queue = DispatchQueue(label: "local.island.calendar", qos: .utility)
+    private var observer: NSObjectProtocol?
+    private var refreshing = false
+    private var lastRefresh = Date.distantPast
+
+    init() {
+        access = Self.access(for: EKEventStore.authorizationStatus(for: .event))
+        observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            self?.refresh(force: true)
+        }
+        if access == .granted { refresh(force: true) }
+    }
+    deinit { stop() }
+
+    private static func access(for status: EKAuthorizationStatus) -> CalendarAccess {
+        switch status {
+        case .fullAccess: return .granted
+        case .notDetermined: return .notDetermined
+        case .denied, .restricted, .writeOnly: return .denied
+        @unknown default: return .denied
+        }
+    }
+
+    /// The user can change the grant in System Settings while Island is running.
+    func refreshAccess() {
+        let current = Self.access(for: EKEventStore.authorizationStatus(for: .event))
+        guard current != access else { return }
+        access = current
+        if current == .granted { refresh(force: true) }
+        onChange?()
+    }
+
+    func request() {
+        guard access == .notDetermined else { refreshAccess(); return }
+        store.requestFullAccessToEvents { [weak self] granted, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.access = granted ? .granted : .denied
+                self.error = error?.localizedDescription ?? ""
+                if granted { self.refresh(force: true) }
+                self.onChange?()
+            }
+        }
+    }
+
+    /// EventKit reads happen off the main thread; only the published snapshot returns to it.
+    func refresh(force: Bool = false) {
+        refreshAccess()
+        guard access == .granted, !refreshing, force || Date().timeIntervalSince(lastRefresh) > 20 else { return }
+        refreshing = true
+        let store = self.store
+        queue.async { [weak self] in
+            let now = Date()
+            let day = Calendar.current.startOfDay(for: now)
+            let start = day.addingTimeInterval(-24 * 60 * 60)
+            let end = Calendar.current.date(byAdding: .day, value: 4, to: day) ?? now.addingTimeInterval(4 * 86_400)
+            let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+            let snapshots = store.events(matching: predicate)
+                .filter { !$0.isDetached && $0.status != .canceled }
+                .map(Self.snapshot)
+                .sorted { lhs, rhs in
+                    if lhs.start != rhs.start { return lhs.start < rhs.start }
+                    return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
+                }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.refreshing = false
+                self.lastRefresh = Date()
+                if self.events != snapshots { self.events = snapshots }
+                self.onChange?()
+            }
+        }
+    }
+
+    func stop() {
+        if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
+    }
+
+    private static func snapshot(_ event: EKEvent) -> CalendarEventSnapshot {
+        let start = event.startDate ?? Date()
+        let identifier = event.eventIdentifier
+            ?? "\(event.calendar?.calendarIdentifier ?? "calendar")-\(start.timeIntervalSince1970)-\(event.title ?? "")"
+        return CalendarEventSnapshot(
+            // Recurring occurrences can share an identifier, so the start instant is part of the key.
+            id: "\(identifier)@\(start.timeIntervalSince1970)",
+            title: event.title ?? "",
+            start: start,
+            end: event.endDate ?? start,
+            allDay: event.isAllDay,
+            location: event.location ?? "",
+            calendarName: event.calendar?.title ?? "",
+            colorHex: hex(event.calendar?.color)
+        )
+    }
+
+    private static func hex(_ color: NSColor?) -> String {
+        guard let rgb = color?.usingColorSpace(.sRGB) else { return "#8E8E93" }
+        return String(format: "#%02X%02X%02X",
+                      Int((rgb.redComponent * 255).rounded()),
+                      Int((rgb.greenComponent * 255).rounded()),
+                      Int((rgb.blueComponent * 255).rounded()))
+    }
+
+    static func openCalendar() {
+        if let url = URL(string: "ical://") { NSWorkspace.shared.open(url) }
+    }
+}
+
+/// The Calendar tab: one glance at what is next, never a full calendar app in the notch.
+struct CalendarTabView: View {
+    let access: CalendarAccess
+    let events: [CalendarEventSnapshot]
+    let tint: Color
+    let onRequest: () -> Void
+    let onOpenSettings: () -> Void
+    let onOpenCalendar: () -> Void
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                Text("UP NEXT").font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
+                Spacer()
+                Button(action: onOpenCalendar) {
+                    HStack(spacing: 3) {
+                        Text("Open Calendar")
+                        Image(systemName: "arrow.up.right").font(.system(size: 7))
+                    }.font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
+                }.buttonStyle(.plain).help("Open Calendar").accessibilityLabel("Open Calendar")
+            }.frame(height: 14)
+            Group {
+                switch access {
+                case .granted:
+                    grantedBody
+                case .notDetermined:
+                    permissionBody(title: "Your next meeting, at a glance.",
+                                   detail: "Island reads your calendar to show what is next. It never creates or edits events.",
+                                   button: "Connect Calendar", action: onRequest)
+                case .denied:
+                    permissionBody(title: "Calendar access is off.",
+                                   detail: "Allow Island under Privacy & Security → Calendars.",
+                                   button: "Open Settings", action: onOpenSettings)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private var grantedBody: some View {
+        if events.isEmpty {
+            VStack(spacing: 3) {
+                Text("Nothing left today.").font(.system(size: 12, weight: .medium))
+                Text("The next event appears here and beside the notch.").font(.system(size: 9)).foregroundStyle(.gray)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(spacing: 3) {
+                    ForEach(events.prefix(3)) { event in
+                        CalendarEventRow(event: event, now: context.date, tint: tint, action: onOpenCalendar)
+                    }
+                }
+            }
+        }
+    }
+
+    private func permissionBody(title: String, detail: String, button: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "calendar.badge.clock").font(.system(size: 24)).foregroundStyle(tint).frame(width: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Text(detail).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button(button, action: action)
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold))
+                .padding(.horizontal, 12).frame(height: 25)
+                .background(tint.opacity(0.16), in: Capsule()).foregroundStyle(tint)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct CalendarEventRow: View {
+    let event: CalendarEventSnapshot
+    let now: Date
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5).fill(Color(calendarHex: event.colorHex))
+                    .frame(width: 3, height: 24)
+                Group {
+                    if event.allDay { Text("All day") }
+                    else { Text(event.start, format: .dateTime.hour().minute()) }
+                }
+                .font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(event.isRunning(at: now) ? tint : .white.opacity(0.8))
+                .frame(width: 48, alignment: .leading).lineLimit(1).minimumScaleFactor(0.75)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(event.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                    Text(CalendarPlanner.detail(for: event, now: now)).font(.system(size: 8.5))
+                        .foregroundStyle(.gray).lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                if !event.allDay {
+                    Text(CalendarPlanner.relativeLabel(for: event, now: now))
+                        .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(CalendarPlanner.isSoon(event, now: now) ? tint : .gray)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 7).frame(height: 27)
+            .background(.white.opacity(event.isRunning(at: now) ? 0.075 : 0.045),
+                        in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Open Calendar").accessibilityLabel("\(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: now))")
+    }
+}

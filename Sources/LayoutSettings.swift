@@ -26,7 +26,7 @@ extension SettingsView {
             }
             card("VISIBLE TABS") {
                 ForEach(prefs.tabOrder, id: \.self) { index in
-                    let title = ["Focus", "Music", "Shelf", "Space"][index]
+                    let title = IslandTab(rawValue: index)?.title ?? "Tab \(index)"
                     HStack(spacing: 10) {
                         Toggle(title, isOn: Binding(get: { prefs.visibleTabs.contains(index) }, set: { enabled in
                             let tabs = enabled ? Array(Set(prefs.visibleTabs + [index])).sorted() : prefs.visibleTabs.filter { $0 != index }

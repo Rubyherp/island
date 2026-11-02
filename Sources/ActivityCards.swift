@@ -2,13 +2,18 @@ import AppKit
 import SwiftUI
 
 struct ActivityCard: Identifiable {
-    enum Kind { case power, output, timer }
+    enum Kind { case power, output, timer, calendar }
     let id = UUID()
     let kind: Kind
     let title: String
     let detail: String
     var symbol: String {
-        switch kind { case .power: return "bolt.fill"; case .output: return "airplay.audio"; case .timer: return "checkmark.circle.fill" }
+        switch kind {
+        case .power: return "bolt.fill"
+        case .output: return "airplay.audio"
+        case .timer: return "checkmark.circle.fill"
+        case .calendar: return "calendar.badge.clock"
+        }
     }
 }
 
