@@ -416,6 +416,7 @@ struct IslandView: View {
                         tint: tint,
                         onRequest: { model.requestCalendarAccess() },
                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.calendars) },
-                        onOpenCalendar: { model.openCalendar() })
+                        onOpenCalendar: { model.openCalendar() },
+                        onJoin: { model.openMeeting($0) })
     }
 }

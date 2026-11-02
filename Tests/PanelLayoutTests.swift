@@ -242,9 +242,12 @@ struct PanelLayoutTests {
         let imminent = Date().addingTimeInterval(240)
         model.calendarEvents = [CalendarEventSnapshot(id: "meeting", title: "Design review",
                                                       start: imminent, end: imminent.addingTimeInterval(1800),
-                                                      calendarName: "Work")]
+                                                      calendarName: "Work", calendarID: "work",
+                                                      url: URL(string: "https://zoom.us/j/999"))]
         model.tick()
-        assert(meetingCards.count == 1 && meetingCards[0].kind == .calendar, "A five-minute meeting card fires")
+        assert(meetingCards.count == 1 && meetingCards[0].kind == .calendar, "A ten-minute meeting card fires")
+        assert(meetingCards[0].url?.host == "zoom.us" && meetingCards[0].detail.contains("Join"),
+               "A meeting link turns the card into a Join action")
         model.tick()
         assert(meetingCards.count == 1, "The same meeting never alerts twice")
         print("PASS: calendar tab data, compact countdown, one-shot meeting alert and calendar preference")

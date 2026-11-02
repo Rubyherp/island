@@ -58,13 +58,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.activityPresenter.show(card, below: self.panel.frame, color: self.prefs.color)
         }
-        activityPresenter.onAction = { [weak self] kind in
+        activityPresenter.onAction = { [weak self] card in
             guard let self else { return }
-            switch kind {
+            switch card.kind {
             case .timer: self.model.openTab(IslandTab.focus.rawValue)
             case .output: self.model.settingsSection = "Now Playing"; self.settings()
             case .power: self.model.settingsSection = "Appearance"; self.settings()
-            case .calendar: self.model.openTab(IslandTab.calendar.rawValue)
+            case .calendar:
+                if let url = card.url { self.model.openMeeting(url) }
+                else { self.model.openTab(IslandTab.calendar.rawValue) }
             }
         }
         model.onShelfFocus = { [weak self] in self?.panel.makeKey(); self?.panel.makeFirstResponder(self?.panel.contentView) }

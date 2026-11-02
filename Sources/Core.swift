@@ -162,12 +162,36 @@ enum CalendarPlanner {
         return rest == 0 ? "in \(hours)h" : "in \(hours)h \(rest)m"
     }
 
-    /// The single earliest event that has just entered the five-minute lead window.
+    /// The single earliest event that has just entered the ten-minute lead window.
     static func alert(_ events: [CalendarEventSnapshot], now: Date, alerted: Set<String>,
                       lead: TimeInterval = alertLead) -> CalendarEventSnapshot? {
         events.filter { event in
             !event.allDay && event.start > now && event.start.timeIntervalSince(now) <= lead && !alerted.contains(event.id)
         }.min { $0.start < $1.start }
+    }
+
+    /// A web link carried by the event, or one written into its location field.
+    static func meetingURL(for event: CalendarEventSnapshot) -> URL? {
+        if let url = event.url, isWeb(url) { return url }
+        guard let regex = linkPattern else { return nil }
+        let range = NSRange(event.location.startIndex..., in: event.location)
+        guard let match = regex.firstMatch(in: event.location, range: range),
+              let swiftRange = Range(match.range, in: event.location) else { return nil }
+        var text = String(event.location[swiftRange])
+        while let last = text.last, ".,;:!?)]}\"'".contains(last) { text.removeLast() }
+        guard let url = URL(string: text), isWeb(url) else { return nil }
+        return url
+    }
+
+    static func isJoinable(_ event: CalendarEventSnapshot, now: Date, within: TimeInterval = 15 * 60) -> Bool {
+        meetingURL(for: event) != nil && isSoon(event, now: now, within: within)
+    }
+
+    private static let linkPattern = try? NSRegularExpression(pattern: #"https?://[^\s<>"']+"#, options: [.caseInsensitive])
+
+    private static func isWeb(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased() ?? ""
+        return scheme == "http" || scheme == "https"
     }
 
     static func isSoon(_ event: CalendarEventSnapshot, now: Date, within: TimeInterval = 15 * 60) -> Bool {

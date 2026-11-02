@@ -222,6 +222,26 @@ struct CoreTests {
         let deduped = CalendarPlanner.deduplicated([duplicateA, duplicateB])
         assert(deduped.count == 1 && deduped[0].id == "dup-b", "Duplicate invite keeps the copy with a meeting link")
         assert(CalendarPlanner.deduplicated([duplicateA, event("different", 12 * 60)]).count == 2)
+        // Meeting links come from the structured URL or a link written into the location field.
+        let zoomURL = URL(string: "https://zoom.us/j/123")!
+        let zoomEvent = CalendarEventSnapshot(id: "zoom", title: "Standup",
+                                              start: calendarNow.addingTimeInterval(10 * 60),
+                                              end: calendarNow.addingTimeInterval(40 * 60),
+                                              url: zoomURL)
+        assert(CalendarPlanner.meetingURL(for: zoomEvent) == zoomURL)
+        assert(CalendarPlanner.isJoinable(zoomEvent, now: calendarNow))
+        assert(!CalendarPlanner.isJoinable(zoomEvent, now: calendarNow.addingTimeInterval(60 * 60)))
+        let locationEvent = CalendarEventSnapshot(id: "location-link", title: "Lecture",
+                                                  start: calendarNow.addingTimeInterval(5 * 60),
+                                                  end: calendarNow.addingTimeInterval(65 * 60),
+                                                  location: "Join at https://meet.google.com/abc-defg-hij.")
+        assert(CalendarPlanner.meetingURL(for: locationEvent)?.absoluteString == "https://meet.google.com/abc-defg-hij")
+        let fileEvent = CalendarEventSnapshot(id: "file", title: "Local",
+                                              start: calendarNow.addingTimeInterval(5 * 60),
+                                              end: calendarNow.addingTimeInterval(35 * 60),
+                                              url: URL(fileURLWithPath: "/tmp/meeting"))
+        assert(CalendarPlanner.meetingURL(for: fileEvent) == nil)
+        assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
         assert(IslandTab.defaultOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")

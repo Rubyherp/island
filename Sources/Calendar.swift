@@ -166,6 +166,7 @@ struct CalendarTabView: View {
     let onRequest: () -> Void
     let onOpenSettings: () -> Void
     let onOpenCalendar: () -> Void
+    let onJoin: (URL) -> Void
 
     var body: some View {
         VStack(spacing: 7) {
@@ -208,7 +209,8 @@ struct CalendarTabView: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(spacing: 3) {
                     ForEach(events.prefix(3)) { event in
-                        CalendarEventRow(event: event, now: context.date, tint: tint, action: onOpenCalendar)
+                        CalendarEventRow(event: event, now: context.date, tint: tint,
+                                         action: onOpenCalendar, onJoin: onJoin)
                     }
                 }
             }
@@ -243,9 +245,17 @@ struct CalendarEventRow: View {
     let now: Date
     let tint: Color
     let action: () -> Void
+    let onJoin: (URL) -> Void
+
+    private var joinURL: URL? {
+        guard CalendarPlanner.isSoon(event, now: now) else { return nil }
+        return CalendarPlanner.meetingURL(for: event)
+    }
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if let url = joinURL { onJoin(url) } else { action() }
+        } label: {
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Color(calendarHex: event.colorHex))
                     .frame(width: 3, height: 24)
@@ -262,7 +272,12 @@ struct CalendarEventRow: View {
                         .foregroundStyle(.gray).lineLimit(1)
                 }
                 Spacer(minLength: 2)
-                if !event.allDay {
+                if joinURL != nil {
+                    HStack(spacing: 2) {
+                        Image(systemName: "video.fill").font(.system(size: 7))
+                        Text("Join").font(.system(size: 9, weight: .semibold))
+                    }.foregroundStyle(CalendarPlanner.isSoon(event, now: now, within: 5 * 60) ? .orange : tint)
+                } else if !event.allDay {
                     Text(CalendarPlanner.relativeLabel(for: event, now: now))
                         .font(.system(size: 9, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(CalendarPlanner.isSoon(event, now: now) ? tint : .gray)
@@ -273,6 +288,10 @@ struct CalendarEventRow: View {
             .background(.white.opacity(event.isRunning(at: now) ? 0.075 : 0.045),
                         in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).help("Open Calendar").accessibilityLabel("\(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: now))")
+        }.buttonStyle(.plain)
+            .help(joinURL == nil ? "Open Calendar" : "Join meeting")
+            .accessibilityLabel(joinURL == nil
+                                ? "\(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: now))"
+                                : "Join \(event.displayTitle)")
     }
 }

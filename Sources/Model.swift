@@ -368,11 +368,12 @@ final class IslandState: ObservableObject {
         if prefs.calendarAlerts, calendarAccess == .granted,
            let event = CalendarPlanner.alert(upcomingEvents, now: now, alerted: alertedEvents) {
             alertedEvents.insert(event.id)
-            let detail = [CalendarPlanner.timeText(event.start), event.calendarName]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
+            let url = CalendarPlanner.meetingURL(for: event)
+            let detail = [url == nil ? nil : "Join", CalendarPlanner.timeText(event.start), event.calendarName]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             emitActivity(ActivityCard(kind: .calendar,
                                       title: "\(event.displayTitle) \(CalendarPlanner.relativeLabel(for: event, now: now))",
-                                      detail: detail))
+                                      detail: detail, url: url))
         }
     }
     /// Recomputes the three visible events and the compact badge without touching EventKit.
@@ -623,6 +624,11 @@ final class IslandState: ObservableObject {
         }
     }
     func openCalendar() { CalendarStore.openCalendar() }
+    func openMeeting(_ url: URL) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard scheme == "http" || scheme == "https" else { return }
+        NSWorkspace.shared.open(url)
+    }
     func openPrivacyPane(_ anchor: String) {
         if let url = PrivacyPane.url(anchor) { NSWorkspace.shared.open(url) }
     }

@@ -62,7 +62,8 @@ extension IslandView {
     /// When no player is connected, the preview is more useful as a calendar glance than as an
     /// empty music control. Clicking the row opens the Calendar tab; the arrow still expands.
     func calendarPeek(_ event: CalendarEventSnapshot) -> some View {
-        HStack(spacing: 10) {
+        let join = CalendarPlanner.isSoon(event, now: Date()) ? CalendarPlanner.meetingURL(for: event) : nil
+        return HStack(spacing: 8) {
             Button { model.openTab(IslandTab.calendar.rawValue) } label: {
                 HStack(spacing: 10) {
                     ZStack {
@@ -78,6 +79,15 @@ extension IslandView {
             }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
                 .help("Open Calendar")
                 .accessibilityLabel("Next event: \(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: Date()))")
+            if let join {
+                Button("Join") { model.openMeeting(join) }
+                    .buttonStyle(.plain).font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(model.calendarUrgent ? .orange : tint)
+                    .padding(.horizontal, 10).frame(height: 24)
+                    .background((model.calendarUrgent ? Color.orange : tint).opacity(0.16), in: Capsule())
+                    .help("Join meeting")
+                    .accessibilityLabel("Join \(event.displayTitle)")
+            }
             iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.onExpand?() }
                 .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .onHover { model.hoverExpand(inside: $0) }
