@@ -23,7 +23,7 @@ extension IslandView {
     }
     var peekView: some View {
         VStack(spacing: 10) {
-            if model.player.isEmpty, prefs.calendarCompact, let event = model.nextEvent {
+            if model.player.isEmpty, prefs.calendarCompact, let event = model.peekEvent {
                 calendarPeek(event)
             } else {
                 musicPeek
@@ -84,6 +84,9 @@ extension IslandView {
         }.frame(height: 46)
     }
     func calendarPeekDetail(_ event: CalendarEventSnapshot) -> String {
+        if event.allDay {
+            return ["All day", event.calendarName].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         let now = Date()
         let time = event.isRunning(at: now) ? "Until \(CalendarPlanner.timeText(event.end))" : CalendarPlanner.timeText(event.start)
         return [time, CalendarPlanner.relativeLabel(for: event, now: now), event.calendarName]

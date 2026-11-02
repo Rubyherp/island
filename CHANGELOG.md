@@ -12,10 +12,11 @@ Earlier releases are documented in the commit log.
 ### Added
 
 - **Calendar.** A read-only Calendar tab lists the next three events with their calendar colours,
-  a countdown appears in the notch and hover preview when an event is within the hour, and a
-  ten-minute activity card nudges you before it starts. Duplicate invites collapse to one row,
-  birthdays start hidden, and every calendar has a toggle in Settings. Calendar joins the tab
-  strip between Music and Shelf; an existing tab order keeps its other tabs exactly where they were.
+  a countdown appears in the notch when an event is within the hour, and the hover preview shows
+  the next event. A ten-minute activity card nudges you before it starts. Duplicate invites
+  collapse to one row, birthdays start hidden, and every calendar has a toggle in Settings.
+  Calendar joins the tab strip between Music and Shelf; an existing tab order keeps its other tabs
+  exactly where they were.
 - **Open at login.** Settings → General → STARTUP writes a login item for this Mac, repaired at
   launch if the app has moved. Removable from System Settings → General → Login Items.
 - `scripts/release.sh` bumps the version everywhere it lives (`version.env`, the bundle, the

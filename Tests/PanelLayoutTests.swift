@@ -15,6 +15,9 @@ struct PanelLayoutTests {
         prefs.hapticsEnabled = false
         prefs.beatReactive = false
         let model = IslandState(prefs: prefs)
+        // The real 1s tick polls Music/Spotify and can overwrite the simulated playback state
+        // mid-test; the suite drives tick() explicitly where it needs time to pass.
+        model.timer?.invalidate()
         let originalOutput = SystemAudio.device()
         let availableOutputs = SystemAudio.outputDevices()
         assert(Set(availableOutputs.map(\.id)).count == availableOutputs.count)
@@ -288,7 +291,15 @@ struct PanelLayoutTests {
         assert(model.calendarUrgent && model.compactSecondaryTab == IslandTab.calendar.rawValue,
                "An imminent meeting outranks music in the second wing")
         model.playing = false
-        print("PASS: calendar filters, duplicate invites, urgency over music and hidden-calendar persistence")
+        let farEvent = CalendarEventSnapshot(id: "far", title: "healthx",
+                                             start: Date().addingTimeInterval(4 * 3600),
+                                             end: Date().addingTimeInterval(6 * 3600),
+                                             calendarName: "Work", calendarID: "work")
+        model.calendarEvents = [farEvent]
+        model.refreshCalendar(now: Date())
+        assert(model.peekEvent?.id == "far" && model.nextEvent == nil && model.calendarBadge.isEmpty && !model.showsCalendarActivity,
+               "The hover preview can show the next event before the notch countdown window")
+        print("PASS: calendar filters, duplicate invites, urgency over music, preview look-ahead and hidden-calendar persistence")
         // An old preference domain grows the Calendar tab once, between Music and Shelf.
         let legacySuite = "local.island.layout-legacy.\(UUID().uuidString)"
         let legacy = UserDefaults(suiteName: legacySuite)!

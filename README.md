@@ -30,8 +30,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 - **A focus timer where you already look.** Three presets you name yourself, pause and resume,
   completion sounds, and state that survives a restart.
 - **What's next, without opening Calendar.** The next three events in the panel, a countdown
-  beside the notch and in the hover preview when a meeting is within the hour, and a ten-minute
-  nudge before it starts. Read-only, and only if you grant access.
+  beside the notch when a meeting is within the hour, and the next event in the hover preview.
+  A ten-minute nudge before it starts. Read-only, and only if you grant access.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
   it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
 - **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
@@ -50,7 +50,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | System HUD | Volume, mute, and brightness keys draw Island's own overlay instead of the stock bezel. Needs Accessibility access; brightness applies to the built-in display. |
 | Activity cards | Temporary cards for power-source changes, audio output changes, completed focus sessions, and meetings starting within ten minutes. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
-| Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch and hover preview for events within the hour, and a ten-minute activity card before an event starts. Birthdays start hidden; every calendar has a toggle. |
+| Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, the next event in the hover preview, and a ten-minute activity card before an event starts. Birthdays start hidden; every calendar has a toggle. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
@@ -98,9 +98,9 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
 - The preview includes time, battery, music controls, a favourite star, volume, and the output
   picker. Preview and full-panel widths are independently adjustable in **Settings → Layout**.
 - The Calendar tab shows the next three events. When nothing is playing and an event is within
-  the hour, the collapsed notch shows a calendar icon and a countdown, and the hover preview shows
-  the event instead of an empty music player. **Settings → Calendar** controls the countdown,
-  meeting alerts, and which calendars appear.
+  the hour, the collapsed notch shows a calendar icon and a countdown; the hover preview shows the
+  next event regardless of distance. **Settings → Calendar** controls the glance, meeting alerts,
+  and which calendars appear.
 - Scroll vertically over the music area to change volume; swipe right or left for next and
   previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
 - In the shelf, double-click to open, single-click to select, Command-click to add or remove,

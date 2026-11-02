@@ -275,7 +275,7 @@ struct SettingsView: View {
                 Text("Birthdays start hidden. Turning a calendar off only hides it from Island; Calendar itself is unchanged.").font(.system(size: 10)).foregroundStyle(.secondary)
             }
             card("IN THE NOTCH") {
-                toggle("Next event in the notch", detail: "Show a small calendar icon and countdown beside the collapsed notch and in the hover preview for events within the hour.", value: $prefs.calendarCompact)
+                toggle("Next event in the notch", detail: "Show a small calendar icon and countdown beside the collapsed notch for events within the hour, and the next event in the hover preview.", value: $prefs.calendarCompact)
                 Divider()
                 toggle("Ten-minute meeting alert", detail: "A brief activity card before an event starts. Click it to open the Calendar tab.", value: $prefs.calendarAlerts)
             }

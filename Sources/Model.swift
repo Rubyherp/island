@@ -241,6 +241,7 @@ final class IslandState: ObservableObject {
     @Published var upcomingEvents: [CalendarEventSnapshot] = []
     @Published var calendarAccess: CalendarAccess = .notDetermined
     @Published var nextEvent: CalendarEventSnapshot?
+    @Published var peekEvent: CalendarEventSnapshot?
     @Published var calendarBadge = ""
     var alertedEvents = Set<String>()
     @Published var files: [URL] = []
@@ -383,6 +384,10 @@ final class IslandState: ObservableObject {
         if upcoming != upcomingEvents { upcomingEvents = upcoming }
         let next = CalendarPlanner.focused(upcoming, now: now)
         if next != nextEvent { nextEvent = next }
+        // The hover preview is on demand, so it can show the next event even when the always-on
+        // notch countdown has not entered its one-hour window yet.
+        let peek = upcoming.first
+        if peek != peekEvent { peekEvent = peek }
         let badge = next.flatMap { CalendarPlanner.compactBadge(for: $0, now: now) } ?? ""
         if badge != calendarBadge { calendarBadge = badge }
         let live = Set(visible.map(\.id))
