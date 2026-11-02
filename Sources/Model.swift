@@ -7,6 +7,8 @@ final class Preferences: ObservableObject {
     @Published var activityCards: Bool { didSet { save() } }
     @Published var hoverEnabled: Bool { didSet { save() } }
     @Published var hoverTabs: Bool { didSet { save() } }
+    /// Four round controls beside the expanded panel: sections, pin, collapse, settings.
+    @Published var cornerControls: Bool { didSet { save() } }
     @Published var openDelay: Double { didSet { save() } }
     @Published var closeDelay: Double { didSet { save() } }
     @Published var animationSpeed: Double { didSet { save() } }
@@ -133,7 +135,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["cornerControls": true, "hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -152,6 +154,7 @@ final class Preferences: ObservableObject {
         }
         hoverEnabled = store.bool(forKey: "hover")
         hoverTabs = store.bool(forKey: "hoverTabs")
+        cornerControls = store.bool(forKey: "cornerControls")
         openDelay = store.double(forKey: "openDelay")
         closeDelay = store.double(forKey: "closeDelay")
         animationSpeed = store.double(forKey: "animation")
@@ -184,6 +187,7 @@ final class Preferences: ObservableObject {
     func save() {
         store.set(activityCards, forKey: "activityCards")
         store.set(hoverPreview, forKey: "hoverPreview")
+        store.set(cornerControls, forKey: "cornerControls")
         store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
         store.set(controlOrder, forKey: "controlOrder"); store.set(hiddenControls, forKey: "hiddenControls")
         store.set(visibleTabs, forKey: "visibleTabs"); store.set(tabOrder, forKey: "tabOrder"); store.set(shortcutName, forKey: "shortcutName")
@@ -208,7 +212,10 @@ final class Preferences: ObservableObject {
 final class IslandState: ObservableObject {
     let prefs: Preferences
     @Published var presentation: IslandPresentation = .compact {
-        didSet { if presentation != .preview { cancelExpandHover() } }
+        didSet {
+            if presentation != .preview { cancelExpandHover() }
+            if presentation != .full { showingSections = false }
+        }
     }
     var expanded: Bool {
         get { presentation != .compact }
@@ -271,6 +278,8 @@ final class IslandState: ObservableObject {
     @Published var gestureHint = ""
     var gestureHintWork: DispatchWorkItem?
     @Published var tab = 0
+    /// The section gallery the top-left corner control opens.
+    @Published var showingSections = false
     @Published var hoveredTab: Int?
     var tabHoverWork: DispatchWorkItem?
     @Published var hoveredExpand = false
@@ -727,6 +736,7 @@ final class IslandState: ObservableObject {
     }
     func selectTab(_ index: Int) {
         tabHoverWork?.cancel()
+        showingSections = false
         if tab != index { NSApp.keyWindow?.makeFirstResponder(nil) }
         if tab != index { feedback(.control) }
         tab = index

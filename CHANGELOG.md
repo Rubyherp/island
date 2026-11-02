@@ -11,6 +11,13 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **Corner controls.** Four round buttons hang beside the expanded panel, one per corner, in a
+  transparent margin the window reserves so the black shape keeps its width and the notch does not
+  move. Top-left opens a section gallery with every tab at a readable size (including tabs hidden
+  from the strip) and turns into a back arrow while it is open; the other corners pin, collapse,
+  and open Settings, replacing those header buttons. Off in **Settings → General → Corner controls**
+  restores the old header and the narrower window. Escaping closes the gallery before it collapses
+  the panel.
 - **Reminders.** A Tasks tab reads incomplete Apple Reminders, puts today's tasks first, then
   older overdue and upcoming work, and lets you mark one complete from the notch. The list
   scrolls when there are more than three tasks. It never edits titles, due dates, or lists. The

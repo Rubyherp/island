@@ -367,6 +367,8 @@ struct SettingsView: View {
                 Divider()
                 toggle("Switch tabs on hover", detail: "Pause over a tab or the preview expand button to open it.", value: $prefs.hoverTabs)
                 Divider()
+                toggle("Corner controls", detail: "Four round buttons beside the panel: sections, pin, collapse, and settings. Top-left opens the section gallery.", value: $prefs.cornerControls)
+                Divider()
                 seconds("Opening delay", value: $prefs.openDelay, range: 0...0.6)
                 Divider()
                 toggle("Instant closing", detail: "Skip the closing delay and animation. Pinned panels stay open.", value: $prefs.instantClose)

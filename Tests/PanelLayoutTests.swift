@@ -375,6 +375,19 @@ struct PanelLayoutTests {
         assert(migrated.visibleTabs == [0, 1, 2, 3, 4, 5, 6] && migrated.tabOrder == [0, 1, 4, 5, 6, 2, 3])
         legacy.removePersistentDomain(forName: legacySuite)
         print("PASS: old tab preferences migrate Calendar, Weather and Tasks in once, without reordering the rest")
+        // Corner controls: the gallery dies with the panel, and the toggle persists.
+        assert(prefs.cornerControls, "Corner controls are on for a fresh install")
+        model.expanded = true
+        model.showingSections = true
+        model.expanded = false
+        assert(!model.showingSections, "Collapsing the panel closes the gallery")
+        model.showingSections = true
+        model.selectTab(IslandTab.calendar.rawValue)
+        assert(!model.showingSections, "Choosing a section closes the gallery")
+        prefs.cornerControls = false
+        assert(!Preferences(store: prefs.store).cornerControls, "Turning corner controls off persists")
+        prefs.cornerControls = true
+        print("PASS: corner controls default on, gallery closes on collapse and selection, toggle persists")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")
