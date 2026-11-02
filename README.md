@@ -39,8 +39,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
   forecast for a city you choose. The compact notch shows the temperature when it is idle, and
   calendar countdowns take priority. Celsius or Fahrenheit, cached for when you go offline.
 - **What's due, without opening Reminders.** Incomplete tasks with today's tasks first, then older
-  overdue work, then upcoming dates and undated tasks. One checkmark ticks a task off; titles and
-  due dates are never edited.
+  overdue work, then upcoming dates and undated tasks. Scroll the list when more than three tasks
+  are due. One checkmark ticks a task off; titles and due dates are never edited.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
   it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
 - **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
@@ -62,7 +62,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
 | Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, and the next event in the hover preview. Click an event to open that exact occurrence in Calendar; a configurable meeting alert can join a link when one exists. Birthdays start hidden; every calendar has a toggle. |
 | Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, precipitation chances, °C/°F, and a cached last reading when offline. |
-| Reminders | The next incomplete tasks with today's tasks first, then older overdue work and upcoming or undated tasks. One click marks a reminder complete; titles, dates, and lists are never edited. |
+| Reminders | The next incomplete tasks with today's tasks first, then older overdue work and upcoming or undated tasks. The list scrolls when there are more than three; one click marks a reminder complete. Titles, dates, and lists are never edited. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
@@ -120,9 +120,10 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
   an imminent calendar event takes that space instead. Precipitation chances sit under the
   hourly and daily icons when there is a chance. Units and the city are changed in the same pane.
 - The Tasks tab shows the next incomplete reminders: today's tasks first, then older overdue
-  work, then upcoming and undated tasks. Click the circle to mark one complete, or the title to
-  open Reminders. **Settings → Reminders** controls access; the tab never edits titles, due dates,
-  or lists.
+  work, then upcoming and undated tasks. It scrolls when there are more than three; the small
+  down chevron beside **Open Reminders** means there is more below. Click the circle to mark one
+  complete, or the title to open Reminders. **Settings → Reminders** controls access; the tab
+  never edits titles, due dates, or lists.
 - Scroll vertically over the music area to change volume; swipe right or left for next and
   previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
 - In the shelf, double-click to open, single-click to select, Command-click to add or remove,

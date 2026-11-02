@@ -164,6 +164,13 @@ struct RemindersTabView: View {
                         .foregroundStyle(overdue > 0 ? .orange : .gray)
                 }
                 Spacer()
+                if reminders.count > 3 {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.gray.opacity(0.75))
+                        .help("Scroll for more tasks")
+                        .accessibilityLabel("Scroll for more tasks")
+                }
                 Button(action: onOpenReminders) {
                     HStack(spacing: 3) {
                         Text("Open Reminders")
@@ -195,12 +202,16 @@ struct RemindersTabView: View {
                        error.isEmpty ? "Nothing incomplete right now." : error)
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                VStack(spacing: 3) {
-                    ForEach(ReminderPlanner.upcoming(reminders, now: context.date, limit: 3)) { reminder in
-                        ReminderRow(reminder: reminder, now: context.date, tint: tint,
-                                    onOpen: onOpenReminders, onComplete: onComplete)
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(spacing: 3) {
+                        ForEach(ReminderPlanner.upcoming(reminders, now: context.date, limit: reminders.count)) { reminder in
+                            ReminderRow(reminder: reminder, now: context.date, tint: tint,
+                                        onOpen: onOpenReminders, onComplete: onComplete)
+                        }
                     }
+                    .padding(.trailing, 2)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

@@ -65,6 +65,12 @@ struct PanelLayoutTests {
             }
             assert(panel.contentMinSize == .zero, "Hosting layout must not install a content minimum")
         }
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            var found: [NSScrollView] = []
+            if let scroll = view as? NSScrollView { found.append(scroll) }
+            for child in view.subviews { found += scrollViews(in: child) }
+            return found
+        }
         func change(_ expandedState: Bool, animated: Bool) {
             model.expanded = expandedState
             model.contentVisible = expandedState
@@ -91,7 +97,21 @@ struct PanelLayoutTests {
         change(true, animated: false)
         change(false, animated: false)
         model.tab = IslandTab.reminders.rawValue
+        model.reminderAccess = .granted
+        model.reminders = (0..<10).map {
+            ReminderSnapshot(id: "scroll-\($0)", title: "Scrollable task \($0)", listName: "Reminders", listID: "reminders")
+        }
         change(true, animated: false)
+        let scrolls = scrollViews(in: panel.contentView!)
+        guard let scroll = scrolls.first(where: { $0.documentView != nil }) else {
+            fatalError("Tasks tab has no scroll view")
+        }
+        scroll.layoutSubtreeIfNeeded()
+        let visibleHeight = scroll.contentView.bounds.height
+        let documentHeight = scroll.documentView?.frame.height ?? 0
+        assert(documentHeight > visibleHeight + 1,
+               "Tasks list must scroll: document \(documentHeight)pt inside \(visibleHeight)pt")
+        print("PASS: Tasks list scrolls with a ten-reminder backlog (\(Int(visibleHeight))pt viewport, \(Int(documentHeight))pt document)")
         change(false, animated: false)
         // A screen/settings reconfiguration can set a different compact geometry.
         model.topInset = 30; model.compactWidth = 192; model.hasNotch = false
