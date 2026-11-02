@@ -225,6 +225,7 @@ struct WeatherTabView: View {
             HStack(spacing: 10) {
                 Image(systemName: WeatherCode.symbol(snapshot.current.code, isDay: snapshot.current.isDay))
                     .font(.system(size: 30, weight: .light)).foregroundStyle(tint).frame(width: 36)
+                    .accessibilityLabel(WeatherCode.condition(snapshot.current.code))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(WeatherPlanner.temperature(snapshot.current.temperature, unit: unit))
                         .font(.system(size: 27, weight: .light, design: .rounded)).monospacedDigit()
@@ -255,6 +256,7 @@ struct WeatherTabView: View {
                     VStack(spacing: 2) {
                         Text(WeatherPlanner.hourLabel(hour.time)).font(.system(size: 8, weight: .medium)).foregroundStyle(.gray)
                         Image(systemName: WeatherCode.symbol(hour.code, isDay: hour.isDay)).font(.system(size: 11)).foregroundStyle(tint)
+                            .accessibilityLabel(WeatherCode.condition(hour.code))
                         Text(WeatherPlanner.temperature(hour.temperature, unit: unit))
                             .font(.system(size: 9, weight: .semibold)).monospacedDigit()
                             .foregroundStyle(.white)
@@ -268,6 +270,7 @@ struct WeatherTabView: View {
                         Text(WeatherPlanner.weekday(day.date, timezone: snapshot.timezone))
                             .font(.system(size: 8, weight: .medium)).foregroundStyle(.gray)
                         Image(systemName: WeatherCode.symbol(day.code, isDay: true)).font(.system(size: 11)).foregroundStyle(tint)
+                            .accessibilityLabel(WeatherCode.condition(day.code))
                         HStack(spacing: 2) {
                             Text(WeatherPlanner.temperature(day.high, unit: unit)).foregroundStyle(.white)
                             Text(WeatherPlanner.temperature(day.low, unit: unit)).foregroundStyle(.gray)
