@@ -241,6 +241,10 @@ struct CoreTests {
                                               end: calendarNow.addingTimeInterval(35 * 60),
                                               url: URL(fileURLWithPath: "/tmp/meeting"))
         assert(CalendarPlanner.meetingURL(for: fileEvent) == nil)
+        let allDayLink = CalendarEventSnapshot(id: "all-day-link", title: "Conference day",
+                                               start: midnight, end: midnight.addingTimeInterval(86_400),
+                                               allDay: true, location: "https://zoom.us/j/1")
+        assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
         assert(IslandTab.defaultOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")

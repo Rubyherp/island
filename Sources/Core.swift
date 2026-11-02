@@ -184,7 +184,8 @@ enum CalendarPlanner {
     }
 
     static func isJoinable(_ event: CalendarEventSnapshot, now: Date, within: TimeInterval = 15 * 60) -> Bool {
-        meetingURL(for: event) != nil && isSoon(event, now: now, within: within)
+        guard !event.allDay else { return false }
+        return meetingURL(for: event) != nil && isSoon(event, now: now, within: within)
     }
 
     private static let linkPattern = try? NSRegularExpression(pattern: #"https?://[^\s<>"']+"#, options: [.caseInsensitive])

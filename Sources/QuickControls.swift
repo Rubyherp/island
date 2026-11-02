@@ -62,7 +62,7 @@ extension IslandView {
     /// When no player is connected, the preview is more useful as a calendar glance than as an
     /// empty music control. Clicking the row opens the Calendar tab; the arrow still expands.
     func calendarPeek(_ event: CalendarEventSnapshot) -> some View {
-        let join = CalendarPlanner.isSoon(event, now: Date()) ? CalendarPlanner.meetingURL(for: event) : nil
+        let join = CalendarPlanner.isJoinable(event, now: Date()) ? CalendarPlanner.meetingURL(for: event) : nil
         return HStack(spacing: 8) {
             Button { model.openTab(IslandTab.calendar.rawValue) } label: {
                 HStack(spacing: 10) {

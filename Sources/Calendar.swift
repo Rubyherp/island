@@ -248,7 +248,7 @@ struct CalendarEventRow: View {
     let onJoin: (URL) -> Void
 
     private var joinURL: URL? {
-        guard CalendarPlanner.isSoon(event, now: now) else { return nil }
+        guard CalendarPlanner.isJoinable(event, now: now) else { return nil }
         return CalendarPlanner.meetingURL(for: event)
     }
 
