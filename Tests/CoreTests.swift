@@ -201,12 +201,31 @@ struct CoreTests {
         let imminent = event("imminent", 4 * 60)
         assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: [])?.id == "imminent")
         assert(CalendarPlanner.alert([imminent], now: calendarNow, alerted: ["imminent"]) == nil, "An event alerts once")
-        assert(CalendarPlanner.alert([soon], now: calendarNow, alerted: []) == nil, "Outside the five-minute lead window")
+        assert(CalendarPlanner.alert([soon], now: calendarNow, alerted: []) == nil, "Outside the ten-minute lead window")
         assert(CalendarPlanner.alert([allDay, imminent], now: calendarNow, alerted: [])?.id == "imminent")
+        let tenMinute = event("ten", 9 * 60)
+        assert(CalendarPlanner.alert([tenMinute], now: calendarNow, alerted: [])?.id == "ten", "Nine minutes is inside the lead")
+        assert(CalendarPlanner.alert([event("eleven", 11 * 60)], now: calendarNow, alerted: []) == nil)
+        assert(CalendarPlanner.focusWindow == 3600 && CalendarPlanner.alertLead == 600)
+        assert(CalendarPlanner.compactBadge(for: event("near", 59 * 60), now: calendarNow) == "59m")
+        assert(CalendarPlanner.compactBadge(for: event("boundary", 60 * 60), now: calendarNow) == "1h")
+        assert(CalendarPlanner.compactBadge(for: event("far", 90 * 60), now: calendarNow) == nil)
+        let duplicateA = CalendarEventSnapshot(id: "dup-a", title: "Design review",
+                                               start: calendarNow.addingTimeInterval(600),
+                                               end: calendarNow.addingTimeInterval(2400),
+                                               calendarName: "Work", calendarID: "work")
+        let duplicateB = CalendarEventSnapshot(id: "dup-b", title: "Design review",
+                                               start: calendarNow.addingTimeInterval(600),
+                                               end: calendarNow.addingTimeInterval(2400),
+                                               location: "Zoom", calendarName: "Personal", calendarID: "personal",
+                                               url: URL(string: "https://zoom.us/j/123"))
+        let deduped = CalendarPlanner.deduplicated([duplicateA, duplicateB])
+        assert(deduped.count == 1 && deduped[0].id == "dup-b", "Duplicate invite keeps the copy with a meeting link")
+        assert(CalendarPlanner.deduplicated([duplicateA, event("different", 12 * 60)]).count == 2)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
         assert(IslandTab.defaultOrder == [0, 1, 4, 2, 3], "Calendar sits between Music and Shelf")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
-        print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling and one-shot meeting alerts")
+        print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and ten-minute meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
     }

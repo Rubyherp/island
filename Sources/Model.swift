@@ -33,6 +33,7 @@ final class Preferences: ObservableObject {
     @Published var compactActivity: Bool { didSet { save() } }
     @Published var calendarCompact: Bool { didSet { save() } }
     @Published var calendarAlerts: Bool { didSet { save() } }
+    @Published var hiddenCalendarIDs: [String] { didSet { save() } }
     @Published var instantClose: Bool { didSet { save() } }
     @Published var visualizerStyle: String { didSet { save() } }
     @Published var focusPresets: [FocusPreset] { didSet { save() } }
@@ -88,6 +89,7 @@ final class Preferences: ObservableObject {
         store.register(defaults: ["calendarCompact": true, "calendarAlerts": true])
         calendarCompact = store.bool(forKey: "calendarCompact")
         calendarAlerts = store.bool(forKey: "calendarAlerts")
+        hiddenCalendarIDs = store.stringArray(forKey: "hiddenCalendarIDs") ?? []
         store.register(defaults: ["instantClose": true, "visualizerStyle": "Bars"])
         instantClose = store.bool(forKey: "instantClose")
         visualizerStyle = store.string(forKey: "visualizerStyle") ?? "Bars"
@@ -156,6 +158,7 @@ final class Preferences: ObservableObject {
         store.set(compactActivity, forKey: "compactActivity")
         store.set(calendarCompact, forKey: "calendarCompact")
         store.set(calendarAlerts, forKey: "calendarAlerts")
+        store.set(hiddenCalendarIDs, forKey: "hiddenCalendarIDs")
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
@@ -190,6 +193,19 @@ final class IslandState: ObservableObject {
         if session.hasActivity { return IslandTab.focus.rawValue }
         return idleTab
     }
+    var compactSecondaryTab: Int {
+        if session.hasActivity { return IslandTab.focus.rawValue }
+        if calendarUrgent { return IslandTab.calendar.rawValue }
+        if playing { return IslandTab.music.rawValue }
+        return idleTab
+    }
+    var calendarUrgent: Bool {
+        guard prefs.calendarCompact, let event = nextEvent else { return false }
+        return CalendarPlanner.isSoon(event, now: Date(), within: 5 * 60)
+    }
+    var hasVisibleCalendar: Bool {
+        !calendarInfo.isEmpty && calendarInfo.contains { !prefs.hiddenCalendarIDs.contains($0.id) }
+    }
     var wingWidth: CGFloat { session.hasActivity ? 52 : 36 }
     var displayTabs: [Int] {
         let tabs = prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : prefs.visibleTabs + [tab]
@@ -221,6 +237,7 @@ final class IslandState: ObservableObject {
     @Published var volumeAvailable = false
     @Published var session = FocusSession()
     @Published var calendarEvents: [CalendarEventSnapshot] = []
+    @Published var calendarInfo: [CalendarInfo] = []
     @Published var upcomingEvents: [CalendarEventSnapshot] = []
     @Published var calendarAccess: CalendarAccess = .notDetermined
     @Published var nextEvent: CalendarEventSnapshot?
@@ -288,11 +305,15 @@ final class IslandState: ObservableObject {
         calendar.onChange = { [weak self] in
             guard let self else { return }
             if self.calendarEvents != self.calendar.events { self.calendarEvents = self.calendar.events }
+            if self.calendarInfo != self.calendar.calendars { self.calendarInfo = self.calendar.calendars }
             if self.calendarAccess != self.calendar.access { self.calendarAccess = self.calendar.access }
+            self.applyCalendarDefaultsIfNeeded()
             self.refreshCalendar()
         }
         calendarEvents = calendar.events
+        calendarInfo = calendar.calendars
         calendarAccess = calendar.access
+        applyCalendarDefaultsIfNeeded()
         refreshCalendar()
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
@@ -355,14 +376,27 @@ final class IslandState: ObservableObject {
     }
     /// Recomputes the three visible events and the compact badge without touching EventKit.
     func refreshCalendar(now: Date = Date()) {
-        let upcoming = CalendarPlanner.upcoming(calendarEvents, now: now)
+        let hidden = Set(prefs.hiddenCalendarIDs)
+        // Hide calendars the user turned off, then collapse the same invite arriving twice.
+        let visible = CalendarPlanner.deduplicated(calendarEvents.filter { !hidden.contains($0.calendarID) })
+        let upcoming = CalendarPlanner.upcoming(visible, now: now)
         if upcoming != upcomingEvents { upcomingEvents = upcoming }
         let next = CalendarPlanner.focused(upcoming, now: now)
         if next != nextEvent { nextEvent = next }
         let badge = next.flatMap { CalendarPlanner.compactBadge(for: $0, now: now) } ?? ""
         if badge != calendarBadge { calendarBadge = badge }
-        let live = Set(calendarEvents.map(\.id))
+        let live = Set(visible.map(\.id))
         if !alertedEvents.isSubset(of: live) { alertedEvents.formIntersection(live) }
+    }
+    /// Birthdays are noise in a three-row glance, so the first successful read hides them once.
+    func applyCalendarDefaultsIfNeeded() {
+        guard !prefs.store.bool(forKey: "calendarDefaultsV1"), !calendarInfo.isEmpty else { return }
+        let birthdays = calendarInfo.filter(\.isBirthday).map(\.id)
+        if !birthdays.isEmpty {
+            let merged = Array(Set(prefs.hiddenCalendarIDs).union(birthdays)).sorted()
+            if merged != prefs.hiddenCalendarIDs { prefs.hiddenCalendarIDs = merged }
+        }
+        prefs.store.set(true, forKey: "calendarDefaultsV1")
     }
     func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
     func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }

@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if !self.prefs.visibleTabs.contains(self.model.tab) { self.model.selectTab(self.prefs.visibleTabs.first ?? 0) }
             self.configureScreen()
+            self.model.refreshCalendar()
             self.syncAudio()
             self.model.saveShelf()
             self.model.mediaError = false

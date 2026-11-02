@@ -245,6 +245,50 @@ struct PanelLayoutTests {
         model.tick()
         assert(meetingCards.count == 1, "The same meeting never alerts twice")
         print("PASS: calendar tab data, compact countdown, one-shot meeting alert and calendar preference")
+        // Per-calendar toggles, duplicate invites and urgency over music.
+        model.calendarInfo = [
+            CalendarInfo(id: "work", title: "Work", colorHex: "#FF0000"),
+            CalendarInfo(id: "birthdays", title: "Birthdays", source: "iCloud", isBirthday: true)
+        ]
+        prefs.store.set(false, forKey: "calendarDefaultsV1")
+        prefs.hiddenCalendarIDs = []
+        model.applyCalendarDefaultsIfNeeded()
+        assert(prefs.hiddenCalendarIDs == ["birthdays"], "Birthdays start hidden")
+        prefs.store.set(true, forKey: "calendarDefaultsV1")
+        prefs.hiddenCalendarIDs = ["birthdays"]
+        let workEvent = CalendarEventSnapshot(id: "work-event", title: "Design review",
+                                              start: calNow.addingTimeInterval(600),
+                                              end: calNow.addingTimeInterval(2400),
+                                              calendarName: "Work", calendarID: "work")
+        let birthdayEvent = CalendarEventSnapshot(id: "birthday-event", title: "Wei's birthday",
+                                                  start: calNow.addingTimeInterval(600),
+                                                  end: calNow.addingTimeInterval(2400),
+                                                  calendarName: "Birthdays", calendarID: "birthdays")
+        model.calendarEvents = [workEvent, birthdayEvent]
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.map(\.id) == ["work-event"], "Hidden calendars are filtered before the glance")
+        prefs.hiddenCalendarIDs = []
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.count == 2)
+        let duplicateWork = CalendarEventSnapshot(id: "work-dup", title: "Design review",
+                                                  start: workEvent.start, end: workEvent.end,
+                                                  location: "Zoom", calendarName: "Personal", calendarID: "personal",
+                                                  url: URL(string: "https://zoom.us/j/9"))
+        model.calendarEvents = [workEvent, duplicateWork]
+        model.refreshCalendar(now: calNow)
+        assert(model.upcomingEvents.count == 1 && model.upcomingEvents[0].id == "work-dup")
+        assert(Preferences(store: store).hiddenCalendarIDs == [])
+        let urgentEvent = CalendarEventSnapshot(id: "urgent", title: "Standup",
+                                                start: Date().addingTimeInterval(4 * 60),
+                                                end: Date().addingTimeInterval(34 * 60),
+                                                calendarName: "Work", calendarID: "work")
+        model.calendarEvents = [urgentEvent]
+        model.refreshCalendar(now: Date())
+        model.playing = true
+        assert(model.calendarUrgent && model.compactSecondaryTab == IslandTab.calendar.rawValue,
+               "An imminent meeting outranks music in the second wing")
+        model.playing = false
+        print("PASS: calendar filters, duplicate invites, urgency over music and hidden-calendar persistence")
         // An old preference domain grows the Calendar tab once, between Music and Shelf.
         let legacySuite = "local.island.layout-legacy.\(UUID().uuidString)"
         let legacy = UserDefaults(suiteName: legacySuite)!

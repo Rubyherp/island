@@ -23,18 +23,11 @@ extension IslandView {
     }
     var peekView: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                playerArtwork(size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
-                        .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
-                    Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                favoriteButton
-                iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.onExpand?() }
-                    .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                    .onHover { model.hoverExpand(inside: $0) }
-            }.frame(height: 46)
+            if model.player.isEmpty, prefs.calendarCompact, let event = model.nextEvent {
+                calendarPeek(event)
+            } else {
+                musicPeek
+            }
             HStack(spacing: 7) {
                 HStack(spacing: 4) {
                     iconButton("backward.fill", title: "Previous track", color: .white) { model.media("previous track") }
@@ -51,6 +44,50 @@ extension IslandView {
                 iconButton("chevron.up", title: "Collapse Island") { model.onCollapse?() }
             }.frame(height: 28)
         }.frame(maxWidth: .infinity)
+    }
+    var musicPeek: some View {
+        HStack(spacing: 10) {
+            playerArtwork(size: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
+                    .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
+                Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            favoriteButton
+            iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.onExpand?() }
+                .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .onHover { model.hoverExpand(inside: $0) }
+        }.frame(height: 46)
+    }
+    /// When no player is connected, the preview is more useful as a calendar glance than as an
+    /// empty music control. Clicking the row opens the Calendar tab; the arrow still expands.
+    func calendarPeek(_ event: CalendarEventSnapshot) -> some View {
+        HStack(spacing: 10) {
+            Button { model.openTab(IslandTab.calendar.rawValue) } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11).fill((model.calendarUrgent ? Color.orange : tint).opacity(0.14))
+                        Image(systemName: "calendar").font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(model.calendarUrgent ? .orange : tint)
+                    }.frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(event.displayTitle).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(calendarPeekDetail(event)).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
+                .help("Open Calendar")
+                .accessibilityLabel("Next event: \(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: Date()))")
+            iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.onExpand?() }
+                .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .onHover { model.hoverExpand(inside: $0) }
+        }.frame(height: 46)
+    }
+    func calendarPeekDetail(_ event: CalendarEventSnapshot) -> String {
+        let now = Date()
+        let time = event.isRunning(at: now) ? "Until \(CalendarPlanner.timeText(event.end))" : CalendarPlanner.timeText(event.start)
+        return [time, CalendarPlanner.relativeLabel(for: event, now: now), event.calendarName]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
     var controlStrip: some View {
         HStack(spacing: 8) {

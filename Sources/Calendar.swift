@@ -18,6 +18,7 @@ extension Color {
 /// Read-only EventKit bridge. It never asks for write access and never mutates the store.
 final class CalendarStore: ObservableObject {
     @Published private(set) var events: [CalendarEventSnapshot] = []
+    @Published private(set) var calendars: [CalendarInfo] = []
     @Published private(set) var access: CalendarAccess = .notDetermined
     @Published private(set) var error = ""
     var onChange: (() -> Void)?
@@ -51,7 +52,13 @@ final class CalendarStore: ObservableObject {
         let current = Self.access(for: EKEventStore.authorizationStatus(for: .event))
         guard current != access else { return }
         access = current
-        if current == .granted { refresh(force: true) }
+        if current == .granted {
+            refresh(force: true)
+        } else {
+            // Revoking access must also clear the stale countdown and calendar toggles.
+            events = []
+            calendars = []
+        }
         onChange?()
     }
 
@@ -62,7 +69,12 @@ final class CalendarStore: ObservableObject {
                 guard let self else { return }
                 self.access = granted ? .granted : .denied
                 self.error = error?.localizedDescription ?? ""
-                if granted { self.refresh(force: true) }
+                if granted {
+                    self.refresh(force: true)
+                } else {
+                    self.events = []
+                    self.calendars = []
+                }
                 self.onChange?()
             }
         }
@@ -87,11 +99,15 @@ final class CalendarStore: ObservableObject {
                     if lhs.start != rhs.start { return lhs.start < rhs.start }
                     return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
                 }
+            let calendars = store.calendars(for: .event)
+                .map(Self.info)
+                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
                 self.lastRefresh = Date()
                 if self.events != snapshots { self.events = snapshots }
+                if self.calendars != calendars { self.calendars = calendars }
                 self.onChange?()
             }
         }
@@ -114,8 +130,18 @@ final class CalendarStore: ObservableObject {
             allDay: event.isAllDay,
             location: event.location ?? "",
             calendarName: event.calendar?.title ?? "",
-            colorHex: hex(event.calendar?.color)
+            calendarID: event.calendar?.calendarIdentifier ?? "",
+            colorHex: hex(event.calendar?.color),
+            url: event.url
         )
+    }
+
+    private static func info(_ calendar: EKCalendar) -> CalendarInfo {
+        CalendarInfo(id: calendar.calendarIdentifier,
+                     title: calendar.title,
+                     source: calendar.source.title,
+                     colorHex: hex(calendar.color),
+                     isBirthday: calendar.type == .birthday)
     }
 
     private static func hex(_ color: NSColor?) -> String {
@@ -135,6 +161,7 @@ final class CalendarStore: ObservableObject {
 struct CalendarTabView: View {
     let access: CalendarAccess
     let events: [CalendarEventSnapshot]
+    let hasSelectedCalendars: Bool
     let tint: Color
     let onRequest: () -> Void
     let onOpenSettings: () -> Void
@@ -143,7 +170,10 @@ struct CalendarTabView: View {
     var body: some View {
         VStack(spacing: 7) {
             HStack(spacing: 8) {
-                Text("UP NEXT").font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(events.first?.isRunning(at: context.date) == true ? "NOW" : "UP NEXT")
+                        .font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
+                }
                 Spacer()
                 Button(action: onOpenCalendar) {
                     HStack(spacing: 3) {
@@ -170,11 +200,10 @@ struct CalendarTabView: View {
     }
 
     @ViewBuilder private var grantedBody: some View {
-        if events.isEmpty {
-            VStack(spacing: 3) {
-                Text("Nothing left today.").font(.system(size: 12, weight: .medium))
-                Text("The next event appears here and beside the notch.").font(.system(size: 9)).foregroundStyle(.gray)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        if !hasSelectedCalendars {
+            emptyState("No calendars selected.", "Turn one on in Settings → Calendar.")
+        } else if events.isEmpty {
+            emptyState("Nothing left today.", "The next event appears here and beside the notch.")
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(spacing: 3) {
@@ -184,6 +213,13 @@ struct CalendarTabView: View {
                 }
             }
         }
+    }
+
+    private func emptyState(_ title: String, _ detail: String) -> some View {
+        VStack(spacing: 3) {
+            Text(title).font(.system(size: 12, weight: .medium))
+            Text(detail).font(.system(size: 9)).foregroundStyle(.gray)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func permissionBody(title: String, detail: String, button: String, action: @escaping () -> Void) -> some View {
@@ -219,7 +255,7 @@ struct CalendarEventRow: View {
                 }
                 .font(.system(size: 10, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(event.isRunning(at: now) ? tint : .white.opacity(0.8))
-                .frame(width: 48, alignment: .leading).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(width: 56, alignment: .leading).lineLimit(1).minimumScaleFactor(0.75)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(event.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                     Text(CalendarPlanner.detail(for: event, now: now)).font(.system(size: 8.5))

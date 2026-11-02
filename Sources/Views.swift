@@ -99,15 +99,15 @@ struct IslandView: View {
                         compactLeading.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : "Open Island")))
                     Color.clear.frame(width: model.nativeNotchWidth).allowsHitTesting(false)
-                    Button { model.openTab(model.session.hasActivity ? 0 : (model.playing ? 1 : model.idleTab)) } label: {
+                    Button { model.openTab(model.compactSecondaryTab) } label: {
                         compactTrailing.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : "Open Island")))
+                    }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : "Open Island"))))
                 }
             } else if !model.hasNotch {
                 HStack {
                     Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.frame(width: 32, height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : "Open Island")))
                     Spacer(minLength: 0)
-                    Button { model.openTab(model.session.hasActivity ? 0 : (model.playing ? 1 : model.idleTab)) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : "Open Island")))
+                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : "Open Island"))))
                 }.padding(.horizontal, 10)
             }
         }.frame(width: model.compactWidth, height: model.topInset)
@@ -117,7 +117,8 @@ struct IslandView: View {
         else if model.session.running {
             Image(systemName: "timer").font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
         } else if model.showsCalendarActivity {
-            Image(systemName: "calendar").font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
+            Image(systemName: "calendar").font(.system(size: 12, weight: .medium))
+                .foregroundStyle(model.calendarUrgent ? .orange : tint).frame(width: 25)
         } else {
             Image(systemName: model.awakeUntil != nil ? "cup.and.saucer.fill" : "waveform")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
@@ -129,6 +130,9 @@ struct IslandView: View {
                 Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
                 Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit()
             }.foregroundStyle(tint)
+        } else if model.calendarUrgent {
+            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
+                .monospacedDigit().foregroundStyle(.orange).frame(width: 25)
         } else if model.playing {
             PlaybackVisualizer(style: "Bars", playing: model.playing, visible: !model.expanded,
                                reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -408,6 +412,7 @@ struct IslandView: View {
     var calendarView: some View {
         CalendarTabView(access: model.calendarAccess,
                         events: model.upcomingEvents,
+                        hasSelectedCalendars: model.hasVisibleCalendar,
                         tint: tint,
                         onRequest: { model.requestCalendarAccess() },
                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.calendars) },

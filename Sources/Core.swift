@@ -52,10 +52,13 @@ struct CalendarEventSnapshot: Identifiable, Equatable {
     let allDay: Bool
     let location: String
     let calendarName: String
+    let calendarID: String
     let colorHex: String
+    let url: URL?
 
     init(id: String, title: String, start: Date, end: Date, allDay: Bool = false,
-         location: String = "", calendarName: String = "", colorHex: String = "#8E8E93") {
+         location: String = "", calendarName: String = "", calendarID: String = "",
+         colorHex: String = "#8E8E93", url: URL? = nil) {
         self.id = id
         self.title = title
         self.start = start
@@ -63,7 +66,9 @@ struct CalendarEventSnapshot: Identifiable, Equatable {
         self.allDay = allDay
         self.location = location
         self.calendarName = calendarName
+        self.calendarID = calendarID
         self.colorHex = colorHex
+        self.url = url
     }
 
     var displayTitle: String {
@@ -73,10 +78,27 @@ struct CalendarEventSnapshot: Identifiable, Equatable {
     func isRunning(at now: Date) -> Bool { !allDay && start <= now && now < end }
 }
 
+/// The calendars shown in Settings; Island only ever reads them.
+struct CalendarInfo: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let source: String
+    let colorHex: String
+    let isBirthday: Bool
+
+    init(id: String, title: String, source: String = "", colorHex: String = "#8E8E93", isBirthday: Bool = false) {
+        self.id = id
+        self.title = title
+        self.source = source
+        self.colorHex = colorHex
+        self.isBirthday = isBirthday
+    }
+}
+
 enum CalendarPlanner {
-    /// The compact notch only speaks up when an event is close enough to act on.
-    static let focusWindow: TimeInterval = 2 * 60 * 60
-    static let alertLead: TimeInterval = 5 * 60
+    /// The notch and preview only speak up when an event is close enough to act on.
+    static let focusWindow: TimeInterval = 60 * 60
+    static let alertLead: TimeInterval = 10 * 60
 
     static func upcoming(_ events: [CalendarEventSnapshot], now: Date, limit: Int = 3) -> [CalendarEventSnapshot] {
         guard limit > 0 else { return [] }
@@ -87,6 +109,26 @@ enum CalendarPlanner {
             return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
         }
         return Array(live.prefix(limit))
+    }
+
+    /// The same meeting can arrive twice when an invite hits two calendars. Keep one, preferring
+    /// the copy that carries a meeting link, then the one with a location.
+    static func deduplicated(_ events: [CalendarEventSnapshot]) -> [CalendarEventSnapshot] {
+        var best: [String: CalendarEventSnapshot] = [:]
+        var order: [String] = []
+        func score(_ event: CalendarEventSnapshot) -> Int {
+            (event.url != nil ? 4 : 0) + (event.location.isEmpty ? 0 : 2) + (event.calendarName.isEmpty ? 0 : 1)
+        }
+        for event in events {
+            let key = "\(event.displayTitle.lowercased())|\(event.start.timeIntervalSince1970)|\(event.end.timeIntervalSince1970)"
+            if let current = best[key] {
+                if score(event) > score(current) { best[key] = event }
+            } else {
+                best[key] = event
+                order.append(key)
+            }
+        }
+        return order.compactMap { best[$0] }
     }
 
     /// All-day events belong in the list but never drive a countdown.
@@ -104,7 +146,8 @@ enum CalendarPlanner {
         let remaining = event.start.timeIntervalSince(now)
         guard remaining <= focusWindow else { return nil }
         let minutes = max(1, Int((remaining / 60).rounded(.up)))
-        return minutes <= 59 ? "\(minutes)m" : "\(minutes / 60)h"
+        if minutes <= 59 { return "\(minutes)m" }
+        return "\(max(1, Int((Double(minutes) / 60).rounded())))h"
     }
 
     /// Human wording for the panel and activity card; "Tomorrow" beats "in 18h" for a 9am event.

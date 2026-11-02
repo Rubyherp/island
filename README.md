@@ -30,8 +30,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 - **A focus timer where you already look.** Three presets you name yourself, pause and resume,
   completion sounds, and state that survives a restart.
 - **What's next, without opening Calendar.** The next three events in the panel, a countdown
-  beside the notch when a meeting is within two hours, and a five-minute nudge before it starts.
-  Read-only, and only if you grant access.
+  beside the notch and in the hover preview when a meeting is within the hour, and a ten-minute
+  nudge before it starts. Read-only, and only if you grant access.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
   it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
 - **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
@@ -48,9 +48,9 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
 | System HUD | Volume, mute, and brightness keys draw Island's own overlay instead of the stock bezel. Needs Accessibility access; brightness applies to the built-in display. |
-| Activity cards | Temporary cards for power-source changes, audio output changes, completed focus sessions, and meetings starting within five minutes. |
+| Activity cards | Temporary cards for power-source changes, audio output changes, completed focus sessions, and meetings starting within ten minutes. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
-| Calendar | Read-only view of the next three events with calendar colours, a countdown beside the notch for events within two hours, and a five-minute activity card before an event starts. |
+| Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch and hover preview for events within the hour, and a ten-minute activity card before an event starts. Birthdays start hidden; every calendar has a toggle. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
@@ -98,8 +98,9 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
 - The preview includes time, battery, music controls, a favourite star, volume, and the output
   picker. Preview and full-panel widths are independently adjustable in **Settings → Layout**.
 - The Calendar tab shows the next three events. When nothing is playing and an event is within
-  two hours, the collapsed notch shows a calendar icon and a countdown; click either side to open
-  it. **Settings → Calendar** controls the countdown, meeting alerts, and access.
+  the hour, the collapsed notch shows a calendar icon and a countdown, and the hover preview shows
+  the event instead of an empty music player. **Settings → Calendar** controls the countdown,
+  meeting alerts, and which calendars appear.
 - Scroll vertically over the music area to change volume; swipe right or left for next and
   previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
 - In the shelf, double-click to open, single-click to select, Command-click to add or remove,
@@ -153,7 +154,7 @@ Island asks for exactly four things, each tied to one feature, each skippable:
 | Automation | Reading and controlling Music or Spotify | Playback shows as unavailable; everything else works |
 | Audio recording | The beat-reactive visualizer | Visualizer stays still |
 | Accessibility | Replacing the system volume and brightness HUDs | macOS keeps its own bezel |
-| Calendar | The Calendar tab, its notch countdown, and meeting alerts | Calendar features stay off; everything else works |
+| Calendar | The Calendar tab, its notch and preview countdown, and meeting alerts | Calendar features stay off; everything else works |
 
 **Settings → Now Playing → Automation access**, **Settings → Appearance → System HUD**, and
 **Settings → Calendar** each open the matching pane in Privacy & Security, so nothing has to be
@@ -225,9 +226,9 @@ Island has no backend and no analytics. When Firefox playback is displayed, Isla
 that video's thumbnail from `i.ytimg.com` by video ID. Music apps, user-invoked Shortcuts, and
 macOS sharing services manage their own connections, and AirDrop sends only when you choose to
 share through the system interface. Audio is analysed in memory and never written to disk or
-uploaded. Calendar access, when granted, is read-only: event titles, times, locations, and
-calendar colours are read through EventKit to draw the tab, countdown, and meeting alert.
-Nothing is written back, and no event data leaves the Mac.
+uploaded. Calendar access, when granted, is read-only: event titles, times, locations, calendar
+names and colours, and structured event links are read through EventKit to draw the tab,
+countdown, preview, and meeting alert. Nothing is written back, and no event data leaves the Mac.
 
 ## Development and checks
 
@@ -245,8 +246,8 @@ xcrun swiftc -module-cache-path build/ModuleCache Sources/AudioSpectrum.swift So
 
 Core tests cover timing, media metadata, favourite-state parsing, gesture thresholds, hover
 behavior, focus-session persistence, spectrum analysis, system-HUD key stepping, expansion
-haptics, shelf selection, calendar ordering, countdowns, and alert deduplication. Native layout
-checks exercise real NSPanel resizing,
+haptics, shelf selection, calendar ordering, countdowns, duplicate detection, and alert
+deduplication. Native layout checks exercise real NSPanel resizing,
 compact/preview/full transitions, preference persistence, audio-route validation, activity-card
 dismissal, and missing-file handling; they need a logged-in macOS desktop session.
 

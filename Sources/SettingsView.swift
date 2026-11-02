@@ -135,6 +135,19 @@ struct SettingsView: View {
         let count = model.upcomingEvents.count
         return "\(count) upcoming event\(count == 1 ? "" : "s") in the tab."
     }
+    func calendarRow(_ calendar: CalendarInfo) -> some View {
+        HStack(spacing: 9) {
+            Circle().fill(Color(calendarHex: calendar.colorHex)).frame(width: 7, height: 7)
+            Toggle(calendar.title, isOn: Binding(get: { !prefs.hiddenCalendarIDs.contains(calendar.id) }, set: { enabled in
+                var hidden = Set(prefs.hiddenCalendarIDs)
+                if enabled { hidden.remove(calendar.id) } else { hidden.insert(calendar.id) }
+                prefs.hiddenCalendarIDs = hidden.sorted()
+            })).toggleStyle(.switch).controlSize(.small).font(.system(size: 12)).lineLimit(1)
+            Spacer(minLength: 6)
+            Text(calendar.isBirthday ? "Birthdays" : calendar.source)
+                .font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
     var preview: some View {
         VStack(spacing: 12) {
             ZStack(alignment: .top) {
@@ -251,13 +264,23 @@ struct SettingsView: View {
                 Divider()
                 info("lock.fill", "Read-only", "Island reads event titles, times, and locations to show what's next. It never creates, edits, or deletes events.")
             }
+            card("CALENDARS") {
+                if model.calendarAccess != .granted {
+                    Text("Connect your calendar to choose which calendars appear.").font(.system(size: 10)).foregroundStyle(.secondary)
+                } else if model.calendarInfo.isEmpty {
+                    Text("No calendars found.").font(.system(size: 10)).foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.calendarInfo) { calendar in calendarRow(calendar) }
+                }
+                Text("Birthdays start hidden. Turning a calendar off only hides it from Island; Calendar itself is unchanged.").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
             card("IN THE NOTCH") {
-                toggle("Next event beside the notch", detail: "When nothing is playing, a small calendar icon and countdown appear beside the notch for events within two hours.", value: $prefs.calendarCompact)
+                toggle("Next event in the notch", detail: "Show a small calendar icon and countdown beside the collapsed notch and in the hover preview for events within the hour.", value: $prefs.calendarCompact)
                 Divider()
-                toggle("Five-minute meeting alert", detail: "A brief activity card before an event starts. Click it to open the Calendar tab.", value: $prefs.calendarAlerts)
+                toggle("Ten-minute meeting alert", detail: "A brief activity card before an event starts. Click it to open the Calendar tab.", value: $prefs.calendarAlerts)
             }
             card("WHAT IT READS") {
-                info("calendar", "Every calendar in Calendar.app", "Events from the calendars you have enabled there. Turning a calendar off in Calendar hides it here too.")
+                info("calendar", "The calendars you choose", "Every calendar enabled in Calendar is listed above. Turning one off hides it from Island without changing Calendar.")
                 Divider()
                 info("clock", "Next three events", calendarSummary)
             }
