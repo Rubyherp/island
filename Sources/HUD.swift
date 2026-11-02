@@ -152,12 +152,15 @@ enum SystemBrightness {
 /// the stock bezel, and consuming requires Accessibility trust, so the tap is only started when
 /// the user opts in. Anything Island cannot act on is passed straight through to macOS.
 final class MediaKeyTap {
-    enum Action: Int {
+    enum Action: Int, Hashable {
         case volumeUp = 0, volumeDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7
     }
 
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
+    /// Keys whose key-down Island handled. Their key-up is swallowed too: macOS 26 can draw the
+    /// stock bezel from the release event even after the press was consumed.
+    private var handledKeys = Set<Action>()
     /// Return true to consume the key, false to let macOS handle it.
     var handle: ((Action) -> Bool)?
     var running: Bool { port != nil }
@@ -180,10 +183,16 @@ final class MediaKeyTap {
                 if let port = tap.port { CGEvent.tapEnable(tap: port, enable: true) }
                 return Unmanaged.passUnretained(event)
             }
-            guard type.rawValue == systemDefinedType, let action = MediaKeyTap.action(for: event) else {
+            guard type.rawValue == systemDefinedType, let press = MediaKeyTap.press(for: event) else {
                 return Unmanaged.passUnretained(event)
             }
-            return (tap.handle?(action) ?? false) ? nil : Unmanaged.passUnretained(event)
+            if !press.down {
+                // Consume the release of a press we handled; let every other release through.
+                return tap.handledKeys.remove(press.action) != nil ? nil : Unmanaged.passUnretained(event)
+            }
+            let handled = tap.handle?(press.action) ?? false
+            if handled { tap.handledKeys.insert(press.action) }
+            return handled ? nil : Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else { return false }
         self.port = port
@@ -198,20 +207,20 @@ final class MediaKeyTap {
         if let port { CGEvent.tapEnable(tap: port, enable: false) }
         source = nil
         port = nil
+        handledKeys.removeAll()
     }
 
     deinit { stop() }
 
     /// Key code and press state live in the low-level data1 field of the NX_SYSDEFINED event.
-    /// Only key-down is acted on; holding a key repeats key-down and steps continuously.
-    static func action(for event: CGEvent) -> Action? {
+    static func press(for event: CGEvent) -> (action: Action, down: Bool)? {
         guard let nsEvent = NSEvent(cgEvent: event), nsEvent.type == .systemDefined,
               nsEvent.subtype.rawValue == 8 else { return nil }
         let data = nsEvent.data1
         let code = (data & 0xffff0000) >> 16
         let isDown = ((data & 0x0000ff00) >> 8) == 0xa
-        guard isDown else { return nil }
-        return Action(rawValue: code)
+        guard let action = Action(rawValue: code) else { return nil }
+        return (action, isDown)
     }
 }
 

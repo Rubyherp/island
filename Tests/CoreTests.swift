@@ -15,6 +15,14 @@ struct CoreTests {
         assert(HUDStep.step(99.9, up: true) == 100)
         assert(HUDStep.step(-4, up: true) == 6.25 && HUDStep.step(140, up: false) == 93.75, "Out-of-range readings are clamped")
         print("PASS: HUD volume/brightness steps, grid snapping, clamping at both ends")
+        // Bluetooth route changes already have a connect/disconnect HUD; don't stack a card.
+        assert(!OutputAnnouncement.shouldEmitCard(bluetoothRoute: true, hudEnabled: true),
+               "AirPods connect must not also emit a Sound output card")
+        assert(OutputAnnouncement.shouldEmitCard(bluetoothRoute: true, hudEnabled: false),
+               "With Island HUDs off, the card is the only announcement")
+        assert(OutputAnnouncement.shouldEmitCard(bluetoothRoute: false, hudEnabled: true),
+               "Wired and built-in route changes still get a card")
+        print("PASS: Bluetooth route changes collapse into the Bluetooth HUD")
         // Haptic gate: the hover preview must never buzz, only the full panel.
         assert(ExpansionFeedback.taps(previous: .compact, next: .preview) == false)
         assert(ExpansionFeedback.taps(previous: .preview, next: .compact) == false)

@@ -299,7 +299,12 @@ final class IslandState: ObservableObject {
         self.prefs = prefs
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
-            if let output = self.audioOutputs.selected { self.emitActivity(ActivityCard(kind: .output, title: "Sound output changed", detail: output.name)) }
+            if let output = self.audioOutputs.selected {
+                let bluetoothRoute = output.isBluetooth || self.audioOutputs.previous?.isBluetooth == true
+                if OutputAnnouncement.shouldEmitCard(bluetoothRoute: bluetoothRoute, hudEnabled: self.prefs.systemHUD) {
+                    self.emitActivity(ActivityCard(kind: .output, title: "Sound output changed", detail: output.name))
+                }
+            }
             self.refreshVolume(force: true)
             self.bluetooth.refresh()
             self.spectrum.retry(); self.syncAudio()

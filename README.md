@@ -181,7 +181,10 @@ through, so no control goes dead.
 Brightness covers the built-in display; external monitors keep their own hardware controls.
 Battery and Bluetooth use the same overlay but need no permission: battery comes from
 `IOPowerSources`, Bluetooth device names and levels from `system_profiler`. Low battery warns at
-20% and 10% once per discharge cycle; charging resets the warning ladder.
+20% and 10% once per discharge cycle; charging resets the warning ladder. A Bluetooth audio route
+change shows one Bluetooth HUD instead of also posting a second “Sound output changed” card, and
+Island consumes the release of a media key it handled as well as the press, so macOS cannot draw
+its stock bezel from the release.
 DisplayServices is a private framework, so a later macOS release could change it. If that
 happens Island reports brightness as unavailable and leaves those keys to macOS.
 

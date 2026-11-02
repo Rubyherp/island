@@ -267,6 +267,14 @@ enum HUDStep {
     }
 }
 
+enum OutputAnnouncement {
+    /// A Bluetooth route change already gets a Bluetooth HUD (connect/disconnect). An extra
+    /// "Sound output changed" card on top is the same news twice, so skip it while that HUD is on.
+    static func shouldEmitCard(bluetoothRoute: Bool, hudEnabled: Bool) -> Bool {
+        !(bluetoothRoute && hudEnabled)
+    }
+}
+
 /// Expansion feedback is reserved for the full panel: hovering through the preview stays silent,
 /// so passing the pointer over the notch on the way somewhere else never buzzes.
 enum ExpansionFeedback {

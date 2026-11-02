@@ -30,6 +30,8 @@ struct PanelLayoutTests {
         let availableOutputs = SystemAudio.outputDevices()
         assert(Set(availableOutputs.map(\.id)).count == availableOutputs.count)
         assert(availableOutputs.allSatisfy { !$0.name.isEmpty && !$0.uid.hasPrefix("local.island.audio.") })
+        assert(availableOutputs.filter { $0.symbol == "airpodspro" }.allSatisfy(\.isBluetooth),
+               "AirPods routes must be flagged Bluetooth so the output card is suppressed")
         assert(!SystemAudio.selectOutput(0), "Disconnected/invalid devices must be rejected")
         assert(SystemAudio.device() == originalOutput, "A failed selection must preserve the audio route")
         if let originalOutput, availableOutputs.contains(where: { $0.id == originalOutput }) {

@@ -12,7 +12,9 @@ Earlier releases are documented in the commit log.
 ### Added
 
 - **HUD pack.** Charging, on-battery, 20%/10% low-battery, and Bluetooth connect/disconnect
-  overlays join volume, mute, and brightness. Battery and Bluetooth need no extra permission;
+  overlays join volume, mute, and brightness. Bluetooth route changes collapse into one HUD
+  instead of also posting a “Sound output changed” card, and a handled key's release is consumed
+  so macOS 26 cannot draw its stock bezel from it. Battery and Bluetooth need no extra permission;
   Focus mode is deliberately not included because macOS gates it behind Full Disk Access or
   private DND APIs.
 - **Calendar.** A read-only Calendar tab lists the next three events with their calendar colours,

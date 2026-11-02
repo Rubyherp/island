@@ -7,6 +7,7 @@ struct AudioOutput: Identifiable, Equatable {
     let uid: String
     let name: String
     let symbol: String
+    let isBluetooth: Bool
 }
 
 extension SystemAudio {
@@ -45,6 +46,7 @@ extension SystemAudio {
             let buffers = UnsafeMutableAudioBufferListPointer(storage.assumingMemoryBound(to: AudioBufferList.self))
             guard buffers.contains(where: { $0.mNumberChannels > 0 }) else { return nil }
             let transport = integer(id, kAudioDevicePropertyTransportType)
+            let isBluetooth = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
             let symbol: String
             if name.localizedCaseInsensitiveContains("airpods") { symbol = "airpodspro" }
             else if name.localizedCaseInsensitiveContains("headphone") { symbol = "headphones" }
@@ -57,7 +59,7 @@ extension SystemAudio {
                 default: symbol = "speaker.wave.2"
                 }
             }
-            return AudioOutput(id: id, uid: uid, name: name, symbol: symbol)
+            return AudioOutput(id: id, uid: uid, name: name, symbol: symbol, isBluetooth: isBluetooth)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     /// Set playback output only; do not alter input, alert routing, or device volumes.
@@ -77,6 +79,9 @@ final class AudioOutputs: ObservableObject {
     @Published private(set) var selectedID: AudioObjectID?
     @Published private(set) var error = ""
     var onChange: (() -> Void)?
+    /// The route that was selected before the current one, so a disconnect can still be recognised
+    /// as a Bluetooth route after the device has left `devices`.
+    private(set) var previous: AudioOutput?
     var selected: AudioOutput? { devices.first { $0.id == selectedID } }
     private var listeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     init() {
@@ -90,10 +95,11 @@ final class AudioOutputs: ObservableObject {
         }
     }
     func refresh() {
+        let previous = selected
         let available = SystemAudio.outputDevices()
         if devices != available { devices = available }
         let current = SystemAudio.device()
-        if selectedID != current { selectedID = current; error = ""; onChange?() }
+        if selectedID != current { selectedID = current; self.previous = previous; error = ""; onChange?() }
     }
     @discardableResult func select(_ output: AudioOutput) -> Bool {
         guard SystemAudio.outputDevices().contains(where: { $0.id == output.id && $0.uid == output.uid }),
