@@ -281,17 +281,54 @@ struct ReminderSnapshot: Identifiable, Equatable {
 }
 
 enum ReminderPlanner {
-    /// Overdue and dated reminders first, undated tasks last. Completed tasks never appear.
-    static func upcoming(_ reminders: [ReminderSnapshot], limit: Int = 3) -> [ReminderSnapshot] {
+    /// Today's tasks lead, then older overdue tasks, then later dated tasks, then undated tasks.
+    /// Completed tasks never appear.
+    static func upcoming(_ reminders: [ReminderSnapshot], now: Date) -> [ReminderSnapshot] {
+        upcoming(reminders, now: now, limit: 3)
+    }
+
+    static func upcoming(_ reminders: [ReminderSnapshot], now: Date, limit: Int) -> [ReminderSnapshot] {
         guard limit > 0 else { return [] }
         let active = reminders.filter { !$0.completed }
-        let dated = active.filter { $0.due != nil }.sorted {
-            ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture)
+        let start = Calendar.current.startOfDay(for: now)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? now
+        func dueSorted(_ values: [ReminderSnapshot]) -> [ReminderSnapshot] {
+            values.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
         }
+        let today = dueSorted(active.filter { reminder in
+            guard let due = reminder.due else { return false }
+            return due >= start && due < end
+        })
+        let overdue = dueSorted(active.filter { reminder in
+            guard let due = reminder.due else { return false }
+            return due < start
+        })
+        let later = dueSorted(active.filter { reminder in
+            guard let due = reminder.due else { return false }
+            return due >= end
+        })
         let undated = active.filter { $0.due == nil }.sorted {
             $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
         }
-        return Array((dated + undated).prefix(limit))
+        return Array((today + overdue + later + undated).prefix(limit))
+    }
+
+    static func todayCount(_ reminders: [ReminderSnapshot], now: Date) -> Int {
+        let start = Calendar.current.startOfDay(for: now)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? now
+        return reminders.filter { reminder in
+            guard !reminder.completed, let due = reminder.due else { return false }
+            return due >= start && due < end
+        }.count
+    }
+
+    static func headerLabel(_ reminders: [ReminderSnapshot], now: Date) -> String {
+        let today = todayCount(reminders, now: now)
+        let overdue = overdueCount(reminders, now: now)
+        if today > 0 {
+            return overdue > 0 ? "\(today) TODAY · \(overdue) OVERDUE" : "\(today) TODAY"
+        }
+        return overdue > 0 ? "\(overdue) OVERDUE" : "UP NEXT"
     }
 
     static func dueLabel(for reminder: ReminderSnapshot, now: Date) -> String {

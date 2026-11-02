@@ -356,9 +356,16 @@ struct CoreTests {
             ReminderSnapshot(id: "overdue", title: "Overdue", due: noon.addingTimeInterval(-3600)),
             ReminderSnapshot(id: "done", title: "Done", due: noon, completed: true)
         ]
-        assert(ReminderPlanner.upcoming(reminders, limit: 3).map(\.id) == ["overdue", "today", "later"],
+        assert(ReminderPlanner.upcoming(reminders, now: noon, limit: 3).map(\.id) == ["overdue", "today", "later"],
                "Overdue and dated reminders come first; completed tasks stay hidden")
-        assert(ReminderPlanner.upcoming(reminders, limit: 4).last?.id == "undated")
+        assert(ReminderPlanner.upcoming(reminders, now: noon, limit: 4).last?.id == "undated")
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: noon)!
+        let olderOverdue = ReminderSnapshot(id: "older", title: "Older", due: yesterday)
+        let todayOnly = ReminderSnapshot(id: "todayOnly", title: "Today task", due: noon.addingTimeInterval(3600), hasTime: true)
+        assert(ReminderPlanner.upcoming([olderOverdue, todayOnly], now: noon, limit: 2).first?.id == "todayOnly",
+               "Today's task outranks an older overdue task")
+        assert(ReminderPlanner.todayCount([olderOverdue, todayOnly], now: noon) == 1)
+        assert(ReminderPlanner.headerLabel([olderOverdue, todayOnly], now: noon) == "1 TODAY · 1 OVERDUE")
         assert(ReminderPlanner.overdueCount(reminders, now: noon) == 1)
         assert(ReminderPlanner.dueLabel(for: reminders[3], now: noon) == "Overdue")
         assert(ReminderPlanner.dueLabel(for: reminders[2], now: noon).hasPrefix("Today"))

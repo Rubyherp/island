@@ -159,7 +159,7 @@ struct RemindersTabView: View {
             HStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     let overdue = ReminderPlanner.overdueCount(reminders, now: context.date)
-                    Text(overdue > 0 ? "\(overdue) OVERDUE" : "UP NEXT")
+                    Text(ReminderPlanner.headerLabel(reminders, now: context.date))
                         .font(.system(size: 8, weight: .semibold)).tracking(1.8)
                         .foregroundStyle(overdue > 0 ? .orange : .gray)
                 }
@@ -196,7 +196,7 @@ struct RemindersTabView: View {
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(spacing: 3) {
-                    ForEach(ReminderPlanner.upcoming(reminders, limit: 3)) { reminder in
+                    ForEach(ReminderPlanner.upcoming(reminders, now: context.date, limit: 3)) { reminder in
                         ReminderRow(reminder: reminder, now: context.date, tint: tint,
                                     onOpen: onOpenReminders, onComplete: onComplete)
                     }
