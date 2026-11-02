@@ -10,8 +10,7 @@ struct IslandView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
-                islandSurface
-                    .frame(width: islandWidth(in: geometry.size.width), height: geometry.size.height)
+                islandSurface(width: islandWidth(in: geometry.size.width), height: geometry.size.height)
                 if model.presentation == .full && prefs.cornerControls {
                     CornerControls(model: model, prefs: prefs, stage: geometry.size, tint: tint)
                 }
@@ -30,7 +29,10 @@ struct IslandView: View {
         model.presentation == .full && prefs.cornerControls ? prefs.fullWidth : stageWidth
     }
 
-    private var islandSurface: some View {
+    /// The black shape is sized explicitly and only then clipped and shadowed:
+    /// a frame applied outside the clip would round corners the window never
+    /// shows, and one derived from the window would reflow during the expand.
+    private func islandSurface(width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .top) {
             if prefs.theme.motif == .aurora && model.presentation != .compact {
                 AuroraGlow(theme: prefs.theme)
@@ -53,7 +55,7 @@ struct IslandView: View {
                 .accessibilityHidden(!model.contentVisible || model.presentation != .preview)
             compact.opacity(model.expanded ? 0 : 1).allowsHitTesting(!model.expanded).accessibilityHidden(model.expanded)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: width, height: height, alignment: .top)
         .background(.black)
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : 15, bottomTrailingRadius: model.expanded ? 28 : 15))
         .overlay(alignment: .top) {
