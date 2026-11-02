@@ -314,8 +314,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func quit() { NSApp.terminate(nil) }
     @objc func screenChanged() { configureScreen() }
     func applicationDidBecomeActive(_ notification: Notification) {
-        // Returning from System Settings must pick up a Calendar grant without a relaunch.
+        // Returning from System Settings must pick up a Calendar or Reminders grant without a relaunch.
         model.calendar.refreshAccess()
+        model.reminderStore.refreshAccess()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
     func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }

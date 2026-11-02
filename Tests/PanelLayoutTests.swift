@@ -10,8 +10,8 @@ struct PanelLayoutTests {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let prefs = Preferences(store: store)
-        assert(prefs.visibleTabs == [0, 1, 2, 3, 4, 5], "Calendar and Weather are visible on a fresh install")
-        assert(prefs.tabOrder == [0, 1, 4, 5, 2, 3], "Calendar and Weather sit between Music and Shelf")
+        assert(prefs.visibleTabs == [0, 1, 2, 3, 4, 5, 6], "Calendar, Weather and Tasks are visible on a fresh install")
+        assert(prefs.tabOrder == [0, 1, 4, 5, 6, 2, 3], "Calendar, Weather and Tasks sit between Music and Shelf")
         // HUD pack: bars carry levels, messages carry device/status text, warnings get their own tint.
         assert(HUDKind.volume(50, muted: false).showsBar && HUDKind.brightness(50).showsBar)
         assert(HUDKind.battery(42, charging: true).showsBar && HUDKind.battery(42, charging: false).level == 42)
@@ -65,6 +65,12 @@ struct PanelLayoutTests {
             }
             assert(panel.contentMinSize == .zero, "Hosting layout must not install a content minimum")
         }
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            var found: [NSScrollView] = []
+            if let scroll = view as? NSScrollView { found.append(scroll) }
+            for child in view.subviews { found += scrollViews(in: child) }
+            return found
+        }
         func change(_ expandedState: Bool, animated: Bool) {
             model.expanded = expandedState
             model.contentVisible = expandedState
@@ -89,6 +95,23 @@ struct PanelLayoutTests {
         change(false, animated: false)
         model.tab = IslandTab.weather.rawValue
         change(true, animated: false)
+        change(false, animated: false)
+        model.tab = IslandTab.reminders.rawValue
+        model.reminderAccess = .granted
+        model.reminders = (0..<10).map {
+            ReminderSnapshot(id: "scroll-\($0)", title: "Scrollable task \($0)", listName: "Reminders", listID: "reminders")
+        }
+        change(true, animated: false)
+        let scrolls = scrollViews(in: panel.contentView!)
+        guard let scroll = scrolls.first(where: { $0.documentView != nil }) else {
+            fatalError("Tasks tab has no scroll view")
+        }
+        scroll.layoutSubtreeIfNeeded()
+        let visibleHeight = scroll.contentView.bounds.height
+        let documentHeight = scroll.documentView?.frame.height ?? 0
+        assert(documentHeight > visibleHeight + 1,
+               "Tasks list must scroll: document \(documentHeight)pt inside \(visibleHeight)pt")
+        print("PASS: Tasks list scrolls with a ten-reminder backlog (\(Int(visibleHeight))pt viewport, \(Int(documentHeight))pt document)")
         change(false, animated: false)
         // A screen/settings reconfiguration can set a different compact geometry.
         model.topInset = 30; model.compactWidth = 192; model.hasNotch = false
@@ -349,9 +372,9 @@ struct PanelLayoutTests {
         legacy.set([0, 1, 2, 3], forKey: "visibleTabs")
         legacy.set([0, 1, 2, 3], forKey: "tabOrder")
         let migrated = Preferences(store: legacy)
-        assert(migrated.visibleTabs == [0, 1, 2, 3, 4, 5] && migrated.tabOrder == [0, 1, 4, 5, 2, 3])
+        assert(migrated.visibleTabs == [0, 1, 2, 3, 4, 5, 6] && migrated.tabOrder == [0, 1, 4, 5, 6, 2, 3])
         legacy.removePersistentDomain(forName: legacySuite)
-        print("PASS: old tab preferences migrate Calendar and Weather in once, without reordering the rest")
+        print("PASS: old tab preferences migrate Calendar, Weather and Tasks in once, without reordering the rest")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

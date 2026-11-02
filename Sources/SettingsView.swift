@@ -15,6 +15,7 @@ struct SettingsView: View {
         ("Now Playing", "music.note", .pink),
         ("Calendar", "calendar", .red),
         ("Weather", "cloud.sun.fill", .teal),
+        ("Reminders", "checklist", .green),
         ("Gestures", "hand.draw.fill", .cyan),
         ("Haptics", "waveform.path", .orange),
         ("Focus & Shelf", "square.stack.3d.up.fill", .green)
@@ -68,10 +69,10 @@ struct SettingsView: View {
                             .frame(width: 26, height: 26).background(color.gradient, in: RoundedRectangle(cornerRadius: 7))
                         Text(title).font(.system(size: 12, weight: model.settingsSection == title ? .semibold : .regular))
                         Spacer()
-                    }.padding(.horizontal, 10).padding(.vertical, 7)
+                    }.padding(.horizontal, 10).padding(.vertical, 6)
                         .background(model.settingsSection == title ? .white.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 9))
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 3)
+                }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 2)
             }
             Spacer()
             VStack(alignment: .leading, spacing: 5) {
@@ -88,6 +89,7 @@ struct SettingsView: View {
         case "Now Playing": return "Your music, always within reach."
         case "Calendar": return "What's next, without leaving the notch."
         case "Weather": return "Your sky, without leaving the notch."
+        case "Reminders": return "What's due, without opening Reminders."
         case "Gestures": return "A swipe, a scroll, and you're in control."
         case "Haptics": return "Subtle feedback you can feel."
         case "Focus & Shelf": return "Keep your time and your files close."
@@ -295,6 +297,8 @@ struct SettingsView: View {
             }
         case "Weather":
             weatherSettings
+        case "Reminders":
+            reminderSettings
         case "Gestures":
             card("MUSIC CONTROLS") {
                 toggle("Scroll to adjust volume", detail: "Two fingers up or down over the music area.", value: $prefs.scrollVolume)

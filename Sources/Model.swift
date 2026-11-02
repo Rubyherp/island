@@ -91,6 +91,18 @@ final class Preferences: ObservableObject {
             store.set(order, forKey: "tabOrder")
             store.set(true, forKey: "weatherTabV1")
         }
+        // Tasks join after Weather once. The flag preserves a later "hide Tasks" choice.
+        if !store.bool(forKey: "reminderTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.reminders.rawValue) { tabs.append(IslandTab.reminders.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.reminders.rawValue) {
+                order.insert(IslandTab.reminders.rawValue, at: min(4, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "reminderTabV1")
+        }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
@@ -293,6 +305,10 @@ final class IslandState: ObservableObject {
     @Published var weatherError = ""
     let weatherClient = WeatherClient()
     var weatherTimer: Timer?
+    @Published var reminders: [ReminderSnapshot] = []
+    @Published var reminderAccess: ReminderAccess = .notDetermined
+    @Published var reminderError = ""
+    let reminderStore = ReminderStore()
     @Published var files: [URL] = []
     @Published var shelfSelection = Set<URL>()
     var shelfAnchor: URL?
@@ -397,6 +413,15 @@ final class IslandState: ObservableObject {
         self.weatherTimer = weatherTimer
         RunLoop.main.add(weatherTimer, forMode: .common)
         #endif
+        reminderStore.onChange = { [weak self] in
+            guard let self else { return }
+            if self.reminders != self.reminderStore.reminders { self.reminders = self.reminderStore.reminders }
+            if self.reminderAccess != self.reminderStore.access { self.reminderAccess = self.reminderStore.access }
+            if self.reminderError != self.reminderStore.error { self.reminderError = self.reminderStore.error }
+        }
+        reminders = reminderStore.reminders
+        reminderAccess = reminderStore.access
+        reminderError = reminderStore.error
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
         if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
@@ -727,6 +752,15 @@ final class IslandState: ObservableObject {
     }
     func openCalendar() { CalendarStore.openCalendar() }
     func openCalendarEvent(_ event: CalendarEventSnapshot) { CalendarStore.openEvent(event) }
+    func requestReminderAccess() {
+        switch reminderAccess {
+        case .notDetermined: reminderStore.request()
+        case .denied: openPrivacyPane(PrivacyPane.reminders)
+        case .granted: reminderStore.refresh(force: true)
+        }
+    }
+    func completeReminder(_ reminder: ReminderSnapshot) { _ = reminderStore.complete(reminder) }
+    func openReminders() { ReminderStore.openReminders() }
     func openMeeting(_ url: URL) {
         let scheme = url.scheme?.lowercased() ?? ""
         guard scheme == "http" || scheme == "https" else { return }
@@ -887,6 +921,7 @@ final class IslandState: ObservableObject {
         audioOutputs.stop()
         bluetooth.stop()
         calendar.stop()
+        reminderStore.stop()
         weatherTimer?.invalidate()
         spectrum.stop()
         persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
