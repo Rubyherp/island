@@ -2,11 +2,11 @@ import Foundation
 
 enum IslandPresentation: Int { case compact, preview, full }
 
-/// Tabs keep stable integer identities because the user's chosen order is persisted. Calendar and
-/// Weather are appended rather than inserted, so preferences written before they existed still
-/// describe the same tabs; only their positions in the default strip are new.
+/// Tabs keep stable integer identities because the user's chosen order is persisted. Calendar,
+/// Weather and Reminders are appended rather than inserted, so preferences written before they
+/// existed still describe the same tabs; only their positions in the default strip are new.
 enum IslandTab: Int, CaseIterable {
-    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4, weather = 5
+    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4, weather = 5, reminders = 6
 
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ enum IslandTab: Int, CaseIterable {
         case .space: return "Space"
         case .calendar: return "Calendar"
         case .weather: return "Weather"
+        case .reminders: return "Tasks"
         }
     }
     var icon: String {
@@ -26,11 +27,12 @@ enum IslandTab: Int, CaseIterable {
         case .space: return "square.and.pencil"
         case .calendar: return "calendar"
         case .weather: return "cloud.sun.fill"
+        case .reminders: return "checklist"
         }
     }
     static var all: [Int] { allCases.map(\.rawValue) }
-    /// Calendar and Weather sit with the daily-use tabs instead of at the far end of the strip.
-    static let defaultOrder = [0, 1, 4, 5, 2, 3]
+    /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
+    static let defaultOrder = [0, 1, 4, 5, 6, 2, 3]
 }
 
 /// Privacy panes are addressed by anchor rather than by guessing the window layout.
@@ -38,12 +40,14 @@ enum PrivacyPane {
     static let accessibility = "Privacy_Accessibility"
     static let automation = "Privacy_Automation"
     static let calendars = "Privacy_Calendars"
+    static let reminders = "Privacy_Reminders"
     static func url(_ anchor: String) -> URL? {
         URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
     }
 }
 
 enum CalendarAccess: Equatable { case notDetermined, granted, denied }
+enum ReminderAccess: Equatable { case notDetermined, granted, denied }
 
 /// What Island needs from EventKit, with no EventKit types in the tested core.
 struct CalendarEventSnapshot: Identifiable, Equatable {
@@ -246,6 +250,87 @@ enum CalendarLinker {
         formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         return formatter.string(from: date)
     }
+}
+
+/// A reminder is intentionally a smaller snapshot than a calendar event: the tab shows the next
+/// few incomplete tasks and offers only one write, marking one complete.
+struct ReminderSnapshot: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let due: Date?
+    let hasTime: Bool
+    let listName: String
+    let listID: String
+    let completed: Bool
+
+    init(id: String, title: String, due: Date? = nil, hasTime: Bool = false,
+         listName: String = "", listID: String = "", completed: Bool = false) {
+        self.id = id
+        self.title = title
+        self.due = due
+        self.hasTime = hasTime
+        self.listName = listName
+        self.listID = listID
+        self.completed = completed
+    }
+
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Untitled reminder" : trimmed
+    }
+}
+
+enum ReminderPlanner {
+    /// Overdue and dated reminders first, undated tasks last. Completed tasks never appear.
+    static func upcoming(_ reminders: [ReminderSnapshot], limit: Int = 3) -> [ReminderSnapshot] {
+        guard limit > 0 else { return [] }
+        let active = reminders.filter { !$0.completed }
+        let dated = active.filter { $0.due != nil }.sorted {
+            ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture)
+        }
+        let undated = active.filter { $0.due == nil }.sorted {
+            $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+        }
+        return Array((dated + undated).prefix(limit))
+    }
+
+    static func dueLabel(for reminder: ReminderSnapshot, now: Date) -> String {
+        guard let due = reminder.due else { return "Anytime" }
+        if due < now { return "Overdue" }
+        if Calendar.current.isDateInToday(due) {
+            return reminder.hasTime ? "Today \(timeText(due))" : "Today"
+        }
+        if Calendar.current.isDateInTomorrow(due) { return "Tomorrow" }
+        let start = Calendar.current.startOfDay(for: now)
+        let end = Calendar.current.startOfDay(for: due)
+        let days = Calendar.current.dateComponents([.day], from: start, to: end).day ?? 99
+        if days < 7 { return weekday(due) }
+        return shortDate(due)
+    }
+
+    static func overdueCount(_ reminders: [ReminderSnapshot], now: Date) -> Int {
+        reminders.filter { !$0.completed && ($0.due.map { $0 < now } ?? false) }.count
+    }
+
+    private static let shortTime: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+    private static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        return formatter
+    }()
+    private static let weekdayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("EEE")
+        return formatter
+    }()
+    static func timeText(_ date: Date) -> String { shortTime.string(from: date) }
+    static func shortDate(_ date: Date) -> String { shortDateFormatter.string(from: date) }
+    static func weekday(_ date: Date) -> String { weekdayFormatter.string(from: date) }
 }
 
 /// Battery notifications are edge-triggered: one power-source HUD per transition, one low warning

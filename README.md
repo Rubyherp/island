@@ -38,6 +38,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 - **The sky, without opening Weather.** Current conditions, the next four hours, and a three-day
   forecast for a city you choose. The compact notch shows the temperature when it is idle, and
   calendar countdowns take priority. Celsius or Fahrenheit, cached for when you go offline.
+- **What's due, without opening Reminders.** Incomplete tasks in due-date order, with one
+  checkmark to tick them off. Overdue tasks come first; titles and due dates are never edited.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
   it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
 - **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
@@ -59,6 +61,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
 | Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, and the next event in the hover preview. Click an event to open that exact occurrence in Calendar; a configurable meeting alert can join a link when one exists. Birthdays start hidden; every calendar has a toggle. |
 | Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, precipitation chances, °C/°F, and a cached last reading when offline. |
+| Reminders | The next incomplete tasks in due-date order, with overdue tasks first. One click marks a reminder complete; titles, dates, and lists are never edited. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
@@ -115,6 +118,9 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
   **Settings → Weather**. The temperature appears beside the collapsed notch when it is idle;
   an imminent calendar event takes that space instead. Precipitation chances sit under the
   hourly and daily icons when there is a chance. Units and the city are changed in the same pane.
+- The Tasks tab shows the next incomplete reminders, overdue first. Click the circle to mark one
+  complete, or the title to open Reminders. **Settings → Reminders** controls access; the tab
+  never edits titles, due dates, or lists.
 - Scroll vertically over the music area to change volume; swipe right or left for next and
   previous. Sensitivity, direction, compact-view gestures, and haptics are all configurable.
 - In the shelf, double-click to open, single-click to select, Command-click to add or remove,
@@ -161,7 +167,7 @@ affect the wrong track.
 
 ## Permissions, plainly
 
-Island asks for exactly four things, each tied to one feature, each skippable:
+Island asks for exactly five things, each tied to one feature, each skippable:
 
 | Permission | Needed for | Without it |
 | --- | --- | --- |
@@ -169,11 +175,13 @@ Island asks for exactly four things, each tied to one feature, each skippable:
 | Audio recording | The beat-reactive visualizer | Visualizer stays still |
 | Accessibility | Replacing the system volume and brightness HUDs | macOS keeps its own bezel |
 | Calendar | The Calendar tab, its notch and preview countdown, and meeting alerts | Calendar features stay off; everything else works |
+| Reminders | The Reminders tab and ticking a task complete | Reminders features stay off; everything else works |
 
-**Settings → Now Playing → Automation access**, **Settings → Appearance → System HUD**, and
-**Settings → Calendar** each open the matching pane in Privacy & Security, so nothing has to be
-hunted for. Gestures, haptics, and the shelf need no permission at all. Weather is not a
-permission either: it uses the network, not your location — the city is typed in Settings.
+**Settings → Now Playing → Automation access**, **Settings → Appearance → System HUD**,
+**Settings → Calendar**, and **Settings → Reminders** each open the matching pane in Privacy &
+Security, so nothing has to be hunted for. Gestures, haptics, and the shelf need no permission at
+all. Weather is not a permission either: it uses the network, not your location — the city is
+typed in Settings.
 
 ## System HUD
 
@@ -257,6 +265,11 @@ longitude of the city you choose; the city name and coordinates live in the same
 preferences domain. Island never asks for or reads your device location, and the last successful
 forecast is cached locally so the tab can show it when the network is unavailable. No weather
 data is sent anywhere else.
+
+Reminders are read through EventKit when you grant access. Island reads incomplete reminder
+titles, due dates, and list names to draw the Tasks tab. Ticking one off sets only its completed
+state and completion date; Island never edits titles, due dates, or lists. No reminder data leaves
+the Mac.
 
 ## Development and checks
 

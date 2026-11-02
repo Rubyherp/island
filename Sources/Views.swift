@@ -215,6 +215,7 @@ struct IslandView: View {
                 case 3: spaceView
                 case 4: calendarView
                 case 5: weatherView
+                case 6: remindersView
                 default: focusView
                 }
             }.frame(height: 110)
@@ -228,9 +229,10 @@ struct IslandView: View {
     func tab(_ title: String, icon: String, index: Int) -> some View {
         let selected = model.tab == index
         let hovered = model.hoveredTab == index
-        let crowded = model.displayTabs.count > 5
+        let tabs = model.displayTabs.count
+        let labelSize: CGFloat = tabs > 6 ? 9.5 : (tabs > 5 ? 10.5 : 12)
         return Button { model.selectTab(index) } label: {
-            Label(title, systemImage: icon).font(.system(size: crowded ? 10.5 : 12, weight: .semibold))
+            Label(title, systemImage: icon).font(.system(size: labelSize, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).frame(height: 40)
                 .foregroundStyle(selected ? .white : (hovered ? tint : .gray))
@@ -436,5 +438,15 @@ struct IslandView: View {
                        tint: tint,
                        onSettings: { model.settingsSection = "Weather"; model.onSettings?() },
                        onRefresh: { model.refreshWeather(force: true) })
+    }
+    var remindersView: some View {
+        RemindersTabView(access: model.reminderAccess,
+                         reminders: model.reminders,
+                         error: model.reminderError,
+                         tint: tint,
+                         onRequest: { model.requestReminderAccess() },
+                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.reminders) },
+                         onOpenReminders: { model.openReminders() },
+                         onComplete: { model.completeReminder($0) })
     }
 }

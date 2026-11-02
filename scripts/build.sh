@@ -39,6 +39,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSAudioCaptureUsageDescription</key><string>Island analyzes your music player’s audio in memory to animate the beat-reactive visualizer. Audio is never saved or sent anywhere. Your microphone is not used.</string>
 <key>NSCalendarsUsageDescription</key><string>Island shows your next meeting in the notch. It reads event titles, times, and locations and never changes your calendar.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Island shows your next meeting in the notch. It reads event titles, times, and locations and never changes your calendar.</string>
+<key>NSRemindersUsageDescription</key><string>Island shows incomplete reminders and lets you mark them complete from the notch. It never edits titles, due dates, or lists.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Island shows incomplete reminders and lets you mark them complete from the notch. It never edits titles, due dates, or lists.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

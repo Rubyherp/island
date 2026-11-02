@@ -304,8 +304,9 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 2, 3], "Weather sits beside Calendar")
+        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 6, 2, 3], "Tasks sit beside Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
+        assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
         // Weather: real Open-Meteo shapes, unit conversion, current-hour filtering and labels.
         let weather = WeatherSnapshot(
@@ -343,6 +344,28 @@ struct CoreTests {
         assert(WeatherCode.symbol(82, isDay: true) == "cloud.heavyrain.fill")
         assert(WeatherCity.singapore.displayName == "Singapore")
         print("PASS: weather units, WMO icons/conditions, current-hour filtering and weekday labels")
+        // Reminders: overdue first, dated before undated, completed hidden, human due labels.
+        var noonComponents = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        noonComponents.hour = 12
+        let noon = Calendar.current.date(from: noonComponents)!
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: noon)!
+        let reminders = [
+            ReminderSnapshot(id: "undated", title: "Anytime task"),
+            ReminderSnapshot(id: "later", title: "Later", due: noon.addingTimeInterval(3 * 86_400)),
+            ReminderSnapshot(id: "today", title: "Today", due: noon.addingTimeInterval(3600), hasTime: true),
+            ReminderSnapshot(id: "overdue", title: "Overdue", due: noon.addingTimeInterval(-3600)),
+            ReminderSnapshot(id: "done", title: "Done", due: noon, completed: true)
+        ]
+        assert(ReminderPlanner.upcoming(reminders, limit: 3).map(\.id) == ["overdue", "today", "later"],
+               "Overdue and dated reminders come first; completed tasks stay hidden")
+        assert(ReminderPlanner.upcoming(reminders, limit: 4).last?.id == "undated")
+        assert(ReminderPlanner.overdueCount(reminders, now: noon) == 1)
+        assert(ReminderPlanner.dueLabel(for: reminders[3], now: noon) == "Overdue")
+        assert(ReminderPlanner.dueLabel(for: reminders[2], now: noon).hasPrefix("Today"))
+        assert(ReminderPlanner.dueLabel(for: ReminderSnapshot(id: "tomorrow", title: "Tomorrow", due: tomorrow), now: noon) == "Tomorrow")
+        assert(ReminderPlanner.dueLabel(for: reminders[0], now: noon) == "Anytime")
+        assert(ReminderSnapshot(id: "blank", title: "  ").displayTitle == "Untitled reminder")
+        print("PASS: reminder ordering, overdue count, due labels and completed filtering")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")

@@ -11,6 +11,9 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **Reminders.** A Tasks tab reads incomplete Apple Reminders, puts overdue and dated tasks first,
+  and lets you mark one complete from the notch. It never edits titles, due dates, or lists. The
+  unified tab strip now migrates Tasks in beside Weather without reordering existing tabs.
 - **Weather.** A Weather tab shows current conditions, the next four hours, and a three-day
   forecast for a city chosen in Settings. The collapsed notch carries the current temperature
   unless a calendar countdown needs the space. Precipitation chances appear under the hourly and

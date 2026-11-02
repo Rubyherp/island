@@ -1,0 +1,316 @@
+import AppKit
+import EventKit
+import SwiftUI
+
+/// Read/write EventKit bridge for Reminders. The only mutation is completing a reminder the user
+/// ticked in the notch; titles, dates and lists are never edited.
+final class ReminderStore: ObservableObject {
+    @Published private(set) var reminders: [ReminderSnapshot] = []
+    @Published private(set) var access: ReminderAccess = .notDetermined
+    @Published private(set) var error = ""
+    var onChange: (() -> Void)?
+
+    private let store = EKEventStore()
+    private let queue = DispatchQueue(label: "local.island.reminders", qos: .utility)
+    private var observer: NSObjectProtocol?
+    private var objects: [String: EKReminder] = [:]
+    private var refreshing = false
+    private var lastRefresh = Date.distantPast
+
+    init() {
+        access = Self.access(for: EKEventStore.authorizationStatus(for: .reminder))
+        observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            self?.refresh(force: true)
+        }
+        if access == .granted {
+            #if !ISLAND_LAYOUT_TESTS
+            refresh(force: true)
+            #endif
+        }
+    }
+    deinit { stop() }
+
+    private static func access(for status: EKAuthorizationStatus) -> ReminderAccess {
+        switch status {
+        case .fullAccess: return .granted
+        case .notDetermined: return .notDetermined
+        case .denied, .restricted, .writeOnly: return .denied
+        @unknown default: return .denied
+        }
+    }
+
+    func refreshAccess() {
+        let current = Self.access(for: EKEventStore.authorizationStatus(for: .reminder))
+        guard current != access else { return }
+        access = current
+        if current == .granted {
+            refresh(force: true)
+        } else {
+            reminders = []
+            objects = [:]
+        }
+        onChange?()
+    }
+
+    func request() {
+        guard access == .notDetermined else { refreshAccess(); return }
+        store.requestFullAccessToReminders { [weak self] granted, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.access = granted ? .granted : .denied
+                self.error = error?.localizedDescription ?? ""
+                if granted { self.refresh(force: true) } else { self.reminders = []; self.objects = [:] }
+                self.onChange?()
+            }
+        }
+    }
+
+    func refresh(force: Bool = false) {
+        refreshAccess()
+        guard access == .granted, !refreshing, force || Date().timeIntervalSince(lastRefresh) > 20 else { return }
+        refreshing = true
+        let store = self.store
+        queue.async { [weak self] in
+            let predicate = store.predicateForReminders(in: nil)
+            store.fetchReminders(matching: predicate) { [weak self] fetched in
+                let all = (fetched ?? []).compactMap { $0 }.filter { !$0.isCompleted }
+                let snapshots = all.map(Self.snapshot)
+                var objects: [String: EKReminder] = [:]
+                for reminder in all { objects[Self.identifier(reminder)] = reminder }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.refreshing = false
+                    self.lastRefresh = Date()
+                    self.error = ""
+                    if self.reminders != snapshots { self.reminders = snapshots }
+                    self.objects = objects
+                    self.onChange?()
+                }
+            }
+        }
+    }
+
+    /// Returns false when the reminder disappeared or EventKit could not save it.
+    @discardableResult
+    func complete(_ reminder: ReminderSnapshot) -> Bool {
+        guard access == .granted else { return false }
+        guard let object = objects[reminder.id] else {
+            refresh(force: true)
+            return false
+        }
+        object.isCompleted = true
+        object.completionDate = Date()
+        do {
+            try store.save(object, commit: true)
+            objects.removeValue(forKey: reminder.id)
+            reminders.removeAll { $0.id == reminder.id }
+            error = ""
+            onChange?()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            onChange?()
+            return false
+        }
+    }
+
+    func stop() {
+        if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
+    }
+
+    static func openReminders() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.reminders") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        } else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Reminders.app"))
+        }
+    }
+
+    private static func identifier(_ reminder: EKReminder) -> String {
+        reminder.calendarItemIdentifier
+    }
+
+    private static func snapshot(_ reminder: EKReminder) -> ReminderSnapshot {
+        let components = reminder.dueDateComponents
+        let due = components.flatMap { Calendar.current.date(from: $0) }
+        return ReminderSnapshot(
+            id: identifier(reminder),
+            title: reminder.title ?? "",
+            due: due,
+            hasTime: components?.hour != nil || components?.minute != nil,
+            listName: reminder.calendar?.title ?? "",
+            listID: reminder.calendar?.calendarIdentifier ?? "",
+            completed: reminder.isCompleted)
+    }
+}
+
+struct RemindersTabView: View {
+    let access: ReminderAccess
+    let reminders: [ReminderSnapshot]
+    let error: String
+    let tint: Color
+    let onRequest: () -> Void
+    let onOpenSettings: () -> Void
+    let onOpenReminders: () -> Void
+    let onComplete: (ReminderSnapshot) -> Void
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    let overdue = ReminderPlanner.overdueCount(reminders, now: context.date)
+                    Text(overdue > 0 ? "\(overdue) OVERDUE" : "UP NEXT")
+                        .font(.system(size: 8, weight: .semibold)).tracking(1.8)
+                        .foregroundStyle(overdue > 0 ? .orange : .gray)
+                }
+                Spacer()
+                Button(action: onOpenReminders) {
+                    HStack(spacing: 3) {
+                        Text("Open Reminders")
+                        Image(systemName: "arrow.up.right").font(.system(size: 7))
+                    }.font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
+                }.buttonStyle(.plain).help("Open Reminders").accessibilityLabel("Open Reminders")
+            }.frame(height: 14)
+
+            Group {
+                switch access {
+                case .granted:
+                    grantedBody
+                case .notDetermined:
+                    permissionBody(title: "Your reminders, at a glance.",
+                                   detail: "Island shows incomplete reminders and lets you tick them off. It never edits titles or due dates.",
+                                   button: "Connect Reminders", action: onRequest)
+                case .denied:
+                    permissionBody(title: "Reminders access is off.",
+                                   detail: "Allow Island under Privacy & Security → Reminders.",
+                                   button: "Open Settings", action: onOpenSettings)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private var grantedBody: some View {
+        if reminders.isEmpty {
+            emptyState(error.isEmpty ? "All clear." : "Couldn’t read reminders.",
+                       error.isEmpty ? "Nothing incomplete right now." : error)
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(spacing: 3) {
+                    ForEach(ReminderPlanner.upcoming(reminders, limit: 3)) { reminder in
+                        ReminderRow(reminder: reminder, now: context.date, tint: tint,
+                                    onOpen: onOpenReminders, onComplete: onComplete)
+                    }
+                }
+            }
+        }
+    }
+
+    private func emptyState(_ title: String, _ detail: String) -> some View {
+        VStack(spacing: 3) {
+            Text(title).font(.system(size: 12, weight: .medium))
+            Text(detail).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(2)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func permissionBody(title: String, detail: String, button: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checklist").font(.system(size: 24)).foregroundStyle(tint).frame(width: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Text(detail).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button(button, action: action)
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold))
+                .padding(.horizontal, 12).frame(height: 25)
+                .background(tint.opacity(0.16), in: Capsule()).foregroundStyle(tint)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct ReminderRow: View {
+    let reminder: ReminderSnapshot
+    let now: Date
+    let tint: Color
+    let onOpen: () -> Void
+    let onComplete: (ReminderSnapshot) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { onComplete(reminder) } label: {
+                Image(systemName: "circle").font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(tint).frame(width: 22, height: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .help("Mark \(reminder.displayTitle) complete")
+                .accessibilityLabel("Complete \(reminder.displayTitle)")
+
+            Button(action: onOpen) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(reminder.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        HStack(spacing: 5) {
+                            Text(ReminderPlanner.dueLabel(for: reminder, now: now))
+                                .foregroundStyle(ReminderPlanner.dueLabel(for: reminder, now: now) == "Overdue" ? .orange : .gray)
+                            if !reminder.listName.isEmpty {
+                                Text("·").foregroundStyle(.gray)
+                                Text(reminder.listName).foregroundStyle(.gray).lineLimit(1)
+                            }
+                        }.font(.system(size: 8.5))
+                    }
+                    Spacer(minLength: 2)
+                    Image(systemName: "arrow.up.right").font(.system(size: 8)).foregroundStyle(.gray)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .help("Open \(reminder.displayTitle) in Reminders")
+                .accessibilityLabel("\(reminder.displayTitle), \(ReminderPlanner.dueLabel(for: reminder, now: now))")
+        }
+        .padding(.horizontal, 7).frame(height: 27)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+extension SettingsView {
+    var reminderGrantDetail: String {
+        switch model.reminderAccess {
+        case .granted: return "Granted. Island reads incomplete reminders and can mark one complete."
+        case .notDetermined: return "Island has not asked yet. It can read and complete reminders."
+        case .denied: return "Off in System Settings → Privacy & Security → Reminders."
+        }
+    }
+
+    var reminderGrantButton: String {
+        switch model.reminderAccess {
+        case .granted: return "Refresh"
+        case .notDetermined: return "Connect Reminders"
+        case .denied: return "Open Settings"
+        }
+    }
+
+    var reminderSummary: String {
+        guard model.reminderAccess == .granted else { return "Connect Reminders to see what's due." }
+        if model.reminders.isEmpty { return "Nothing incomplete right now." }
+        let count = model.reminders.count
+        return "\(count) incomplete reminder\(count == 1 ? "" : "s")."
+    }
+
+    var reminderSettings: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            card("REMINDERS ACCESS") {
+                row("Access", detail: reminderGrantDetail) {
+                    Button(reminderGrantButton) { model.requestReminderAccess() }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                }
+                Divider()
+                info("checkmark.circle", "Tick one off", "Completing a reminder in the tab marks it complete in Reminders. Island never edits titles, due dates, or lists.")
+            }
+            card("WHAT IT READS") {
+                info("checklist", "Incomplete reminders", reminderSummary)
+                Divider()
+                info("hand.raised.fill", "Only when you ask", "Island reads reminders in the background so the tab stays current. No reminder data leaves the Mac.")
+            }
+            if !model.reminderError.isEmpty {
+                Text(model.reminderError).font(.system(size: 10)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
