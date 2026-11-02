@@ -11,6 +11,10 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **Weather.** A Weather tab shows current conditions, the next four hours, and a three-day
+  forecast for a city chosen in Settings. The collapsed notch carries the current temperature
+  unless a calendar countdown needs the space. Celsius/Fahrenheit, cached last reading, and
+  Open-Meteo as the only data source — no location permission and no account.
 - **HUD pack.** Charging, on-battery, 20%/10% low-battery, and Bluetooth connect/disconnect
   overlays join volume, mute, and brightness. Bluetooth route changes collapse into one HUD
   instead of also posting a “Sound output changed” card, and a handled key's release is consumed

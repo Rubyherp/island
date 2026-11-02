@@ -97,17 +97,17 @@ struct IslandView: View {
                 HStack(spacing: 0) {
                     Button { model.openTab(model.compactPrimaryTab) } label: {
                         compactLeading.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : "Open Island")))
+                    }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
                     Color.clear.frame(width: model.nativeNotchWidth).allowsHitTesting(false)
                     Button { model.openTab(model.compactSecondaryTab) } label: {
                         compactTrailing.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : "Open Island"))))
+                    }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }
             } else if !model.hasNotch {
                 HStack {
-                    Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.frame(width: 32, height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : "Open Island")))
+                    Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.frame(width: 32, height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
                     Spacer(minLength: 0)
-                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : "Open Island"))))
+                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }.padding(.horizontal, 10)
             }
         }.frame(width: model.compactWidth, height: model.topInset)
@@ -119,6 +119,9 @@ struct IslandView: View {
         } else if model.showsCalendarActivity {
             Image(systemName: "calendar").font(.system(size: 12, weight: .medium))
                 .foregroundStyle(model.calendarUrgent ? .orange : tint).frame(width: 25)
+        } else if model.showsWeatherActivity {
+            Image(systemName: model.weatherSymbol).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(tint).frame(width: 25)
         } else {
             Image(systemName: model.awakeUntil != nil ? "cup.and.saucer.fill" : "waveform")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
@@ -140,6 +143,9 @@ struct IslandView: View {
         } else if model.showsCalendarActivity {
             Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit().foregroundStyle(tint).frame(width: 25)
+        } else if model.showsWeatherActivity {
+            Text(model.weatherTemperatureText).font(.system(size: 9, weight: .semibold, design: .rounded))
+                .monospacedDigit().foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
         } else {
             Image(systemName: model.charging ? "bolt.fill" : (prefs.theme.motif == .catEars ? "pawprint.fill" : "circle.fill"))
                 .font(.system(size: prefs.theme.motif == .catEars && !model.charging ? 9 : 8))
@@ -208,6 +214,7 @@ struct IslandView: View {
                 case 2: shelfView
                 case 3: spaceView
                 case 4: calendarView
+                case 5: weatherView
                 default: focusView
                 }
             }.frame(height: 110)
@@ -221,8 +228,10 @@ struct IslandView: View {
     func tab(_ title: String, icon: String, index: Int) -> some View {
         let selected = model.tab == index
         let hovered = model.hoveredTab == index
+        let crowded = model.displayTabs.count > 5
         return Button { model.selectTab(index) } label: {
-            Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
+            Label(title, systemImage: icon).font(.system(size: crowded ? 10.5 : 12, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).frame(height: 40)
                 .foregroundStyle(selected ? .white : (hovered ? tint : .gray))
                 .background(selected ? Color.white.opacity(0.14) : (hovered ? tint.opacity(0.12) : .clear), in: RoundedRectangle(cornerRadius: 9))
@@ -418,5 +427,13 @@ struct IslandView: View {
                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.calendars) },
                         onOpenCalendar: { model.openCalendar() },
                         onJoin: { model.openMeeting($0) })
+    }
+    var weatherView: some View {
+        WeatherTabView(snapshot: model.weather,
+                       status: model.weatherStatus,
+                       unit: WeatherUnit(rawValue: prefs.weatherUnit) ?? .celsius,
+                       tint: tint,
+                       onSettings: { model.settingsSection = "Weather"; model.onSettings?() },
+                       onRefresh: { model.refreshWeather(force: true) })
     }
 }

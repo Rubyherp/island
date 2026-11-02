@@ -34,6 +34,9 @@ final class Preferences: ObservableObject {
     @Published var calendarCompact: Bool { didSet { save() } }
     @Published var calendarAlerts: Bool { didSet { save() } }
     @Published var hiddenCalendarIDs: [String] { didSet { save() } }
+    @Published var weatherCity: WeatherCity { didSet { save() } }
+    @Published var weatherUnit: String { didSet { save() } }
+    @Published var weatherCompact: Bool { didSet { save() } }
     @Published var instantClose: Bool { didSet { save() } }
     @Published var visualizerStyle: String { didSet { save() } }
     @Published var focusPresets: [FocusPreset] { didSet { save() } }
@@ -75,6 +78,18 @@ final class Preferences: ObservableObject {
             store.set(order, forKey: "tabOrder")
             store.set(true, forKey: "calendarTabV1")
         }
+        // Weather joins beside Calendar once. The flag preserves a later "hide Weather" choice.
+        if !store.bool(forKey: "weatherTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.weather.rawValue) { tabs.append(IslandTab.weather.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.weather.rawValue) {
+                order.insert(IslandTab.weather.rawValue, at: min(3, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "weatherTabV1")
+        }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
@@ -90,6 +105,10 @@ final class Preferences: ObservableObject {
         calendarCompact = store.bool(forKey: "calendarCompact")
         calendarAlerts = store.bool(forKey: "calendarAlerts")
         hiddenCalendarIDs = store.stringArray(forKey: "hiddenCalendarIDs") ?? []
+        store.register(defaults: ["weatherUnit": WeatherUnit.celsius.rawValue, "weatherCompact": true])
+        weatherCity = store.data(forKey: "weatherCity").flatMap { try? JSONDecoder().decode(WeatherCity.self, from: $0) } ?? .singapore
+        weatherUnit = store.string(forKey: "weatherUnit") ?? WeatherUnit.celsius.rawValue
+        weatherCompact = store.bool(forKey: "weatherCompact")
         store.register(defaults: ["instantClose": true, "visualizerStyle": "Bars"])
         instantClose = store.bool(forKey: "instantClose")
         visualizerStyle = store.string(forKey: "visualizerStyle") ?? "Bars"
@@ -159,6 +178,9 @@ final class Preferences: ObservableObject {
         store.set(calendarCompact, forKey: "calendarCompact")
         store.set(calendarAlerts, forKey: "calendarAlerts")
         store.set(hiddenCalendarIDs, forKey: "hiddenCalendarIDs")
+        store.set(weatherUnit, forKey: "weatherUnit")
+        store.set(weatherCompact, forKey: "weatherCompact")
+        if let data = try? JSONEncoder().encode(weatherCity) { store.set(data, forKey: "weatherCity") }
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
@@ -184,10 +206,26 @@ final class IslandState: ObservableObject {
     @Published var compactWidth: CGFloat = 192
     @Published var nativeNotchWidth: CGFloat = 192
     var showsCalendarActivity: Bool { prefs.calendarCompact && nextEvent != nil && !calendarBadge.isEmpty }
-    var showsCompactActivity: Bool {
-        prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil || showsCalendarActivity)
+    var showsWeatherActivity: Bool {
+        prefs.weatherCompact && weather != nil && !showsCalendarActivity && awakeUntil == nil
     }
-    var idleTab: Int { showsCalendarActivity ? IslandTab.calendar.rawValue : IslandTab.space.rawValue }
+    var showsCompactActivity: Bool {
+        prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil || showsCalendarActivity || showsWeatherActivity)
+    }
+    var idleTab: Int {
+        if showsCalendarActivity { return IslandTab.calendar.rawValue }
+        if showsWeatherActivity { return IslandTab.weather.rawValue }
+        return IslandTab.space.rawValue
+    }
+    var weatherSymbol: String {
+        guard let weather else { return "cloud.sun.fill" }
+        return WeatherCode.symbol(weather.current.code, isDay: weather.current.isDay)
+    }
+    var weatherTemperatureText: String {
+        guard let weather else { return "" }
+        let unit = WeatherUnit(rawValue: prefs.weatherUnit) ?? .celsius
+        return WeatherPlanner.temperature(weather.current.temperature, unit: unit)
+    }
     var compactPrimaryTab: Int {
         if playing { return IslandTab.music.rawValue }
         if session.hasActivity { return IslandTab.focus.rawValue }
@@ -244,6 +282,14 @@ final class IslandState: ObservableObject {
     @Published var peekEvent: CalendarEventSnapshot?
     @Published var calendarBadge = ""
     var alertedEvents = Set<String>()
+    @Published var weather: WeatherSnapshot?
+    @Published var weatherStatus: WeatherStatus = .idle
+    @Published var weatherQuery = ""
+    @Published var weatherResults: [WeatherCity] = []
+    @Published var weatherSearching = false
+    @Published var weatherError = ""
+    let weatherClient = WeatherClient()
+    var weatherTimer: Timer?
     @Published var files: [URL] = []
     @Published var shelfSelection = Set<URL>()
     var shelfAnchor: URL?
@@ -336,6 +382,18 @@ final class IslandState: ObservableObject {
             }
         }
         bluetooth.start()
+        if let data = prefs.store.data(forKey: "weatherCache"),
+           let cached = try? JSONDecoder().decode(WeatherSnapshot.self, from: data) {
+            weather = cached
+            weatherStatus = .ready(cached.fetchedAt)
+        }
+        weatherQuery = prefs.weatherCity.name
+        #if !ISLAND_LAYOUT_TESTS
+        refreshWeather()
+        let weatherTimer = Timer(timeInterval: 20 * 60, repeats: true) { [weak self] _ in self?.refreshWeather() }
+        self.weatherTimer = weatherTimer
+        RunLoop.main.add(weatherTimer, forMode: .common)
+        #endif
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
         if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
@@ -751,6 +809,71 @@ final class IslandState: ObservableObject {
         else { notice = "Couldn’t enable Keep Awake." }
     }
     func stopAwake() { awakeService.stop(); awakeUntil = nil; awakeMinutes = 0 }
+    var weatherStatusText: String {
+        switch weatherStatus {
+        case .idle: return "Weather has not loaded yet."
+        case .loading: return "Updating…"
+        case .ready(let date):
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "HH:mm"
+            return "Updated \(formatter.string(from: date))"
+        case .failed(let message): return message
+        }
+    }
+    func refreshWeather(force: Bool = false) {
+        guard !weatherStatus.isLoading else { return }
+        weatherStatus = .loading
+        weatherError = ""
+        weatherClient.fetch(prefs.weatherCity) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let snapshot):
+                    self.weather = snapshot
+                    self.weatherStatus = .ready(snapshot.fetchedAt)
+                    self.weatherError = ""
+                    if let data = try? JSONEncoder().encode(snapshot) {
+                        self.prefs.store.set(data, forKey: "weatherCache")
+                    }
+                case .failure(let error):
+                    self.weatherStatus = .failed(error.localizedDescription)
+                    self.weatherError = error.localizedDescription
+                }
+            }
+        }
+    }
+    func searchWeather() {
+        let query = weatherQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { weatherError = "Type a city first."; return }
+        guard !weatherSearching else { return }
+        weatherSearching = true
+        weatherError = ""
+        weatherClient.search(query) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.weatherSearching = false
+                switch result {
+                case .success(let cities):
+                    self.weatherResults = cities
+                    if cities.isEmpty { self.weatherError = "No places found. Try a broader name." }
+                case .failure(let error):
+                    self.weatherResults = []
+                    self.weatherError = error.localizedDescription
+                }
+            }
+        }
+    }
+    func selectWeatherCity(_ city: WeatherCity) {
+        prefs.weatherCity = city
+        weatherQuery = city.name
+        weatherResults = []
+        weatherError = ""
+        weather = nil
+        prefs.store.removeObject(forKey: "weatherCache")
+        weatherStatus = .idle
+        refreshWeather()
+    }
     func shutdown() {
         if let powerSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), powerSource, .commonModes); CFRunLoopSourceInvalidate(powerSource) }
         powerSource = nil
@@ -758,6 +881,7 @@ final class IslandState: ObservableObject {
         audioOutputs.stop()
         bluetooth.stop()
         calendar.stop()
+        weatherTimer?.invalidate()
         spectrum.stop()
         persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }

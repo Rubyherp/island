@@ -14,6 +14,7 @@ struct SettingsView: View {
         ("Layout", "square.grid.2x2.fill", .indigo),
         ("Now Playing", "music.note", .pink),
         ("Calendar", "calendar", .red),
+        ("Weather", "cloud.sun.fill", .teal),
         ("Gestures", "hand.draw.fill", .cyan),
         ("Haptics", "waveform.path", .orange),
         ("Focus & Shelf", "square.stack.3d.up.fill", .green)
@@ -86,6 +87,7 @@ struct SettingsView: View {
         case "Layout": return "Your controls, in your order."
         case "Now Playing": return "Your music, always within reach."
         case "Calendar": return "What's next, without leaving the notch."
+        case "Weather": return "Your sky, without leaving the notch."
         case "Gestures": return "A swipe, a scroll, and you're in control."
         case "Haptics": return "Subtle feedback you can feel."
         case "Focus & Shelf": return "Keep your time and your files close."
@@ -285,6 +287,8 @@ struct SettingsView: View {
                 Divider()
                 info("clock", "Next three events", calendarSummary)
             }
+        case "Weather":
+            weatherSettings
         case "Gestures":
             card("MUSIC CONTROLS") {
                 toggle("Scroll to adjust volume", detail: "Two fingers up or down over the music area.", value: $prefs.scrollVolume)
