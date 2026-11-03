@@ -628,6 +628,8 @@ struct ClipboardTabView: View {
     let tint: Color
     let onToggle: () -> Void
 
+    @State private var copied: UUID?
+
     private var entries: [ClipboardEntry] { store.entries }
 
     var body: some View {
@@ -648,10 +650,14 @@ struct ClipboardTabView: View {
                     Text("Recording. Anything you copy appears here.").font(.system(size: 9)).foregroundStyle(.gray)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(entries) { entry in
-                            row(entry)
+                // Ticked so "4m ago" ages while the panel is open instead of
+                // freezing at whatever it said when the list was drawn.
+                TimelineView(.periodic(from: .now, by: 20)) { _ in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(entries) { entry in
+                                row(entry)
+                            }
                         }
                     }
                 }
@@ -666,23 +672,31 @@ struct ClipboardTabView: View {
     }
 
     private func row(_ entry: ClipboardEntry) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.preview).font(.system(size: 10.5)).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 7) {
+            Text(entry.preview)
+                .font(.system(size: 10.5))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { copy(entry) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(entry.preview)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { copy(entry) }
+                .help("Click to copy")
+
+            if copied == entry.id {
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(tint)
+            } else {
                 Text(stamp(entry.date)).font(.system(size: 8.5)).foregroundStyle(.gray)
+                    .fixedSize()
             }
-            .contentShape(Rectangle())
-            .onTapGesture { store.copy(entry) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(entry.preview)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { store.copy(entry) }
-            .help("Click to copy")
 
             Button { store.togglePin(entry) } label: {
                 Image(systemName: entry.pinned ? "pin.fill" : "pin")
-                    .font(.system(size: 9, weight: .semibold)).frame(width: 15, height: 15)
+                    .font(.system(size: 9, weight: .semibold)).frame(width: 14, height: 14)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -692,15 +706,26 @@ struct ClipboardTabView: View {
 
             Button { store.remove(entry) } label: {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-                    .frame(width: 15, height: 15).contentShape(Rectangle())
+                    .frame(width: 14, height: 14).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.gray)
             .help("Delete")
             .accessibilityLabel("Delete")
         }
-        .padding(5)
-        .background(entry.pinned ? tint.opacity(0.10) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 6)
+        .frame(height: 26)
+        .background(entry.pinned ? tint.opacity(0.10) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    /// Copying shows a tick in place of the age for a moment: the pasteboard
+    /// changing is invisible from here, so the row has to say it happened.
+    private func copy(_ entry: ClipboardEntry) {
+        store.copy(entry)
+        copied = entry.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if copied == entry.id { copied = nil }
+        }
     }
 
     private func stamp(_ date: Date) -> String {
