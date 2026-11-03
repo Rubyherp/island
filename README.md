@@ -290,6 +290,7 @@ the Mac.
 ./scripts/test.sh
 ./scripts/test-layout.sh
 ./scripts/test-mixer.sh
+./scripts/test-weather.sh
 ./scripts/build.sh /private/tmp/island-build/Island.app
 
 # Optional Firefox checks (Node.js and Python 3 are test-only dependencies):
