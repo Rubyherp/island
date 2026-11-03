@@ -153,7 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if event.keyCode == 49 { self.model.previewSelection(); return nil }
                 if event.keyCode == 0, event.modifierFlags.contains(.command) { self.model.shelfSelection = Set(self.model.files); return nil }
             }
-            if event.keyCode == 53, event.window === self?.panel { self?.collapse(); return nil }
+            if event.keyCode == 53, event.window === self?.panel {
+                if self?.model.showingSections == true { self?.model.showingSections = false; return nil }
+                self?.collapse(); return nil
+            }
             return event
         }
         model.$dropTarget.removeDuplicates().sink { [weak self] targeted in
@@ -191,7 +194,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch presentation {
         case .compact: w = model.compactWidth; h = model.topInset
         case .preview: w = prefs.previewWidth; h = model.topInset + 116
-        case .full: w = prefs.fullWidth; h = model.topInset + bodyHeight
+        case .full:
+            // The corner controls hang outside the island, in a transparent
+            // margin the window owns so they are not clipped.
+            w = prefs.fullWidth + (prefs.cornerControls ? CornerLayout.gutter * 2 : 0)
+            h = model.topInset + bodyHeight
         }
         return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
     }
@@ -218,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.transition == revision else { return }
             self.panel.setFrame(self.frame(presentation: presentation), display: true)
             self.model.contentVisible = presentation != .compact
+            if presentation == .compact { self.model.resetToDefaultTab() }
         }
         activityPresenter.position(below: frame(presentation: presentation))
         if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }

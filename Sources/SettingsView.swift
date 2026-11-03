@@ -317,7 +317,7 @@ struct SettingsView: View {
                 Divider()
                 toggle("Reverse track swipes", detail: "Flip the left/right mapping.", value: $prefs.reverseTracks)
             }
-            Text("Gestures work only over Island. Shelf, notes, and Settings keep their normal scrolling. Momentum is ignored, with one track change per swipe.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("Gestures work only over Island. Shelf and Settings keep their normal scrolling. Momentum is ignored, with one track change per swipe.").font(.system(size: 11)).foregroundStyle(.secondary)
         case "Haptics":
             card("TRACKPAD FEEDBACK") {
                 toggle("Enable haptics", detail: "Feel feedback on a compatible Force Touch trackpad.", value: $prefs.hapticsEnabled)
@@ -366,6 +366,8 @@ struct SettingsView: View {
                 toggle("Small hover preview", detail: "Hover for playback, volume, and sound output. Hover over expand for the full panel.", value: $prefs.hoverPreview)
                 Divider()
                 toggle("Switch tabs on hover", detail: "Pause over a tab or the preview expand button to open it.", value: $prefs.hoverTabs)
+                Divider()
+                toggle("Corner controls", detail: "Four round buttons beside the panel: sections, pin, collapse, and settings. Top-left opens the section gallery.", value: $prefs.cornerControls)
                 Divider()
                 seconds("Opening delay", value: $prefs.openDelay, range: 0...0.6)
                 Divider()

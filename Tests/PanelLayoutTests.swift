@@ -10,8 +10,8 @@ struct PanelLayoutTests {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let prefs = Preferences(store: store)
-        assert(prefs.visibleTabs == [0, 1, 2, 3, 4, 5, 6], "Calendar, Weather and Tasks are visible on a fresh install")
-        assert(prefs.tabOrder == [0, 1, 4, 5, 6, 2, 3], "Calendar, Weather and Tasks sit between Music and Shelf")
+        assert(prefs.visibleTabs == [0, 1, 2, 4, 5, 6], "Calendar, Weather and Tasks are visible on a fresh install")
+        assert(prefs.tabOrder == [0, 1, 4, 5, 6, 2], "Calendar, Weather and Tasks sit between Music and Shelf")
         // HUD pack: bars carry levels, messages carry device/status text, warnings get their own tint.
         assert(HUDKind.volume(50, muted: false).showsBar && HUDKind.brightness(50).showsBar)
         assert(HUDKind.battery(42, charging: true).showsBar && HUDKind.battery(42, charging: false).level == 42)
@@ -87,7 +87,7 @@ struct PanelLayoutTests {
         change(false, animated: false)
         for _ in 0..<8 { change(true, animated: true); change(false, animated: true) }
         // Publishing changes while collapsed must not grow the window again.
-        model.tab = 3; model.note = "Layout test"; model.battery = 57
+        model.tab = IslandTab.shelf.rawValue; model.battery = 57
         drain(); verify(compact, "Collapsed after state updates")
         // The Calendar and Weather tabs must lay out inside the same fixed body as the others.
         model.tab = IslandTab.calendar.rawValue
@@ -206,16 +206,18 @@ struct PanelLayoutTests {
                 drain(0.08); verify(rect, "Three-state transition \(mode)")
             }
         }
-        prefs.controlOrder = QuickControl.normalizedOrder(["notes", "output", "volume"])
+        prefs.controlOrder = QuickControl.normalizedOrder(["focus", "output", "volume"])
         prefs.hiddenControls = ["focus", "awake"]
         prefs.visibleTabs = [1, 2]; prefs.hoverPreview = false
         prefs.previewWidth = 320; prefs.fullWidth = 600
         let layoutPrefs = Preferences(store: store)
-        assert(layoutPrefs.controls.map(\.rawValue) == ["notes", "output", "volume", "shortcuts"])
+        assert(layoutPrefs.controls.map(\.rawValue) == ["output", "volume", "shortcuts"])
         assert(layoutPrefs.visibleTabs == [1, 2] && !layoutPrefs.hoverPreview)
         assert(layoutPrefs.previewWidth == 320 && layoutPrefs.fullWidth == 600)
-        model.tab = 0; assert(model.displayTabs == [0, 1, 2])
-        model.selectTab(1); assert(model.displayTabs == [1, 2])
+        model.tab = 0
+        assert(model.displayTabs == [1, 2], "A section outside the strip is never slotted into it")
+        assert(!model.showsTabStrip, "No strip while a hidden section is open")
+        model.selectTab(1); assert(model.displayTabs == [1, 2] && model.showsTabStrip)
         prefs.hiddenControls = []
         prefs.fullWidth = 480
         model.presentation = .full; model.contentVisible = true
@@ -372,9 +374,41 @@ struct PanelLayoutTests {
         legacy.set([0, 1, 2, 3], forKey: "visibleTabs")
         legacy.set([0, 1, 2, 3], forKey: "tabOrder")
         let migrated = Preferences(store: legacy)
-        assert(migrated.visibleTabs == [0, 1, 2, 3, 4, 5, 6] && migrated.tabOrder == [0, 1, 4, 5, 6, 2, 3])
+        assert(migrated.visibleTabs == [0, 1, 2, 4, 5, 6] && migrated.tabOrder == [0, 1, 4, 5, 6, 2],
+               "A legacy Space choice is dropped on load")
         legacy.removePersistentDomain(forName: legacySuite)
         print("PASS: old tab preferences migrate Calendar, Weather and Tasks in once, without reordering the rest")
+        // Corner controls: the gallery dies with the panel, and the toggle persists.
+        assert(prefs.cornerControls, "Corner controls are on for a fresh install")
+        model.expanded = true
+        model.showingSections = true
+        model.expanded = false
+        assert(!model.showingSections, "Collapsing the panel closes the gallery")
+        model.showingSections = true
+        model.selectTab(IslandTab.calendar.rawValue)
+        assert(!model.showingSections, "Choosing a section closes the gallery")
+        // Hiding tabs governs the strip only; the gallery always lists every section.
+        prefs.visibleTabs = [1, 2]
+        model.tab = 1
+        assert(model.sectionGalleryTabs.count == IslandTab.allCases.count,
+               "The gallery lists every section whatever the strip shows")
+        assert(model.sectionGalleryTabs == prefs.tabOrder, "The gallery follows the user's section order")
+        assert(!model.displayTabs.contains(IslandTab.focus.rawValue), "The strip still honours hidden tabs")
+        assert(model.showsTabStrip, "A visible section keeps its strip")
+        model.tab = IslandTab.focus.rawValue
+        assert(!model.showsTabStrip, "A hidden section opens without a strip and takes its room")
+        // Closing or quitting returns the panel to the section it starts on.
+        assert(model.defaultTab == model.displayTabs.first, "The default section is the strip's first")
+        model.showingSections = true
+        model.resetToDefaultTab()
+        assert(model.tab == model.defaultTab && !model.showingSections,
+               "Resetting returns to the default section and closes the gallery")
+        model.tab = 1
+        prefs.visibleTabs = IslandTab.all
+        prefs.cornerControls = false
+        assert(!Preferences(store: prefs.store).cornerControls, "Turning corner controls off persists")
+        prefs.cornerControls = true
+        print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, resets to the default section, toggle persists")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

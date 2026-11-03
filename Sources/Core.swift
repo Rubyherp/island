@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 enum IslandPresentation: Int { case compact, preview, full }
 
@@ -6,14 +7,15 @@ enum IslandPresentation: Int { case compact, preview, full }
 /// Weather and Reminders are appended rather than inserted, so preferences written before they
 /// existed still describe the same tabs; only their positions in the default strip are new.
 enum IslandTab: Int, CaseIterable {
-    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4, weather = 5, reminders = 6
+    // Raw 3 belonged to the retired Space tab. Keep the gap: persisted tab
+    // choices reference these numbers, so a later tab must never reuse it.
+    case focus = 0, music = 1, shelf = 2, calendar = 4, weather = 5, reminders = 6
 
     var title: String {
         switch self {
         case .focus: return "Focus"
         case .music: return "Music"
         case .shelf: return "Shelf"
-        case .space: return "Space"
         case .calendar: return "Calendar"
         case .weather: return "Weather"
         case .reminders: return "Tasks"
@@ -24,7 +26,6 @@ enum IslandTab: Int, CaseIterable {
         case .focus: return "timer"
         case .music: return "waveform"
         case .shelf: return "tray"
-        case .space: return "square.and.pencil"
         case .calendar: return "calendar"
         case .weather: return "cloud.sun.fill"
         case .reminders: return "checklist"
@@ -32,7 +33,96 @@ enum IslandTab: Int, CaseIterable {
     }
     static var all: [Int] { allCases.map(\.rawValue) }
     /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
-    static let defaultOrder = [0, 1, 4, 5, 6, 2, 3]
+    static let defaultOrder = [0, 1, 4, 5, 6, 2]
+}
+
+/// The four round controls that hang beside the expanded panel, one per corner.
+/// The geometry lives here, away from the window, so placement and hit testing
+/// are asserted by `test.sh` without a display.
+enum CornerSlot: Int, CaseIterable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var isLeading: Bool { self == .topLeading || self == .bottomLeading }
+    var isTop: Bool { self == .topLeading || self == .topTrailing }
+}
+
+/// What a corner does. The top-left opens the section gallery; the other three
+/// take over the header buttons they sit beside.
+enum CornerAction: Int, CaseIterable {
+    case sections, pin, collapse, settings
+
+    static func action(for slot: CornerSlot) -> CornerAction {
+        switch slot {
+        case .topLeading: return .sections
+        case .topTrailing: return .pin
+        case .bottomLeading: return .collapse
+        case .bottomTrailing: return .settings
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .sections: return "Sections"
+        case .pin: return "Pin Island open"
+        case .collapse: return "Collapse Island"
+        case .settings: return "Settings"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sections: return "square.grid.2x2"
+        case .pin: return "pin"
+        case .collapse: return "chevron.down"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+enum CornerLayout {
+    static let diameter: CGFloat = 44
+    /// Space between a circle and the black shape it hangs beside.
+    static let gap: CGFloat = 12
+    static let margin: CGFloat = 8
+    /// Transparent width the window reserves on each side so a circle can sit
+    /// outside the island without being clipped.
+    static var gutter: CGFloat { margin + diameter + gap }
+
+    static func stageWidth(islandWidth: CGFloat) -> CGFloat { islandWidth + gutter * 2 }
+
+    static func center(_ slot: CornerSlot, stage: CGSize, topInset: CGFloat) -> CGPoint {
+        let islandHeight = stage.height - topInset
+        let x = slot.isLeading ? margin + diameter / 2 : stage.width - margin - diameter / 2
+        let y = slot.isTop ? topInset + gap + diameter / 2 : topInset + islandHeight - gap - diameter / 2
+        return CGPoint(x: x, y: y)
+    }
+
+    static func rect(_ slot: CornerSlot, stage: CGSize, topInset: CGFloat) -> CGRect {
+        let point = center(slot, stage: stage, topInset: topInset)
+        return CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2,
+                      width: diameter, height: diameter)
+    }
+
+    static func slot(at point: CGPoint, stage: CGSize, topInset: CGFloat) -> CornerSlot? {
+        CornerSlot.allCases.first { rect($0, stage: stage, topInset: topInset).contains(point) }
+    }
+
+    /// The black shape inside the stage. Every other pixel is transparent, so a
+    /// click outside it and outside every circle reaches the app behind.
+    static func islandRect(stage: CGSize, topInset: CGFloat) -> CGRect {
+        CGRect(x: gutter, y: 0, width: stage.width - gutter * 2, height: stage.height)
+    }
+
+    static func hit(_ point: CGPoint, stage: CGSize, topInset: CGFloat) -> Bool {
+        islandRect(stage: stage, topInset: topInset).contains(point)
+            || slot(at: point, stage: stage, topInset: topInset) != nil
+    }
+
+    /// The four circles never overlap the island, whatever the panel width.
+    static func clear(ofIslandAt stage: CGSize) -> Bool {
+        CornerSlot.allCases.allSatisfy { rect($0, stage: stage, topInset: 0).maxX <= gutter
+            || rect($0, stage: stage, topInset: 0).minX >= stage.width - gutter }
+    }
 }
 
 /// Privacy panes are addressed by anchor rather than by guessing the window layout.
@@ -438,7 +528,7 @@ enum ExpansionFeedback {
 }
 
 enum QuickControl: String, CaseIterable, Identifiable {
-    case volume, output, focus, awake, notes, shortcuts
+    case volume, output, focus, awake, shortcuts
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -446,7 +536,6 @@ enum QuickControl: String, CaseIterable, Identifiable {
         case .output: return "Sound output"
         case .focus: return "Focus timer"
         case .awake: return "Keep Awake"
-        case .notes: return "Quick note"
         case .shortcuts: return "Apple Shortcut"
         }
     }

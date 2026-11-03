@@ -9,6 +9,30 @@ struct IslandView: View {
     var tint: Color { prefs.color }
     var body: some View {
         GeometryReader { geometry in
+            ZStack(alignment: .top) {
+                islandSurface(width: islandWidth(in: geometry.size.width), height: geometry.size.height)
+                if model.presentation == .full && prefs.cornerControls {
+                    CornerControls(model: model, prefs: prefs, stage: geometry.size, tint: tint)
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .tint(tint)
+    }
+
+    /// The window owns a transparent margin on each side while the corner
+    /// controls are shown; the black shape keeps its width inside it, so the
+    /// notch stays where it was and the circles hang off the panel's corners.
+    private func islandWidth(in stageWidth: CGFloat) -> CGFloat {
+        model.presentation == .full && prefs.cornerControls ? prefs.fullWidth : stageWidth
+    }
+
+    /// The black shape is sized explicitly and only then clipped and shadowed:
+    /// a frame applied outside the clip would round corners the window never
+    /// shows, and one derived from the window would reflow during the expand.
+    private func islandSurface(width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .top) {
             if prefs.theme.motif == .aurora && model.presentation != .compact {
                 AuroraGlow(theme: prefs.theme)
@@ -31,7 +55,7 @@ struct IslandView: View {
                 .accessibilityHidden(!model.contentVisible || model.presentation != .preview)
             compact.opacity(model.expanded ? 0 : 1).allowsHitTesting(!model.expanded).accessibilityHidden(model.expanded)
         }
-        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+        .frame(width: width, height: height, alignment: .top)
         .background(.black)
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : 15, bottomTrailingRadius: model.expanded ? 28 : 15))
         .overlay(alignment: .top) {
@@ -74,10 +98,6 @@ struct IslandView: View {
             if model.dropTarget { RoundedRectangle(cornerRadius: 27).stroke(tint.opacity(0.8), lineWidth: 2).padding(2).allowsHitTesting(false) }
         }
         .clipped()
-        }
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
-        .tint(tint)
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.dropTarget) { providers in
             model.tab = 2; model.onExpand?()
             for provider in providers {
@@ -177,49 +197,62 @@ struct IslandView: View {
     }
     var expanded: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                HStack(spacing: 7) { headerDot; Text("ISLAND").font(.system(size: 10, weight: .bold)).tracking(2.6) }
-                Spacer()
-                if model.session.hasActivity && model.tab != 0 {
-                    Button { model.openTab(0) } label: {
-                        Label(model.clock, systemImage: "timer").font(.system(size: 10)).monospacedDigit().foregroundStyle(tint)
-                    }.buttonStyle(.plain).help("Open focus timer")
-                }
-                if !model.gestureHint.isEmpty {
-                    Text(model.gestureHint).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1)
-                }
-                if prefs.showBattery && model.hasBattery {
-                    Label("\(model.battery)%", systemImage: model.charging ? "battery.100percent.bolt" : "battery.75percent")
-                        .font(.system(size: 10)).foregroundStyle(.gray)
-                }
+            header
+            if model.showingSections {
+                SectionsGallery(model: model, tint: tint).frame(height: 196)
+            } else {
+                if model.showsTabStrip { tabStrip.frame(height: 40) }
+                bodyContent.frame(height: model.showsTabStrip ? 110 : 158)
+                controlStrip.frame(height: 24)
+            }
+        }
+    }
+    var header: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 7) { headerDot; Text("ISLAND").font(.system(size: 10, weight: .bold)).tracking(2.6) }
+            Spacer()
+            if model.session.hasActivity && model.tab != 0 {
+                Button { model.openTab(0) } label: {
+                    Label(model.clock, systemImage: "timer").font(.system(size: 10)).monospacedDigit().foregroundStyle(tint)
+                }.buttonStyle(.plain).help("Open focus timer")
+            }
+            if !model.gestureHint.isEmpty {
+                Text(model.gestureHint).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1)
+            }
+            if prefs.showBattery && model.hasBattery {
+                Label("\(model.battery)%", systemImage: model.charging ? "battery.100percent.bolt" : "battery.75percent")
+                    .font(.system(size: 10)).foregroundStyle(.gray)
+            }
+            iconButton("minus.rectangle", title: "Show small preview") { model.onPreview?() }
+            // Pin, Settings and Collapse move to the corner controls when those are on.
+            if !prefs.cornerControls {
                 iconButton(model.pinned ? "pin.fill" : "pin", title: model.pinned ? "Unpin Island" : "Pin Island open", color: model.pinned ? tint : .gray) { model.pinned.toggle() }
-                iconButton("minus.rectangle", title: "Show small preview") { model.onPreview?() }
                 iconButton("gearshape", title: "Settings") { model.onSettings?() }
                 iconButton("chevron.up", title: "Collapse Island") { model.onCollapse?() }
-            }.frame(height: 24)
-                .overlay(alignment: .bottom) {
-                    if prefs.theme.motif == .catEars && model.presentation == .full {
-                        WhiskerDivider(theme: prefs.theme).allowsHitTesting(false)
-                    }
+            }
+        }.frame(height: 24)
+            .overlay(alignment: .bottom) {
+                if prefs.theme.motif == .catEars && model.presentation == .full {
+                    WhiskerDivider(theme: prefs.theme).allowsHitTesting(false)
                 }
-            HStack(spacing: 3) {
-                ForEach(model.displayTabs, id: \.self) { index in
-                    let spec = IslandTab(rawValue: index)
-                    tab(spec?.title ?? "Tab", icon: spec?.icon ?? "questionmark", index: index)
-                }
-            }.padding(3).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
-            Group {
-                switch model.tab {
-                case 1: mediaView
-                case 2: shelfView
-                case 3: spaceView
-                case 4: calendarView
-                case 5: weatherView
-                case 6: remindersView
-                default: focusView
-                }
-            }.frame(height: 110)
-            controlStrip.frame(height: 24)
+            }
+    }
+    var tabStrip: some View {
+        HStack(spacing: 3) {
+            ForEach(model.displayTabs, id: \.self) { index in
+                let spec = IslandTab(rawValue: index)
+                tab(spec?.title ?? "Tab", icon: spec?.icon ?? "questionmark", index: index)
+            }
+        }.padding(3).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+    }
+    @ViewBuilder var bodyContent: some View {
+        switch model.tab {
+        case 1: mediaView
+        case 2: shelfView
+        case 4: calendarView
+        case 5: weatherView
+        case 6: remindersView
+        default: focusView
         }
     }
     func iconButton(_ icon: String, title: String, color: Color = .gray, action: @escaping () -> Void) -> some View {
@@ -396,28 +429,6 @@ struct IslandView: View {
                     Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
                 }.buttonStyle(.plain).font(.system(size: 10))
             }
-        }
-    }
-    var spaceView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("QUICK NOTE").font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
-                Spacer()
-                Text("Saved on this Mac").font(.system(size: 9)).foregroundStyle(.gray)
-            }
-            TextEditor(text: $model.note).font(.system(size: 12)).scrollContentBackground(.hidden)
-                .padding(7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10)).frame(height: 57)
-                .accessibilityLabel("Quick note")
-            HStack(spacing: 9) {
-                Image(systemName: "cup.and.saucer.fill").foregroundStyle(model.awakeUntil == nil ? .gray : tint)
-                Text(model.awakeUntil == nil ? "Keep awake" : "Awake · \(model.awakeMinutes)m left").font(.system(size: 11))
-                Spacer()
-                if model.awakeUntil == nil {
-                    Button("30m") { model.startAwake(30) }
-                    Button("1h") { model.startAwake(60) }
-                } else { Button("Stop") { model.stopAwake() } }
-            }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(tint)
-            .help("Temporarily prevent idle display sleep. Closing the lid still sleeps your Mac.")
         }
     }
     var calendarView: some View {

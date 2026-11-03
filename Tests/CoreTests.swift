@@ -3,7 +3,7 @@ import Foundation
 @main
 struct CoreTests {
     static func main() throws {
-        assert(QuickControl.normalizedOrder(["output", "output", "unknown", "volume"]) == ["output", "volume", "focus", "awake", "notes", "shortcuts"])
+        assert(QuickControl.normalizedOrder(["output", "output", "unknown", "volume"]) == ["output", "volume", "focus", "awake", "shortcuts"])
         // System HUD: one key press is one sixteenth of the range, clamped at both ends.
         assert(HUDStep.step(0, up: true) == 6.25)
         assert(HUDStep.step(0, up: false) == 0, "A key press at silence cannot go negative")
@@ -304,10 +304,11 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 6, 2, 3], "Tasks sit beside Weather")
+        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 6, 2], "Tasks sit beside Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
-        assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
+        assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3) == nil,
+               "Raw 3 is retired with the Space tab and must never be reused")
         // Weather: real Open-Meteo shapes, unit conversion, current-hour filtering and labels.
         let weather = WeatherSnapshot(
             city: "Singapore", timezone: "Asia/Singapore",
@@ -372,6 +373,33 @@ struct CoreTests {
         assert(ReminderPlanner.dueLabel(for: ReminderSnapshot(id: "tomorrow", title: "Tomorrow", due: tomorrow), now: noon) == "Tomorrow")
         assert(ReminderPlanner.dueLabel(for: reminders[0], now: noon) == "Anytime")
         assert(ReminderSnapshot(id: "blank", title: "  ").displayTitle == "Untitled reminder")
+
+        // Corner controls: four circles beside the island, one per corner, never
+        // overlapping the black shape. The window grows by one gutter a side.
+        let islandWidth: CGFloat = 480
+        let topInset: CGFloat = 34
+        let stage = CGSize(width: CornerLayout.stageWidth(islandWidth: islandWidth),
+                           height: topInset + 240)
+        assert(CornerLayout.gutter == 64, "A 44pt circle, a 12pt gap and an 8pt margin")
+        assert(stage.width == islandWidth + 128)
+        assert(CornerLayout.center(.topLeading, stage: stage, topInset: topInset) == CGPoint(x: 30, y: 68))
+        assert(CornerLayout.center(.topTrailing, stage: stage, topInset: topInset) == CGPoint(x: stage.width - 30, y: 68))
+        assert(CornerLayout.center(.bottomLeading, stage: stage, topInset: topInset) == CGPoint(x: 30, y: 240))
+        assert(CornerLayout.center(.bottomTrailing, stage: stage, topInset: topInset) == CGPoint(x: stage.width - 30, y: 240))
+        assert(CornerLayout.clear(ofIslandAt: stage), "Every circle clears the island and its gap")
+        assert(CornerLayout.islandRect(stage: stage, topInset: topInset) == CGRect(x: 64, y: 0, width: 480, height: 274))
+        assert(CornerLayout.slot(at: CGPoint(x: 30, y: 68), stage: stage, topInset: topInset) == .topLeading)
+        assert(CornerLayout.slot(at: CGPoint(x: 30, y: 240), stage: stage, topInset: topInset) == .bottomLeading)
+        assert(CornerLayout.slot(at: CGPoint(x: 300, y: 120), stage: stage, topInset: topInset) == nil, "The island is not a corner")
+        assert(CornerLayout.slot(at: CGPoint(x: 30, y: 150), stage: stage, topInset: topInset) == nil, "Between two circles is not a hit")
+        assert(CornerLayout.hit(CGPoint(x: 300, y: 120), stage: stage, topInset: topInset))
+        assert(!CornerLayout.hit(CGPoint(x: 20, y: 150), stage: stage, topInset: topInset), "The transparent gutter passes clicks through")
+        assert(CornerAction.action(for: .topLeading) == .sections)
+        assert(CornerAction.action(for: .topTrailing) == .pin)
+        assert(CornerAction.action(for: .bottomLeading) == .collapse)
+        assert(CornerAction.action(for: .bottomTrailing) == .settings)
+        assert(Set(CornerAction.allCases.map(\.symbol)).count == CornerAction.allCases.count)
+        print("PASS: corner control placement, hit testing, gutter pass-through and actions")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")

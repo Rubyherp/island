@@ -11,6 +11,13 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **Corner controls.** Four round buttons hang beside the expanded panel, one per corner, in a
+  transparent margin the window reserves so the black shape keeps its width and the notch does not
+  move. Top-left opens the section gallery — every tab at a readable size, in your order, whatever
+  the strip is set to show — and turns into a back arrow while it is open; the other corners pin, collapse,
+  and open Settings, replacing those header buttons. Off in **Settings → General → Corner controls**
+  restores the old header and the narrower window. Escaping closes the gallery before it collapses
+  the panel.
 - **Reminders.** A Tasks tab reads incomplete Apple Reminders, puts today's tasks first, then
   older overdue and upcoming work, and lets you mark one complete from the notch. The list
   scrolls when there are more than three tasks. It never edits titles, due dates, or lists. The
@@ -46,6 +53,11 @@ Earlier releases are documented in the commit log.
   cannot leave the app reporting an older version than the build.
 - The SYSTEM HUD card now distinguishes a permission that was never granted from one that a
   rebuild invalidated, instead of showing "Not granted" over a switch that is still on.
+
+### Removed
+
+- **Space.** The Space tab is gone, and the quick note it held goes with it. Keep Awake stays: its
+  coffee-cup control in the strip is unchanged, as is the cup beside the notch while it runs.
 
 ## [1.12.0] — 2026-11-01
 

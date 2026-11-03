@@ -43,8 +43,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
   are due. One checkmark ticks a task off; titles and due dates are never edited.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
   it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
-- **Local by design.** No backend, no analytics, no account. Your notes, files, and timer state
-  stay in a local preferences domain. Weather is the one deliberate network request: it sends
+- **Local by design.** No backend, no analytics, no account. Your settings, shelf paths, and timer
+  state stay in a local preferences domain. Weather is the one deliberate network request: it sends
   the coordinates of the city you choose to Open-Meteo, never your device location. YouTube
   thumbnails are the only other image request.
 
@@ -64,7 +64,6 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, precipitation chances, °C/°F, and a cached last reading when offline. |
 | Reminders | The next incomplete tasks with today's tasks first, then older overdue work and upcoming or undated tasks. The list scrolls when there are more than three; one click marks a reminder complete. Titles, dates, and lists are never edited. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
-| Space | A saved quick note and a temporary Keep Awake timer. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. |
 | Launch at login | Opens Island when you log in, through a login item you can also remove from System Settings → General → Login Items. |
 
@@ -105,6 +104,11 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
 
 - Hover over the notch to open the mini preview. Hover over its expand button for 0.16 seconds,
   or click it, to open the full panel. Tabs use the same hover delay.
+- Four round buttons hang beside the expanded panel: sections (top left), pin (top right),
+  collapse (bottom left), and Settings (bottom right). The top-left button opens the section
+  gallery — every tab, in your order, regardless of which tabs the strip is set to show — and
+  becomes a back arrow while it is open. **Settings → General → Corner controls** turns them off
+  and restores the header buttons.
 - Click **Pin** to keep the panel open. The chevron or Escape collapses it. Instant closing is
   on by default; both delays are adjustable in Settings.
 - The preview includes time, battery, music controls, a favourite star, volume, and the output
@@ -145,8 +149,8 @@ shortcuts:
 | Command-comma | Open Settings |
 | Escape | Close preview or collapse Island, depending on focus |
 
-The customizable quick-control strip holds volume, output, Focus, Keep Awake, notes, and an
-optional named Apple Shortcut. Shortcuts run only when their button is clicked. Keep Awake
+The customizable quick-control strip holds volume, output, Focus, Keep Awake, and an optional
+named Apple Shortcut. Shortcuts run only when their button is clicked. Keep Awake
 prevents idle display sleep, ends when Island quits, and does not override closing the lid or
 sleeping the Mac yourself.
 
@@ -252,8 +256,7 @@ To disconnect, remove the add-on and delete
 
 ## Your data stays yours
 
-Preferences, notes, shelf paths, and timer state live in the `local.island.desktop` UserDefaults
-domain. Shelf entries refer to your original files — they are never copied.
+Preferences, shelf paths, and timer state live in the `local.island.desktop` UserDefaults domain. Shelf entries refer to your original files — they are never copied.
 
 Island has no backend and no analytics. When Firefox playback is displayed, Island downloads
 that video's thumbnail from `i.ytimg.com` by video ID. Music apps, user-invoked Shortcuts, and

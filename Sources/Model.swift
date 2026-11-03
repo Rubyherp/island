@@ -7,6 +7,8 @@ final class Preferences: ObservableObject {
     @Published var activityCards: Bool { didSet { save() } }
     @Published var hoverEnabled: Bool { didSet { save() } }
     @Published var hoverTabs: Bool { didSet { save() } }
+    /// Four round controls beside the expanded panel: sections, pin, collapse, settings.
+    @Published var cornerControls: Bool { didSet { save() } }
     @Published var openDelay: Double { didSet { save() } }
     @Published var closeDelay: Double { didSet { save() } }
     @Published var animationSpeed: Double { didSet { save() } }
@@ -133,7 +135,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["cornerControls": true, "hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -152,6 +154,7 @@ final class Preferences: ObservableObject {
         }
         hoverEnabled = store.bool(forKey: "hover")
         hoverTabs = store.bool(forKey: "hoverTabs")
+        cornerControls = store.bool(forKey: "cornerControls")
         openDelay = store.double(forKey: "openDelay")
         closeDelay = store.double(forKey: "closeDelay")
         animationSpeed = store.double(forKey: "animation")
@@ -184,6 +187,7 @@ final class Preferences: ObservableObject {
     func save() {
         store.set(activityCards, forKey: "activityCards")
         store.set(hoverPreview, forKey: "hoverPreview")
+        store.set(cornerControls, forKey: "cornerControls")
         store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
         store.set(controlOrder, forKey: "controlOrder"); store.set(hiddenControls, forKey: "hiddenControls")
         store.set(visibleTabs, forKey: "visibleTabs"); store.set(tabOrder, forKey: "tabOrder"); store.set(shortcutName, forKey: "shortcutName")
@@ -208,7 +212,10 @@ final class Preferences: ObservableObject {
 final class IslandState: ObservableObject {
     let prefs: Preferences
     @Published var presentation: IslandPresentation = .compact {
-        didSet { if presentation != .preview { cancelExpandHover() } }
+        didSet {
+            if presentation != .preview { cancelExpandHover() }
+            if presentation != .full { showingSections = false }
+        }
     }
     var expanded: Bool {
         get { presentation != .compact }
@@ -230,7 +237,7 @@ final class IslandState: ObservableObject {
     var idleTab: Int {
         if showsCalendarActivity { return IslandTab.calendar.rawValue }
         if showsWeatherActivity { return IslandTab.weather.rawValue }
-        return IslandTab.space.rawValue
+        return defaultTab
     }
     var weatherSymbol: String {
         guard let weather else { return "cloud.sun.fill" }
@@ -260,9 +267,30 @@ final class IslandState: ObservableObject {
         !calendarInfo.isEmpty && calendarInfo.contains { !prefs.hiddenCalendarIDs.contains($0.id) }
     }
     var wingWidth: CGFloat { session.hasActivity ? 52 : 36 }
+    /// The strip is exactly the tabs Settings → Layout leaves visible. A section
+    /// opened from the gallery is never slotted in beside them.
     var displayTabs: [Int] {
-        let tabs = prefs.visibleTabs.contains(tab) ? prefs.visibleTabs : prefs.visibleTabs + [tab]
-        return prefs.tabOrder.filter(tabs.contains)
+        prefs.tabOrder.filter(prefs.visibleTabs.contains)
+    }
+    /// A section outside the strip has no strip: the page takes its room instead.
+    var showsTabStrip: Bool {
+        !showingSections && displayTabs.contains(tab)
+    }
+    /// The section a fresh panel shows: the first one the strip keeps visible,
+    /// so the panel never opens on a section with no strip beneath it.
+    var defaultTab: Int {
+        displayTabs.first ?? IslandTab.focus.rawValue
+    }
+    /// Quitting and closing both return the panel to how it starts, rather than
+    /// reopening on whichever section the gallery was last used to reach.
+    func resetToDefaultTab() {
+        showingSections = false
+        if tab != defaultTab { tab = defaultTab }
+    }
+    /// The section gallery lists every tab in the user's order. Hiding a tab in
+    /// Settings → Layout governs the strip only, never the gallery.
+    var sectionGalleryTabs: [Int] {
+        prefs.tabOrder.filter { IslandTab(rawValue: $0) != nil }
     }
     @Published var hasNotch = false
     @Published var topInset: CGFloat = 34
@@ -271,6 +299,8 @@ final class IslandState: ObservableObject {
     @Published var gestureHint = ""
     var gestureHintWork: DispatchWorkItem?
     @Published var tab = 0
+    /// The section gallery the top-left corner control opens.
+    @Published var showingSections = false
     @Published var hoveredTab: Int?
     var tabHoverWork: DispatchWorkItem?
     @Published var hoveredExpand = false
@@ -314,7 +344,6 @@ final class IslandState: ObservableObject {
     var shelfAnchor: URL?
     var onShelfPreview: (([URL]) -> Void)?
     var onShelfFocus: (() -> Void)?
-    @Published var note = "" { didSet { prefs.store.set(note, forKey: "quickNote") } }
     @Published var notice = ""
     @Published var player = ""
     @Published var track = "Ready when you are"
@@ -374,7 +403,7 @@ final class IslandState: ObservableObject {
             self.bluetooth.refresh()
             self.spectrum.retry(); self.syncAudio()
         }
-        note = prefs.store.string(forKey: "quickNote") ?? ""
+        tab = defaultTab
         completed = prefs.store.integer(forKey: "completed")
         calendar.onChange = { [weak self] in
             guard let self else { return }
@@ -727,6 +756,7 @@ final class IslandState: ObservableObject {
     }
     func selectTab(_ index: Int) {
         tabHoverWork?.cancel()
+        showingSections = false
         if tab != index { NSApp.keyWindow?.makeFirstResponder(nil) }
         if tab != index { feedback(.control) }
         tab = index
@@ -777,8 +807,6 @@ final class IslandState: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.presentation == .full, self.contentVisible, self.hoveredTab == index,
                   self.prefs.hoverTabs, !self.interacting, !self.dropTarget, NSEvent.pressedMouseButtons == 0 else { return }
-            // Don't dismiss the note editor while someone is still typing.
-            if self.tab == 3, NSApp.keyWindow?.firstResponder is NSTextView { return }
             self.selectTab(index)
         }
         tabHoverWork = work
