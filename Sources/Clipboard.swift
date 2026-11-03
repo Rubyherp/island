@@ -1,18 +1,32 @@
 import AppKit
+import CryptoKit
 
-/// One thing that was copied.
+/// One thing that was copied: text, or an image kept as a PNG beside the history.
 struct ClipboardEntry: Codable, Identifiable, Equatable {
     let id: UUID
+    /// The text itself, or for an image a label like "Image 240 × 160".
     var text: String
     var date: Date
     var pinned: Bool
+    /// File name in the images folder, when this entry is a picture.
+    var image: String?
+    /// SHA-256 of the image bytes, so the same picture copied twice is one row.
+    var contentHash: String?
 
-    init(id: UUID = UUID(), text: String, date: Date = Date(), pinned: Bool = false) {
+    init(id: UUID = UUID(), text: String, date: Date = Date(), pinned: Bool = false,
+         image: String? = nil, contentHash: String? = nil) {
         self.id = id
         self.text = text
         self.date = date
         self.pinned = pinned
+        self.image = image
+        self.contentHash = contentHash
     }
+
+    var isImage: Bool { image != nil }
+
+    /// What makes two entries "the same thing": the image bytes, or the text.
+    var identityKey: String { contentHash ?? text }
 
     /// The first line, squeezed, with a cap: a copied log file should read as one
     /// row rather than a wall of text.
@@ -41,19 +55,29 @@ enum ClipboardRules {
         return trimmed.count > maximumLength ? String(trimmed.prefix(maximumLength)) : trimmed
     }
 
+    /// Images larger than this are skipped rather than saved: a 40-entry history
+    /// of screenshots would otherwise grow without bound.
+    static let maximumImageBytes = 8 * 1024 * 1024
+
     /// Newest first, with an entry that is copied again moving back to the top
     /// rather than appearing twice. Copying something already pinned keeps it
     /// pinned — the pin is a decision about the text, not about that copy.
     static func inserting(_ text: String, at date: Date, into entries: [ClipboardEntry],
                           id: UUID = UUID()) -> [ClipboardEntry] {
         guard let text = normalized(text) else { return entries }
+        return inserting(ClipboardEntry(id: id, text: text, date: date), into: entries)
+    }
+
+    /// Inserts any entry, text or image, keyed on what it actually is.
+    static func inserting(_ entry: ClipboardEntry, into entries: [ClipboardEntry]) -> [ClipboardEntry] {
         var rest = entries
-        if let index = rest.firstIndex(where: { $0.text == text }) {
+        if let index = rest.firstIndex(where: { $0.identityKey == entry.identityKey }) {
             var existing = rest.remove(at: index)
-            existing.date = date
+            existing.date = entry.date
+            existing.text = entry.text
             rest.insert(existing, at: 0)
         } else {
-            rest.insert(ClipboardEntry(id: id, text: text, date: date), at: 0)
+            rest.insert(entry, at: 0)
         }
         return trimmed(rest)
     }
@@ -122,6 +146,7 @@ final class ClipboardStore: ObservableObject {
 
     private let pasteboard: NSPasteboard
     private let fileURL: URL
+    private let imagesURL: URL
     private var timer: Timer?
     private var lastChange = -1
     private let queue = DispatchQueue(label: "local.island.clipboard")
@@ -129,6 +154,10 @@ final class ClipboardStore: ObservableObject {
     init(pasteboard: NSPasteboard = .general, fileURL: URL? = nil) {
         self.pasteboard = pasteboard
         self.fileURL = fileURL ?? Self.defaultFileURL()
+        // Images sit beside the history file; a folder keeps the JSON small.
+        imagesURL = self.fileURL.deletingLastPathComponent()
+            .appendingPathComponent("clipboard-images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: imagesURL, withIntermediateDirectories: true)
         entries = ClipboardRules.decode(try? Data(contentsOf: self.fileURL))
         lastChange = pasteboard.changeCount
     }
@@ -165,8 +194,11 @@ final class ClipboardStore: ObservableObject {
         let change = pasteboard.changeCount
         guard change != lastChange else { return }
         lastChange = change
-        guard let text = pasteboard.string(forType: .string) else { return }
-        record(text)
+        if let text = pasteboard.string(forType: .string) {
+            record(text)
+        } else if let png = Self.pngData(from: pasteboard) {
+            recordImage(png)
+        }
     }
 
     func record(_ text: String, at date: Date = Date()) {
@@ -180,10 +212,31 @@ final class ClipboardStore: ObservableObject {
 
     func copy(_ entry: ClipboardEntry) {
         pasteboard.clearContents()
-        pasteboard.setString(entry.text, forType: .string)
-        // The copy this makes is the same text, so it is not recorded twice.
+        if let image = entry.image, let data = try? Data(contentsOf: imagesURL.appendingPathComponent(image)) {
+            // PNG for fidelity, TIFF because some older apps only ask for that.
+            pasteboard.setData(data, forType: .png)
+            if let rep = NSBitmapImageRep(data: data), let tiff = rep.tiffRepresentation {
+                pasteboard.setData(tiff, forType: .tiff)
+            }
+        } else {
+            pasteboard.setString(entry.text, forType: .string)
+        }
+        // The copy this makes is the same thing, so it is not recorded twice —
+        // it just moves back to the top of the list.
         lastChange = pasteboard.changeCount
-        record(entry.text)
+        if entry.isImage {
+            var moved = entry
+            moved.date = Date()
+            let updated = ClipboardRules.inserting(moved, into: entries)
+            if updated != entries { entries = updated; persist() }
+        } else {
+            record(entry.text)
+        }
+    }
+
+    /// Where the entry's picture lives, for the row that draws it.
+    func imageURL(for entry: ClipboardEntry) -> URL? {
+        entry.image.map { imagesURL.appendingPathComponent($0) }
     }
 
     func togglePin(_ entry: ClipboardEntry) {
@@ -193,12 +246,54 @@ final class ClipboardStore: ObservableObject {
 
     func remove(_ entry: ClipboardEntry) {
         entries = ClipboardRules.removing(entry.id, from: entries)
+        discardImages()
         persist()
     }
 
     func clear() {
         entries = []
+        discardImages(all: true)
         persist()
+    }
+
+    /// Records a picture: the bytes go to the images folder, the history keeps a
+    /// label and a hash so the same picture copied again is one row.
+    func recordImage(_ data: Data?, at date: Date = Date()) {
+        guard let data, !data.isEmpty, data.count <= ClipboardRules.maximumImageBytes,
+              let rep = NSBitmapImageRep(data: data) else { return }
+        let png = rep.representation(using: .png, properties: [:]) ?? data
+        let hash = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+        let file = imagesURL.appendingPathComponent(hash + ".png")
+        if !FileManager.default.fileExists(atPath: file.path) {
+            try? png.write(to: file, options: .atomic)
+        }
+        let label = "Image \(rep.pixelsWide) × \(rep.pixelsHigh)"
+        let entry = ClipboardEntry(text: label, date: date, image: hash + ".png", contentHash: hash)
+        let updated = ClipboardRules.inserting(entry, into: entries)
+        guard updated != entries else { return }
+        entries = updated
+        discardImages()
+        persist()
+    }
+
+    /// Deletes image files no entry refers to any more — including the ones the
+    /// limit just dropped — so the folder cannot grow without bound.
+    private func discardImages(all: Bool = false) {
+        let keep = Set(entries.compactMap(\.image))
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: imagesURL.path)) ?? []
+        for file in files where all || !keep.contains(file) {
+            try? FileManager.default.removeItem(at: imagesURL.appendingPathComponent(file))
+        }
+    }
+
+    /// PNG bytes from the pasteboard, converting TIFF if that is all it offers.
+    static func pngData(from pasteboard: NSPasteboard) -> Data? {
+        if let png = pasteboard.data(forType: .png), !png.isEmpty { return png }
+        if let tiff = pasteboard.data(forType: .tiff),
+           let rep = NSBitmapImageRep(data: tiff) {
+            return rep.representation(using: .png, properties: [:])
+        }
+        return nil
     }
 
     // MARK: - Storage

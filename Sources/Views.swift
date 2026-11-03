@@ -673,11 +673,16 @@ struct ClipboardTabView: View {
 
     private func row(_ entry: ClipboardEntry) -> some View {
         HStack(spacing: 7) {
-            Text(entry.preview)
-                .font(.system(size: 10.5))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                if let url = store.imageURL(for: entry) {
+                    ClipboardThumb(url: url)
+                }
+                Text(entry.preview)
+                    .font(.system(size: 10.5))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
                 .contentShape(Rectangle())
                 .onTapGesture { copy(entry) }
                 .accessibilityElement(children: .ignore)
@@ -734,5 +739,26 @@ struct ClipboardTabView: View {
         if seconds < 3600 { return "\(Int(seconds / 60))m ago" }
         if seconds < 86_400 { return "\(Int(seconds / 3600))h ago" }
         return "\(Int(seconds / 86_400))d ago"
+    }
+}
+
+/// A 34×24 picture for an image entry, loaded once from the history folder.
+struct ClipboardThumb: View {
+    let url: URL
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(.gray)
+            }
+        }
+        .frame(width: 34, height: 24)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.12), lineWidth: 0.5) }
+        .onAppear { image = NSImage(contentsOf: url) }
+        .accessibilityHidden(true)
     }
 }
