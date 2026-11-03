@@ -47,10 +47,12 @@ Earlier releases are documented in the commit log.
   README badge), promotes this changelog section, then runs both test suites and a build before
   optionally committing and tagging.
 
-- **Mixer.** A Mixer section lists the apps currently making sound with a volume slider each. An app
-  at 100% is never touched, so full volume is exactly what macOS plays; lowering one taps that app
-  alone, mutes its own output and renders it back at the chosen level, with no audio driver or
-  background service. Levels are remembered per app and reapplied when the app plays again. Needs
+- **Mixer.** A Mixer section draws the apps making sound as a desk: one channel each, icon on top,
+  a thick fader that fills from the bottom, and reset, level and mute underneath. Channels scroll
+  sideways when more play than fit, and the notch shows a small fader glyph while any level is set.
+  An app at 100% is never touched, so full volume is exactly what macOS plays; lowering one taps
+  that app alone, mutes its own output and renders it back at the chosen level, with no audio driver
+  or background service. Levels are remembered per app and reapplied when the app plays again. Needs
   macOS 14.4.
 
 ### Changed
