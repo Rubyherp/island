@@ -11,6 +11,10 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- `Tests/HUDTests.swift` and `scripts/test-hud.sh` cover the overlay: how a system-defined key
+  event decodes, which events the tap swallows (a handled press **and** its release, so macOS 26
+  cannot draw its stock bezel over ours), and every card's symbol, warning colour, duration and
+  spoken label.
 - `Tests/AccessTests.swift` and `scripts/test-access.sh` pin the privacy-grant rules every service
   shares: how each EventKit status maps to a state (`writeOnly` and `restricted` are denials,
   because neither can be read), which action a button offers in each state, and that losing a
@@ -92,6 +96,9 @@ Earlier releases are documented in the commit log.
 
 ### Changed
 
+- The media-key tap's press/release bookkeeping moved into `MediaKeyTracker` and its event decode
+  into `MediaKeyDecoder`, so the rule that stops a duplicate bezel can be asserted without an
+  event tap.
 - Calendar and Reminders shared two copies of the same access state machine; they now share one
   (`AccessRules`) and a single `AccessState`. Behaviour is unchanged, except that a grant lost
   while Island is running clears the panel's data through the same rule for both.
