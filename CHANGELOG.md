@@ -11,6 +11,10 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- `Tests/ShelfTests.swift` and `scripts/test-shelf.sh` cover what the shelf keeps: duplicate drops
+  collapse, a hard link or symlink to a file already shelved is the same file, web and mail links
+  are refused, a selection is split into files still on disk plus a count of the missing, and
+  stored paths round-trip with spaces and non-Latin names. The rules moved into `ShelfRules`.
 - `Tests/WeatherTests.swift` and `scripts/test-weather.sh` cover the Open-Meteo payloads: a full
   response, series of different lengths trimmed to the shortest, a missing or short chance-of-rain
   array, empty and mistyped responses, and geocoding that drops nameless and duplicate places.
@@ -73,6 +77,9 @@ Earlier releases are documented in the commit log.
 
 ### Fixed
 
+- The shelf could list one document twice when it was dropped twice through different names —
+  a symlink, a hard link, or a differently-capitalised path — and deleting one row left the other
+  pointing at a file that still existed. Files are now matched by identity, not by path alone.
 - The Mixer's `hasLevels` never changed after launch, so lowering an app did not put the fader
   glyph in the compact notch until the next relaunch. It is now published with the rest of the
   mixer's state.

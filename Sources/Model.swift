@@ -482,7 +482,7 @@ final class IslandState: ObservableObject {
         reminderError = reminderStore.error
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
-        if prefs.rememberFiles { files = (prefs.store.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) } }
+        if prefs.rememberFiles { files = ShelfRules.urls(from: prefs.store.stringArray(forKey: "shelf") ?? []) }
         refreshBattery(); refreshVolume()
         powerSource = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
@@ -887,9 +887,12 @@ final class IslandState: ObservableObject {
         gestureHintWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
-    func saveShelf() { prefs.store.set(prefs.rememberFiles ? files.map(\.path) : [], forKey: "shelf") }
+    func saveShelf() {
+        prefs.store.set(prefs.rememberFiles ? ShelfRules.paths(for: files) : [], forKey: "shelf")
+    }
     func addFiles(_ urls: [URL]) {
-        for url in urls where url.isFileURL && !files.contains(url.standardizedFileURL) { files.append(url.standardizedFileURL) }
+        let added = ShelfRules.adding(urls, to: files)
+        if added != files { files = added }
         notice = ""; saveShelf()
     }
     func removeFile(_ url: URL) { shelfSelection.remove(url); if shelfAnchor == url { shelfAnchor = nil }; files.removeAll { $0 == url }; fileIcons.removeValue(forKey: url); saveShelf() }

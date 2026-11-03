@@ -136,10 +136,11 @@ extension IslandState {
         onShelfFocus?()
     }
     func availableSelection() -> [URL] {
-        let selected = selectedFiles
-        let available = selected.filter { FileManager.default.fileExists(atPath: $0.path) }
-        if available.count != selected.count { notice = "Some selected files moved or are unavailable." }
-        return available
+        let result = ShelfRules.available(selectedFiles) {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
+        if result.missing > 0 { notice = "Some selected files moved or are unavailable." }
+        return result.available
     }
     func previewSelection() {
         if shelfSelection.isEmpty, let first = files.first { shelfSelection = [first]; shelfAnchor = first }
