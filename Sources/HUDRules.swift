@@ -1,0 +1,47 @@
+import Foundation
+
+/// The five system keys Island can act on, in the order macOS numbers them.
+enum MediaKeyAction: Int, Hashable {
+    case volumeUp = 0, volumeDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7
+}
+
+/// Reading a system-defined key event.
+///
+/// Volume, brightness and mute arrive as `NX_SYSDEFINED` with the key code in the
+/// high half of `data1` and the press state in the low half. Nothing here touches
+/// the event tap, so the decode can be asserted with a plain integer.
+enum MediaKeyDecoder {
+    static func press(data1: Int) -> (action: MediaKeyAction, down: Bool)? {
+        let code = (data1 & 0xffff0000) >> 16
+        let isDown = ((data1 & 0x0000ff00) >> 8) == 0xa
+        guard let action = MediaKeyAction(rawValue: code) else { return nil }
+        return (action, isDown)
+    }
+}
+
+/// Which events the tap swallows.
+///
+/// A handled press is consumed so macOS does not draw its own bezel; the matching
+/// **release is consumed too**, because macOS 26 can still draw the stock bezel
+/// from the release after the press was already swallowed. Every other event is
+/// passed through untouched.
+struct MediaKeyTracker {
+    private(set) var held: Set<MediaKeyAction> = []
+
+    /// True when the event should be swallowed. `handle` is only consulted for a
+    /// press; releases are decided by what the press did.
+    mutating func press(_ action: MediaKeyAction, down: Bool, handle: (MediaKeyAction) -> Bool) -> Bool {
+        if down {
+            guard handle(action) else { return false }
+            held.insert(action)
+            return true
+        }
+        // A release is swallowed only for a press this tap handled, and the mark
+        // is cleared either way so a stray second release passes through.
+        return held.remove(action) != nil
+    }
+
+    mutating func reset() {
+        held.removeAll()
+    }
+}
