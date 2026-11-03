@@ -304,11 +304,26 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 6, 2], "Tasks sit beside Weather")
+        assert(IslandTab.defaultOrder == [0, 1, 7, 4, 5, 6, 2], "Mixer sits beside Music, Tasks near Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3) == nil,
                "Raw 3 is retired with the Space tab and must never be reused")
+        assert(IslandTab(rawValue: 7)?.title == "Mixer" && IslandTab(rawValue: 7)?.icon == "speaker.wave.2.fill")
+        // Per-app volume: full is untouched by design, and the slider curve is monotonic.
+        assert(!MixerVolume.wantsTap(percent: 100), "An app at full is never tapped")
+        assert(MixerVolume.wantsTap(percent: 99) && MixerVolume.wantsTap(percent: 0))
+        assert(MixerVolume.amplitude(percent: 100) == 1)
+        assert(MixerVolume.amplitude(percent: 0) == 0)
+        assert(abs(MixerVolume.amplitude(percent: 50) - 0.25) < 0.0001, "Half the slider is a quarter of the amplitude")
+        var previous = -1.0
+        for step in stride(from: 0.0, through: 100.0, by: 5.0) {
+            let value = MixerVolume.amplitude(percent: step)
+            assert(value >= previous, "The curve never goes backwards")
+            previous = value
+        }
+        assert(MixerVolume.amplitude(percent: 140) == 1 && MixerVolume.amplitude(percent: -20) == 0)
+        print("PASS: mixer tab identity, full stays untouched, gain curve monotonic and clamped")
         // Weather: real Open-Meteo shapes, unit conversion, current-hour filtering and labels.
         let weather = WeatherSnapshot(
             city: "Singapore", timezone: "Asia/Singapore",

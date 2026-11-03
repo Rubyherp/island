@@ -105,6 +105,18 @@ final class Preferences: ObservableObject {
             store.set(order, forKey: "tabOrder")
             store.set(true, forKey: "reminderTabV1")
         }
+        // Mixer joins beside Music once. The flag preserves a later "hide Mixer" choice.
+        if !store.bool(forKey: "mixerTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.mixer.rawValue) { tabs.append(IslandTab.mixer.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.mixer.rawValue) {
+                order.insert(IslandTab.mixer.rawValue, at: min(2, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "mixerTabV1")
+        }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
@@ -231,8 +243,14 @@ final class IslandState: ObservableObject {
     var showsWeatherActivity: Bool {
         prefs.weatherCompact && weather != nil && !showsCalendarActivity && awakeUntil == nil
     }
+    /// Something is turned down in the Mixer. It earns a wing only when nothing
+    /// louder is asking for one.
+    var showsMixerActivity: Bool {
+        prefs.compactActivity && mixer.hasLevels
+    }
     var showsCompactActivity: Bool {
-        prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil || showsCalendarActivity || showsWeatherActivity)
+        prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil
+            || showsCalendarActivity || showsWeatherActivity || showsMixerActivity)
     }
     var idleTab: Int {
         if showsCalendarActivity { return IslandTab.calendar.rawValue }
@@ -257,6 +275,7 @@ final class IslandState: ObservableObject {
         if calendarUrgent { return IslandTab.calendar.rawValue }
         if session.hasActivity { return IslandTab.focus.rawValue }
         if playing { return IslandTab.music.rawValue }
+        if showsMixerActivity { return IslandTab.mixer.rawValue }
         return idleTab
     }
     var calendarUrgent: Bool {
@@ -296,11 +315,16 @@ final class IslandState: ObservableObject {
     @Published var topInset: CGFloat = 34
     @Published var settingsSection = "General"
     var lastHaptic = Date.distantPast
+    var lastMixerScan = Date.distantPast
     @Published var gestureHint = ""
     var gestureHintWork: DispatchWorkItem?
+    /// Seeded by `ISLAND_SECTION` so render harnesses can open a section
+    /// without hunting for a tile; never set in normal launches.
     @Published var tab = 0
     /// The section gallery the top-left corner control opens.
     @Published var showingSections = false
+    /// Per-app volume. Only apps dragged below 100% are ever tapped.
+    let mixer: AppVolumeMixer
     @Published var hoveredTab: Int?
     var tabHoverWork: DispatchWorkItem?
     @Published var hoveredExpand = false
@@ -391,6 +415,7 @@ final class IslandState: ObservableObject {
     }
     init(prefs: Preferences) {
         self.prefs = prefs
+        mixer = AppVolumeMixer(store: prefs.store)
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
             if let output = self.audioOutputs.selected {
@@ -404,6 +429,10 @@ final class IslandState: ObservableObject {
             self.spectrum.retry(); self.syncAudio()
         }
         tab = defaultTab
+        // A render harness may ask for a section outright; nothing else reads this.
+        if let raw = ProcessInfo.processInfo.environment["ISLAND_SECTION"], let section = Int(raw) {
+            tab = section
+        }
         completed = prefs.store.integer(forKey: "completed")
         calendar.onChange = { [weak self] in
             guard let self else { return }
@@ -480,6 +509,13 @@ final class IslandState: ObservableObject {
     }
     func tick() {
         let now = Date()
+        // A saved app level has to keep applying when its app starts playing again,
+        // even if the Mixer section is not open. Scanned at most every two seconds.
+        if tab == IslandTab.mixer.rawValue || mixer.hasLevels,
+           now.timeIntervalSince(lastMixerScan) >= 2 {
+            lastMixerScan = now
+            mixer.refresh()
+        }
         if player == "Firefox" { syncAudio() }
         if session.running {
             if session.tick(now: now) {
