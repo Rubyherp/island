@@ -225,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.transition == revision else { return }
             self.panel.setFrame(self.frame(presentation: presentation), display: true)
             self.model.contentVisible = presentation != .compact
+            if presentation == .compact { self.model.resetToDefaultTab() }
         }
         activityPresenter.position(below: frame(presentation: presentation))
         if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }

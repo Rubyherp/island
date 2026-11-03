@@ -396,12 +396,18 @@ struct PanelLayoutTests {
         assert(model.showsTabStrip, "A visible section keeps its strip")
         model.tab = IslandTab.focus.rawValue
         assert(!model.showsTabStrip, "A hidden section opens without a strip and takes its room")
+        // Closing or quitting returns the panel to the section it starts on.
+        assert(model.defaultTab == model.displayTabs.first, "The default section is the strip's first")
+        model.showingSections = true
+        model.resetToDefaultTab()
+        assert(model.tab == model.defaultTab && !model.showingSections,
+               "Resetting returns to the default section and closes the gallery")
         model.tab = 1
         prefs.visibleTabs = IslandTab.all
         prefs.cornerControls = false
         assert(!Preferences(store: prefs.store).cornerControls, "Turning corner controls off persists")
         prefs.cornerControls = true
-        print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, toggle persists")
+        print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, resets to the default section, toggle persists")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

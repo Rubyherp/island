@@ -276,6 +276,17 @@ final class IslandState: ObservableObject {
     var showsTabStrip: Bool {
         !showingSections && displayTabs.contains(tab)
     }
+    /// The section a fresh panel shows: the first one the strip keeps visible,
+    /// so the panel never opens on a section with no strip beneath it.
+    var defaultTab: Int {
+        displayTabs.first ?? IslandTab.focus.rawValue
+    }
+    /// Quitting and closing both return the panel to how it starts, rather than
+    /// reopening on whichever section the gallery was last used to reach.
+    func resetToDefaultTab() {
+        showingSections = false
+        if tab != defaultTab { tab = defaultTab }
+    }
     /// The section gallery lists every tab in the user's order. Hiding a tab in
     /// Settings → Layout governs the strip only, never the gallery.
     var sectionGalleryTabs: [Int] {
@@ -393,6 +404,7 @@ final class IslandState: ObservableObject {
             self.bluetooth.refresh()
             self.spectrum.retry(); self.syncAudio()
         }
+        tab = defaultTab
         note = prefs.store.string(forKey: "quickNote") ?? ""
         completed = prefs.store.integer(forKey: "completed")
         calendar.onChange = { [weak self] in
