@@ -122,6 +122,28 @@ enum CornerLayout {
             || slot(at: point, stage: stage, topInset: topInset) != nil
     }
 
+    /// The section gallery: a four-column grid of square-ish tiles. The panel's
+    /// body is shorter than two rows plus a third, so with every section on show
+    /// the gallery scrolls; these numbers keep that relationship checkable.
+    static let galleryColumns = 4
+    static let galleryTileHeight: CGFloat = 90
+    static let gallerySpacing: CGFloat = 8
+    /// Height the body gives the gallery before it has to scroll.
+    static let galleryViewport: CGFloat = 196
+
+    static func galleryRows(tiles: Int) -> Int {
+        max(1, (tiles + galleryColumns - 1) / galleryColumns)
+    }
+
+    static func galleryHeight(tiles: Int) -> CGFloat {
+        let rows = CGFloat(galleryRows(tiles: tiles))
+        return rows * galleryTileHeight + (rows - 1) * gallerySpacing
+    }
+
+    static func galleryNeedsScrolling(tiles: Int) -> Bool {
+        galleryHeight(tiles: tiles) > galleryViewport
+    }
+
     /// The four circles never overlap the island, whatever the panel width.
     static func clear(ofIslandAt stage: CGSize) -> Bool {
         CornerSlot.allCases.allSatisfy { rect($0, stage: stage, topInset: 0).maxX <= gutter
