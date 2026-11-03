@@ -11,6 +11,9 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- `Tests/MixerTests.swift` and `scripts/test-mixer.sh`: level clamping, the full-is-untouched
+  invariant across the whole slider, tap selection, JSON persistence including fractional levels
+  and corrupt data, and the rebuild decisions that tear an engine down when nothing needs it.
 - **A release path.** `build.sh` gained `ISLAND_BUILD_MODE=release`: a Developer ID signature, the
   hardened runtime with `Resources/Island.entitlements` (the Apple Events exception Music and
   Spotify control needs), and a timestamp — and it fails rather than quietly falling back to the
@@ -21,15 +24,6 @@ Earlier releases are documented in the commit log.
   runtime, the designated requirement, entitlements, Gatekeeper verdict. It fails when grants are
   keyed to the binary hash instead of the certificate, which is the silent case where a rebuild
   loses Calendar, Reminders and Automation.
-
-### Changed
-
-- Installing no longer tells you to re-sign ad-hoc; that was undoing the stable identity and
-  resetting permission grants on every rebuild.
-
-
-### Added
-
 - **Corner controls.** Four round buttons hang beside the expanded panel, one per corner, in a
   transparent margin the window reserves so the black shape keeps its width and the notch does not
   move. Top-left opens the section gallery — every tab at a readable size, in your order, whatever
@@ -65,7 +59,6 @@ Earlier releases are documented in the commit log.
 - `scripts/release.sh` bumps the version everywhere it lives (`version.env`, the bundle, the
   README badge), promotes this changelog section, then runs both test suites and a build before
   optionally committing and tagging.
-
 - **Mixer.** A Mixer section lists the apps making sound, one row each: icon, name, a track with a
   round knob, and the level, with every column aligned so the faders line up down the list. A reset
   arrow appears on any row that is off 100%, and the notch shows a small fader glyph while a level
@@ -74,8 +67,18 @@ Earlier releases are documented in the commit log.
   driver or background service. Levels are remembered per app and reapplied when the app plays
   again. Needs macOS 14.4.
 
+### Fixed
+
+- The Mixer's `hasLevels` never changed after launch, so lowering an app did not put the fader
+  glyph in the compact notch until the next relaunch. It is now published with the rest of the
+  mixer's state.
+- Level bookkeeping moved into `MixerLevels`, so "full is no entry" is one rule in one place:
+  storage and the engine can no longer disagree about when an app is tapped.
+
 ### Changed
 
+- Installing no longer tells you to re-sign ad-hoc; that was undoing the stable identity and
+  resetting permission grants on every rebuild.
 - The Settings footer and the bundle now share one version source (`version.env`), so a release
   cannot leave the app reporting an older version than the build.
 - The SYSTEM HUD card now distinguishes a permission that was never granted from one that a
