@@ -35,7 +35,7 @@ final class AppVolumeMixer: ObservableObject {
 
     private let queue = DispatchQueue(label: "local.island.mixer")
     private let store: UserDefaults
-    private var levels: [String: Double] = [:]
+    private var levels = MixerLevels()
     private var lastRunning: [(id: String, pid: pid_t, name: String, icon: NSImage?)] = []
     private var taps: [String: Tap] = [:]
     private var order: [String] = []
@@ -52,10 +52,7 @@ final class AppVolumeMixer: ObservableObject {
         gains.initialize(repeating: 0, count: gainCapacity)
         // Stored as JSON data: a nested dictionary survives the preferences
         // daemon less reliably than a blob, and the blob round-trips exactly.
-        if let data = store.data(forKey: "appVolumes"),
-           let saved = try? JSONDecoder().decode([String: Double].self, from: data) {
-            levels = saved
-        }
+        levels = MixerLevels(data: store.data(forKey: "appVolumes"))
         hasLevels = !levels.isEmpty
         queue.async { [weak self] in self?.scan() }
     }
@@ -72,14 +69,11 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     func setLevel(_ percent: Double, for bundleID: String) {
-        let clamped = min(100, max(0, percent))
         queue.async { [weak self] in
             guard let self else { return }
-            let current = self.levels[bundleID] ?? 100
-            guard abs(current - clamped) > 0.01 else { return }
-            let wasTapped = MixerVolume.wantsTap(percent: current)
-            if clamped >= 99.5 { self.levels.removeValue(forKey: bundleID) }
-            else { self.levels[bundleID] = clamped }
+            let wasTapped = MixerVolume.wantsTap(percent: self.levels.level(for: bundleID))
+            let clamped = min(100, max(0, percent.isFinite ? percent : 100))
+            guard self.levels.set(clamped, for: bundleID) else { return }
             self.persist()
             if wasTapped != MixerVolume.wantsTap(percent: clamped) {
                 self.scan()
@@ -99,13 +93,12 @@ final class AppVolumeMixer: ObservableObject {
             return publishStatus("Per-app volume needs macOS 14.4 or later")
         }
         lastRunning = Self.appsProducingAudio(excluding: getpid())
-        let wanted = lastRunning.filter { MixerVolume.wantsTap(percent: levels[$0.id] ?? 100) }
-        let wantedIDs = Set(wanted.map(\.id))
-        if wantedIDs != Set(order) || (wantedIDs.isEmpty != (aggregate == 0)) {
+        let wanted = lastRunning.filter { MixerVolume.wantsTap(percent: levels.level(for: $0.id)) }
+        if MixerPlan.shouldRebuild(wanted: wanted.map(\.id), tapped: order, aggregatePresent: aggregate != 0) {
             rebuild(wanted)
         } else {
             for (index, bundleID) in order.enumerated() where index < gainCapacity {
-                gains[index] = Float(MixerVolume.amplitude(percent: levels[bundleID] ?? 100))
+                gains[index] = Float(MixerVolume.amplitude(percent: levels.level(for: bundleID)))
             }
         }
         publish()
@@ -116,20 +109,22 @@ final class AppVolumeMixer: ObservableObject {
         let rows = lastRunning
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { app -> MixerApp in
-            let percent = levels[app.id] ?? 100
+            let percent = levels.level(for: app.id)
             return MixerApp(id: app.id, name: app.name, pid: app.pid, icon: app.icon,
                             percent: percent, muted: percent < 0.5,
                             isTapped: live.contains(app.id))
         }
         let empty = rows.isEmpty
+        let hasLevels = !levels.isEmpty
         DispatchQueue.main.async { [weak self] in
             self?.apps = rows
             self?.status = empty ? "No app is playing sound" : ""
+            self?.hasLevels = hasLevels
         }
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(levels) else { return }
+        guard let data = levels.encode() else { return }
         store.set(data, forKey: "appVolumes")
     }
 
@@ -156,7 +151,7 @@ final class AppVolumeMixer: ObservableObject {
         order = wanted.map(\.id).filter { created[$0] != nil }
         aggregate = device
         for (index, bundleID) in order.enumerated() where index < gainCapacity {
-            gains[index] = Float(MixerVolume.amplitude(percent: levels[bundleID] ?? 100))
+            gains[index] = Float(MixerVolume.amplitude(percent: levels.level(for: bundleID)))
         }
         startEngine(on: device)
         publishStatus("")

@@ -58,6 +58,7 @@ PY
 printf '\nVerifying…\n'
 ./scripts/test.sh
 ./scripts/test-layout.sh
+./scripts/test-mixer.sh
 
 # A release is notarized when this Mac holds a Developer ID, and built for local
 # use when it does not — never silently half of both.
