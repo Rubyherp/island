@@ -7,8 +7,9 @@
 //
 // Build:  xcrun swiftc -O Spikes/AppVolume/main.swift -o /tmp/app-volume \
 //           -framework AppKit -framework CoreAudio
-// Run:    /tmp/app-volume "Music" 0.35 8
-//         (bundle substring, gain 0...1, seconds)
+// Run:    /tmp/app-volume "Music" 0.35 8           # bundle, gain, seconds
+//         /tmp/app-volume "Music" 1 12 --sweep     # 1.0 → 0.2 → 1.0
+//         /tmp/app-volume "Music" 1 11 --mute-test # silence, then full
 
 import AppKit
 import CoreAudio
@@ -67,7 +68,7 @@ func die(_ message: String) -> Never {
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count >= 2 else { die("usage: app-volume <bundle substring> [gain] [seconds]") }
+guard arguments.count >= 2 else { die("usage: app-volume <bundle substring> [gain] [seconds] [--sweep|--mute-test]") }
 let needle = arguments[1].lowercased()
 let gain = arguments.count > 2 ? Float(arguments[2]) ?? 0.35 : 0.35
 let seconds = arguments.count > 3 ? Double(arguments[3]) ?? 6 : 6
@@ -86,9 +87,10 @@ for object in processObjects() {
     let bundle = readString(object, kAudioProcessPropertyBundleID) ?? "-"
     if running != 0 {
         print("  \(bundle)  pid \(pid)")
-        if target == 0, bundle.lowercased().contains(needle) {
+        let matchesPID = Int(needle).map { Int(pid) == $0 } ?? false
+        if target == 0, matchesPID || bundle.lowercased().contains(needle) {
             target = object
-            targetName = bundle
+            targetName = bundle == "-" ? "pid \(pid)" : bundle
         }
     }
 }
@@ -129,38 +131,58 @@ guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &device) == 
     die("could not create the aggregate device")
 }
 
+var streamAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                               mScope: kAudioObjectPropertyScopeOutput,
+                                               mElement: kAudioObjectPropertyElementMain)
+var streamBytes: UInt32 = 0
+let streamCount = AudioObjectGetPropertyDataSize(device, &streamAddress, 0, nil, &streamBytes) == noErr
+    ? Int(streamBytes) / MemoryLayout<AudioObjectID>.size : 0
+var alive: UInt32 = 0
+_ = read(device, kAudioDevicePropertyDeviceIsAlive, into: &alive)
+print("aggregate: \(streamCount) output stream(s), alive \(alive), muted tap \(description.muteBehavior == .mutedWhenTapped)")
+
 let meter = Meter()
+// The callback reads this every buffer, so the level can move while audio plays —
+// which is the whole point of a slider.
+let liveGain = UnsafeMutablePointer<Float>.allocate(capacity: 1)
+liveGain.initialize(to: gain)
 var ioProc: AudioDeviceIOProcID?
 let status = AudioDeviceCreateIOProcIDWithBlock(&ioProc, device, nil) { _, input, _, output, _ in
     let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
     let outputs = UnsafeMutableAudioBufferListPointer(output)
     meter.callbacks += 1
-    var rendered = false
-    for (index, out) in outputs.enumerated() {
+    let g = liveGain.pointee
+    // The tap is usually planar stereo (one buffer per channel) while the device
+    // is interleaved (one buffer holding both). Address channels by their global
+    // index, so a stereo track stays stereo instead of collapsing to one side.
+    let planarInput = inputs.count > 1
+    let planarOutput = outputs.count > 1
+    for (bufferIndex, out) in outputs.enumerated() {
         guard let outData = out.mData?.assumingMemoryBound(to: Float.self) else { continue }
-        let outFrames = Int(out.mDataByteSize) / MemoryLayout<Float>.size / max(1, Int(out.mNumberChannels))
-        if index < inputs.count, let inData = inputs[index].mData?.assumingMemoryBound(to: Float.self) {
-            let inFrames = Int(inputs[index].mDataByteSize) / MemoryLayout<Float>.size / max(1, Int(inputs[index].mNumberChannels))
+        let outChannels = Int(out.mNumberChannels)
+        let outFrames = Int(out.mDataByteSize) / MemoryLayout<Float>.size / max(1, outChannels)
+        for channel in 0..<outChannels {
+            let global = planarOutput ? bufferIndex : channel
+            let source = planarInput ? inputs[min(global, inputs.count - 1)] : inputs.first
+            guard let source, let inData = source.mData?.assumingMemoryBound(to: Float.self) else { continue }
+            let inChannels = Int(source.mNumberChannels)
+            let inFrames = Int(source.mDataByteSize) / MemoryLayout<Float>.size / max(1, inChannels)
             let frames = min(outFrames, inFrames)
-            let samples = frames * Int(min(out.mNumberChannels, inputs[index].mNumberChannels))
-            for sample in 0..<samples {
-                let value = inData[sample] * gain
-                outData[sample] = value
-                let magnitude = abs(value)
-                if magnitude > meter.peakOut { meter.peakOut = magnitude }
-                let source = abs(inData[sample])
-                if source > meter.peakIn { meter.peakIn = source }
+            let offset = inChannels > 1 ? min(global, inChannels - 1) : 0
+            for frame in 0..<frames {
+                let original = inData[frame * inChannels + offset]
+                if abs(original) > meter.peakIn { meter.peakIn = abs(original) }
+                let value = original * g
+                outData[frame * outChannels + channel] = value
+                if abs(value) > meter.peakOut { meter.peakOut = abs(value) }
             }
             // Anything the tap did not cover stays silent rather than repeating.
-            if samples < outFrames * Int(out.mNumberChannels) {
-                for sample in samples..<(outFrames * Int(out.mNumberChannels)) { outData[sample] = 0 }
+            if frames < outFrames {
+                for frame in frames..<outFrames { outData[frame * outChannels + channel] = 0 }
             }
-            if frames > 0 { meter.frames += frames; rendered = true }
-        } else {
-            for sample in 0..<(outFrames * Int(out.mNumberChannels)) { outData[sample] = 0 }
+            if bufferIndex == 0 && channel == 0 { meter.frames += frames }
         }
     }
-    _ = rendered
 }
 guard status == noErr, let ioProc else {
     AudioHardwareDestroyAggregateDevice(device)
@@ -168,6 +190,7 @@ guard status == noErr, let ioProc else {
     die("could not install the render callback (\(status))")
 }
 
+let started = Date()
 guard AudioDeviceStart(device, ioProc) == noErr else {
     AudioDeviceDestroyIOProcID(device, ioProc)
     AudioHardwareDestroyAggregateDevice(device)
@@ -175,17 +198,42 @@ guard AudioDeviceStart(device, ioProc) == noErr else {
     die("could not start the aggregate")
 }
 
-print("playing \(seconds)s at gain \(gain)… your ears are the judge of double audio")
-Thread.sleep(forTimeInterval: seconds)
+if let spec = arguments.first(where: { $0.hasPrefix("--levels=") }) {
+    let steps = spec.dropFirst("--levels=".count).split(separator: ",").compactMap { item -> (Double, Double)? in
+        let parts = item.split(separator: ":")
+        guard parts.count == 2, let level = Double(parts[0]), let hold = Double(parts[1]) else { return nil }
+        return (level, hold)
+    }
+    for (level, hold) in steps {
+        liveGain.pointee = Float(level)
+        print(String(format: "  gain -> %.1f at %.1fs (hold %.1fs)", level, Date().timeIntervalSince(started), hold))
+        Thread.sleep(forTimeInterval: hold)
+    }
+} else if arguments.contains("--mute-test") {
+    for (level, hold) in [(0.0, 6.0), (1.0, 5.0)] {
+        liveGain.pointee = Float(level)
+        print(String(format: "  gain -> %.0f at %.1fs (hold %.0fs)", level, Date().timeIntervalSince(started), hold))
+        Thread.sleep(forTimeInterval: hold)
+    }
+} else if arguments.contains("--sweep") {
+    for (level, hold) in [(1.0, 4.0), (0.2, 4.0), (1.0, 4.0)] {
+        liveGain.pointee = Float(level)
+        print(String(format: "  gain -> %.1f at %.1fs", level, Date().timeIntervalSince(started)))
+        Thread.sleep(forTimeInterval: hold)
+    }
+} else {
+    print("playing \(seconds)s at gain \(gain)… your ears are the judge of double audio")
+    Thread.sleep(forTimeInterval: seconds)
+}
 
 AudioDeviceStop(device, ioProc)
 AudioDeviceDestroyIOProcID(device, ioProc)
 AudioHardwareDestroyAggregateDevice(device)
 AudioHardwareDestroyProcessTap(tap)
 
-print(String(format: "callbacks %d, frames %d, tap peak %.3f, output peak %.3f (expected %.3f)",
-             meter.callbacks, meter.frames, meter.peakIn, meter.peakOut, meter.peakIn * gain))
+print(String(format: "callbacks %d, frames %d, tap peak %.3f, output peak %.3f",
+             meter.callbacks, meter.frames, meter.peakIn, meter.peakOut))
 if meter.callbacks == 0 { die("no render callback ever ran") }
 if meter.peakIn <= 0.0001 { die("the tap captured silence — is \(needle) actually playing?") }
 let ratio = meter.peakIn > 0 ? meter.peakOut / meter.peakIn : 0
-print(String(format: "gain actually applied: %.2f", ratio))
+print(String(format: "peak ratio (output / tap): %.2f — a sweep reports its loudest setting", ratio))

@@ -37,3 +37,27 @@ something the program can measure — the only way to confirm the app is not hea
 The tap reports its own peak, not the level the app would have played at unity, so a real mixer
 needs a compensation factor measured from the app's device streams. Vorssaint carries one for this.
 The spike does not.
+
+## Two taps, one output
+
+`mix.swift` proves the part a mixer actually needs: two process taps summed into one private
+aggregate, each with its own gain, measured rather than listened to.
+
+```sh
+afplay /tmp/tone-a.wav &      # 440 Hz, amplitude 0.2
+afplay /tmp/tone-b.wav &      # 660 Hz, amplitude 0.2
+/tmp/app-mix <pidA> <pidB>
+```
+
+```
+taps: pid 23489 (440 Hz) and pid 23964 (660 Hz) -> F8-1E-49-BE-C8-6D:output
+  A only   gain A 1.00 / B 0.00 -> 440 Hz 0.0200, 660 Hz 0.0001
+  B only   gain A 0.00 / B 1.00 -> 440 Hz 0.0001, 660 Hz 0.0908
+  both     gain A 1.00 / B 0.25 -> 440 Hz 0.0199, 660 Hz 0.0228
+PASS: two taps, one output, independent gains
+```
+
+- Silence in the other tone while one plays: about -46 dB of bleed, i.e. the taps stay separate.
+- B at a quarter gain measured 0.0228 against 0.0908 at unity: 0.251, so the gain law holds.
+- Absolute magnitudes differ between the two tones because the analysis window was not an integer
+  number of cycles; only the ratios matter here.
