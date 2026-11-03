@@ -48,14 +48,16 @@ struct MixerRow: View {
             .frame(width: 26, height: 50)
             .help(app.name)
 
-            HStack(spacing: 1) {
+            // Reset on the left, the level on one line beside it; the speaker
+            // was noise at this size, and dragging to zero already mutes.
+            HStack(spacing: 2) {
                 Button {
                     percent = 100
                     mixer.setLevel(100, for: app.id)
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
                         .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 15, height: 15)
+                        .frame(width: 14, height: 14)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -68,21 +70,9 @@ struct MixerRow: View {
                 Text("\(Int(percent.rounded()))%")
                     .font(.system(size: 9, weight: .medium)).monospacedDigit()
                     .foregroundStyle(muted ? .gray : (adjusted ? tint : .gray))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(maxWidth: .infinity)
-
-                Button {
-                    percent = muted ? 100 : 0
-                    mixer.setLevel(percent, for: app.id)
-                } label: {
-                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 9, weight: .medium))
-                        .frame(width: 15, height: 15)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(muted ? Color.red : Color.gray)
-                .help(muted ? "Unmute \(app.name)" : "Mute \(app.name)")
-                .accessibilityLabel(muted ? "Unmute \(app.name)" : "Mute \(app.name)")
             }
             .frame(width: 52)
         }

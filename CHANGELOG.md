@@ -48,7 +48,7 @@ Earlier releases are documented in the commit log.
   optionally committing and tagging.
 
 - **Mixer.** A Mixer section draws the apps making sound as a desk: one channel each, icon on top,
-  a thick fader that fills from the bottom, and reset, level and mute underneath. Channels scroll
+  a thick fader that fills from the bottom, and reset and level underneath. Channels scroll
   sideways when more play than fit, and the notch shows a small fader glyph while any level is set.
   An app at 100% is never touched, so full volume is exactly what macOS plays; lowering one taps
   that app alone, mutes its own output and renders it back at the chosen level, with no audio driver
