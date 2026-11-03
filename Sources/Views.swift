@@ -2,16 +2,16 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// One app in the Mixer, drawn the way a desk draws a channel: the icon above,
-/// a thick fader that fills from the bottom, and a footer with reset, level and
-/// mute. There is no knob — the track itself is the handle, so the fader reads
-/// at a glance from across the panel.
+/// One app in the Mixer: a horizontal channel strip. Icon, name, track and
+/// level each hold a fixed place across rows, so the faders line up instead of
+/// stepping in and out with the length of an app name.
 struct MixerRow: View {
     @ObservedObject var mixer: AppVolumeMixer
     let app: MixerApp
     let tint: Color
     @State private var percent: Double
     @State private var dragging = false
+    @State private var hovering = false
 
     init(mixer: AppVolumeMixer, app: MixerApp, tint: Color) {
         self.mixer = mixer
@@ -21,91 +21,101 @@ struct MixerRow: View {
     }
 
     private var adjusted: Bool { percent < 99.5 }
-    private var muted: Bool { percent < 0.5 }
 
     var body: some View {
-        VStack(spacing: 5) {
+        HStack(spacing: 8) {
             Group {
                 if let icon = app.icon {
                     Image(nsImage: icon).resizable().scaledToFit()
                 } else {
-                    Image(systemName: "app.dashed").font(.system(size: 15)).foregroundStyle(.gray)
+                    Image(systemName: "app.dashed").font(.system(size: 13)).foregroundStyle(.gray)
                 }
             }
-            .frame(width: 24, height: 24)
-            .opacity(muted ? 0.4 : 1)
-            .help(app.name)
+            .frame(width: 20, height: 20)
+            .opacity(adjusted ? 1 : 0.9)
 
-            LevelFader(
+            Text(app.name)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(adjusted ? .white.opacity(0.92) : .white.opacity(0.7))
+                .lineLimit(1).truncationMode(.tail)
+                .frame(width: 84, alignment: .leading)
+                .help(app.name)
+
+            LevelBar(
                 percent: Binding(get: { percent }, set: { value in
                     percent = value
                     mixer.setLevel(value, for: app.id)
                 }),
-                tint: .white
+                tint: adjusted ? tint : .white.opacity(0.92)
             ) { editing in
                 dragging = editing
             }
-            .frame(width: 26, height: 50)
-            .help(app.name)
+            .frame(height: 16)
 
-            // Reset on the left, the level on one line beside it; the speaker
-            // was noise at this size, and dragging to zero already mutes.
-            HStack(spacing: 2) {
-                Button {
-                    percent = 100
-                    mixer.setLevel(100, for: app.id)
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 14, height: 14)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.gray)
-                .opacity(adjusted ? 1 : 0)
-                .disabled(!adjusted)
-                .help("Reset \(app.name) to 100%")
-                .accessibilityLabel("Reset \(app.name) to 100%")
+            Text("\(Int(percent.rounded()))%")
+                .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                .foregroundStyle(adjusted ? tint : .gray)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .frame(width: 30, alignment: .trailing)
 
-                Text("\(Int(percent.rounded()))%")
-                    .font(.system(size: 9, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(muted ? .gray : (adjusted ? tint : .gray))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(maxWidth: .infinity)
+            Button {
+                percent = 100
+                mixer.setLevel(100, for: app.id)
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 14, height: 14)
+                    .contentShape(Rectangle())
             }
-            .frame(width: 52)
+            .buttonStyle(.plain)
+            .foregroundStyle(.gray)
+            .opacity(adjusted ? 1 : 0)
+            .disabled(!adjusted)
+            .help("Reset \(app.name) to 100%")
+            .accessibilityLabel("Reset \(app.name) to 100%")
         }
-        .frame(width: 58)
+        .padding(.horizontal, 6)
+        .frame(height: 26)
+        .background(.white.opacity(hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(RoundedRectangle(cornerRadius: 7))
+        .onHover { hovering = $0 }
         .onChange(of: app.percent) { _, value in
             if !dragging, abs(value - percent) > 0.5 { percent = value }
         }
     }
 }
 
-/// A knobless fader: a thick capsule that fills from the bottom, so the level
-/// is the shape rather than a dot on a line. The whole column is the hit area.
-struct LevelFader: View {
+/// A horizontal track with a round knob: the fill carries the level, the knob
+/// gives the eye something to grab, and the whole row width is the hit area.
+struct LevelBar: View {
     @Binding var percent: Double
     let tint: Color
     var onEditing: (Bool) -> Void = { _ in }
+    @State private var hovering = false
 
     var body: some View {
         GeometryReader { geometry in
-            let height = max(1, geometry.size.height)
+            let width = max(1, geometry.size.width)
             let value = min(100, max(0, percent)) / 100
-            ZStack(alignment: .bottom) {
-                Capsule().fill(.white.opacity(0.14))
-                Capsule().fill(tint.opacity(0.92))
-                    .frame(height: max(4, height * value))
+            let knob: CGFloat = 13
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(hovering ? 0.17 : 0.11))
+                    .frame(height: 6)
+                Capsule().fill(tint)
+                    .frame(width: max(6, width * value), height: 6)
+                Circle().fill(.white)
+                    .frame(width: knob, height: knob)
+                    .shadow(color: .black.opacity(0.45), radius: 1.5, y: 0.5)
+                    .offset(x: min(width - knob, max(0, width * value - knob / 2)))
             }
-            .frame(width: geometry.size.width, height: height)
+            .frame(width: width, height: geometry.size.height)
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
                         onEditing(true)
-                        let fraction = 1 - min(1, max(0, drag.location.y / height))
+                        let fraction = min(1, max(0, drag.location.x / width))
                         percent = (fraction * 100).rounded()
                     }
                     .onEnded { _ in onEditing(false) }
@@ -574,17 +584,18 @@ struct IslandView: View {
                     Image(systemName: "speaker.slash").font(.system(size: 18)).foregroundStyle(.gray)
                     Text(model.mixer.status.isEmpty ? "No app is playing sound" : model.mixer.status)
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                    Text("Play something, then pull a fader below 100%.")
+                    Text("Play something, then pull a row below 100%.")
                         .font(.system(size: 9)).foregroundStyle(.gray)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // One fader per source, scrolling sideways when more play than fit.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                // One row per source. Icon, name, track and level each keep a
+                // fixed width, so every track starts and ends on the same line.
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 4) {
                         ForEach(model.mixer.apps) { app in
                             MixerRow(mixer: model.mixer, app: app, tint: tint)
                         }
-                    }.padding(.horizontal, 2).padding(.vertical, 1)
+                    }.padding(.vertical, 1)
                 }
             }
         }

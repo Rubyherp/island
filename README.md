@@ -54,7 +54,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | --- | --- |
 | Three display sizes | Compact activity indicators, a small hover preview, and a full panel. Idle width follows the physical notch. |
 | Music | Apple Music, Spotify, and Firefox YouTube/YouTube Music playback, metadata, seeking, and ±15-second jumps. Native players also support shuffle and repeat. |
-| Mixer | A channel per app that is making sound: a fader that fills from the bottom, with reset, level and mute under it, scrolling sideways when there are more sources than fit. Per-app volume without an audio driver — an app at 100% is left exactly as macOS plays it; lowering one captures that app alone and renders it back at the level you set. Levels are remembered per app. Needs macOS 14.4. |
+| Mixer | A row per app that is making sound — icon, name, track, level, and a reset arrow once a row is off 100%. Per-app volume without an audio driver: an app at 100% is left exactly as macOS plays it; lowering one captures that app alone and renders it back at the level you set. Levels are remembered per app. Needs macOS 14.4. |
 | Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
