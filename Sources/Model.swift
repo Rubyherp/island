@@ -105,6 +105,18 @@ final class Preferences: ObservableObject {
             store.set(order, forKey: "tabOrder")
             store.set(true, forKey: "reminderTabV1")
         }
+        // Mixer joins beside Music once. The flag preserves a later "hide Mixer" choice.
+        if !store.bool(forKey: "mixerTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.mixer.rawValue) { tabs.append(IslandTab.mixer.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.mixer.rawValue) {
+                order.insert(IslandTab.mixer.rawValue, at: min(2, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "mixerTabV1")
+        }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
@@ -296,11 +308,14 @@ final class IslandState: ObservableObject {
     @Published var topInset: CGFloat = 34
     @Published var settingsSection = "General"
     var lastHaptic = Date.distantPast
+    var lastMixerScan = Date.distantPast
     @Published var gestureHint = ""
     var gestureHintWork: DispatchWorkItem?
     @Published var tab = 0
     /// The section gallery the top-left corner control opens.
     @Published var showingSections = false
+    /// Per-app volume. Only apps dragged below 100% are ever tapped.
+    let mixer: AppVolumeMixer
     @Published var hoveredTab: Int?
     var tabHoverWork: DispatchWorkItem?
     @Published var hoveredExpand = false
@@ -391,6 +406,7 @@ final class IslandState: ObservableObject {
     }
     init(prefs: Preferences) {
         self.prefs = prefs
+        mixer = AppVolumeMixer(store: prefs.store)
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
             if let output = self.audioOutputs.selected {
@@ -480,6 +496,13 @@ final class IslandState: ObservableObject {
     }
     func tick() {
         let now = Date()
+        // A saved app level has to keep applying when its app starts playing again,
+        // even if the Mixer section is not open. Scanned at most every two seconds.
+        if tab == IslandTab.mixer.rawValue || mixer.hasLevels,
+           now.timeIntervalSince(lastMixerScan) >= 2 {
+            lastMixerScan = now
+            mixer.refresh()
+        }
         if player == "Firefox" { syncAudio() }
         if session.running {
             if session.tick(now: now) {

@@ -47,6 +47,12 @@ Earlier releases are documented in the commit log.
   README badge), promotes this changelog section, then runs both test suites and a build before
   optionally committing and tagging.
 
+- **Mixer.** A Mixer section lists the apps currently making sound with a volume slider each. An app
+  at 100% is never touched, so full volume is exactly what macOS plays; lowering one taps that app
+  alone, mutes its own output and renders it back at the chosen level, with no audio driver or
+  background service. Levels are remembered per app and reapplied when the app plays again. Needs
+  macOS 14.4.
+
 ### Changed
 
 - The Settings footer and the bundle now share one version source (`version.env`), so a release

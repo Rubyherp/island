@@ -54,6 +54,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | --- | --- |
 | Three display sizes | Compact activity indicators, a small hover preview, and a full panel. Idle width follows the physical notch. |
 | Music | Apple Music, Spotify, and Firefox YouTube/YouTube Music playback, metadata, seeking, and ±15-second jumps. Native players also support shuffle and repeat. |
+| Mixer | Per-app volume for whatever is playing, without an audio driver. An app at 100% is left exactly as macOS plays it; lowering one captures that app alone and renders it back at the level you set. Levels are remembered per app. Needs macOS 14.4. |
 | Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
 | Volume and output | A volume slider, mute, and a native output-device picker in the preview and full panel. |
@@ -69,7 +70,9 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 
 ## Requirements
 
-macOS 14 or later, with Xcode and its command-line tools selected to build. There are no
+macOS 14 or later, with Xcode and its command-line tools selected to build. The beat-reactive
+visualizer needs 14.2; per-app volume needs 14.4, because that is where a muted process tap
+exists. There are no
 third-party packages to install. Island has been built and checked on an Apple Silicon Mac
 running macOS 26; Intel Macs and earlier releases are untested. The audio-tap implementation
 needs macOS 14.2 or later, but that alone does not establish compatibility for the whole app.
@@ -179,7 +182,7 @@ Island asks for exactly five things, each tied to one feature, each skippable:
 | Permission | Needed for | Without it |
 | --- | --- | --- |
 | Automation | Reading and controlling Music or Spotify | Playback shows as unavailable; everything else works |
-| Audio recording | The beat-reactive visualizer | Visualizer stays still |
+| Audio recording | The beat-reactive visualizer and per-app volume | Visualizer stays still; the Mixer cannot capture an app |
 | Accessibility | Replacing the system volume and brightness HUDs | macOS keeps its own bezel |
 | Calendar | The Calendar tab, its notch and preview countdown, and meeting alerts | Calendar features stay off; everything else works |
 | Reminders | The Tasks tab, backed by Apple Reminders, and ticking a task complete | Reminders features stay off; everything else works |

@@ -2,6 +2,68 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// One app in the Mixer. The slider keeps its own position while dragging; the
+/// model is only pushed when the value really moves, and an external change
+/// (another window, a restored level) is adopted when nothing is being dragged.
+struct MixerRow: View {
+    @ObservedObject var mixer: AppVolumeMixer
+    let app: MixerApp
+    let tint: Color
+    @State private var percent: Double
+    @State private var dragging = false
+
+    init(mixer: AppVolumeMixer, app: MixerApp, tint: Color) {
+        self.mixer = mixer
+        self.app = app
+        self.tint = tint
+        _percent = State(initialValue: app.percent)
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Group {
+                if let icon = app.icon {
+                    Image(nsImage: icon).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "app.dashed").font(.system(size: 14)).foregroundStyle(.gray)
+                }
+            }.frame(width: 17, height: 17)
+            Text(app.name).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                .frame(width: 88, alignment: .leading)
+            // The setter only runs on user input, so mirroring the model into
+            // `percent` can never write a stale value back to the mixer.
+            Slider(value: Binding(get: { percent }, set: { value in
+                percent = value
+                mixer.setLevel(value, for: app.id)
+            }), in: 0...100) { editing in
+                dragging = editing
+            }.controlSize(.mini).accessibilityLabel("\(app.name) volume")
+            Text(percent >= 99.5 ? "100%" : "\(Int(percent.rounded()))%")
+                .font(.system(size: 9)).monospacedDigit()
+                .foregroundStyle(percent < 99.5 ? tint : .gray)
+                .frame(width: 32, alignment: .trailing)
+            iconButton(percent < 0.5 ? "speaker.slash.fill" : "speaker.wave.1.fill",
+                       title: percent < 0.5 ? "Unmute \(app.name)" : "Mute \(app.name)",
+                       color: percent < 0.5 ? tint : .gray) {
+                percent = percent < 0.5 ? 100 : 0
+                mixer.setLevel(percent, for: app.id)
+            }
+        }
+        .frame(height: 28)
+        .onChange(of: app.percent) { _, value in
+            if !dragging, abs(value - percent) > 0.5 { percent = value }
+        }
+    }
+
+    private func iconButton(_ icon: String, title: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(color).frame(width: 23, height: 23).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
@@ -252,6 +314,7 @@ struct IslandView: View {
         case 4: calendarView
         case 5: weatherView
         case 6: remindersView
+        case 7: mixerView
         default: focusView
         }
     }
@@ -449,6 +512,28 @@ struct IslandView: View {
                        tint: tint,
                        onSettings: { model.settingsSection = "Weather"; model.onSettings?() },
                        onRefresh: { model.refreshWeather(force: true) })
+    }
+    var mixerView: some View {
+        Group {
+            if model.mixer.apps.isEmpty {
+                VStack(spacing: 7) {
+                    Image(systemName: "speaker.slash").font(.system(size: 18)).foregroundStyle(.gray)
+                    Text(model.mixer.status.isEmpty ? "No app is playing sound" : model.mixer.status)
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                    Text("Play something, then drag it below 100%.")
+                        .font(.system(size: 9)).foregroundStyle(.gray)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(model.mixer.apps) { app in mixerRow(app) }
+                    }.padding(.vertical, 2)
+                }
+            }
+        }
+    }
+    func mixerRow(_ app: MixerApp) -> some View {
+        MixerRow(mixer: model.mixer, app: app, tint: tint)
     }
     var remindersView: some View {
         RemindersTabView(access: model.reminderAccess,
