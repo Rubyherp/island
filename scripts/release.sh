@@ -58,8 +58,22 @@ PY
 printf '\nVerifying…\n'
 ./scripts/test.sh
 ./scripts/test-layout.sh
-./scripts/build.sh /private/tmp/island-release/Island.app
-/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /private/tmp/island-release/Island.app/Contents/Info.plist
+
+# A release is notarized when this Mac holds a Developer ID, and built for local
+# use when it does not — never silently half of both.
+release_app=/private/tmp/island-release/Island.app
+if identity=$(./scripts/verify-signing.sh --find-developer-id); then
+    printf 'Developer ID found: %s\n' "$identity"
+    ISLAND_SIGN_ID="$identity" ISLAND_BUILD_MODE=release ./scripts/build.sh "$release_app"
+    ./scripts/notarize.sh "$release_app"
+    ./scripts/verify-signing.sh "$release_app"
+else
+    printf 'No Developer ID certificate on this Mac, so this build cannot be notarized.\n'
+    printf 'It is signed for local use; docs/RELEASE.md has the one-time setup.\n'
+    ./scripts/build.sh "$release_app"
+    ./scripts/verify-signing.sh "$release_app"
+fi
+/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$release_app/Contents/Info.plist"
 
 if [[ "$commit" == "--commit" ]]; then
     git add -A
