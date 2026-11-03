@@ -1,0 +1,154 @@
+import AppKit
+
+/// The clipboard's rules and its storage, asserted without touching the real
+/// pasteboard: a private pasteboard and a temporary file stand in.
+@main
+struct ClipboardTests {
+    static func main() {
+        normalizing()
+        inserting()
+        ordering()
+        trimming()
+        storage()
+        capture()
+        print("PASS: clipboard — normalising, dedupe, pins, limits, storage and capture")
+    }
+
+    static func normalizing() {
+        assert(ClipboardRules.normalized("  hello \n") == "hello", "Surrounding whitespace is dropped")
+        assert(ClipboardRules.normalized("a\nb") == "a\nb", "An inner line break is part of the text")
+        assert(ClipboardRules.normalized("   ") == nil, "Whitespace is not worth keeping")
+        assert(ClipboardRules.normalized("") == nil)
+        let long = String(repeating: "x", count: ClipboardRules.maximumLength + 500)
+        assert(ClipboardRules.normalized(long)?.count == ClipboardRules.maximumLength,
+               "Oversized text is cut to the stored maximum")
+
+        let entry = ClipboardEntry(text: "line one\nline two\nline three")
+        assert(entry.preview == "line one line two line three", "A preview is flattened onto one line")
+        let wide = ClipboardEntry(text: String(repeating: "y", count: 200))
+        assert(wide.preview.count == 141 && wide.preview.hasSuffix("…"), "A long preview ends in an ellipsis")
+        print("PASS: text is trimmed, capped and previewed on one line")
+    }
+
+    static func inserting() {
+        var entries: [ClipboardEntry] = []
+        entries = ClipboardRules.inserting("alpha", at: Date(timeIntervalSince1970: 10), into: entries)
+        entries = ClipboardRules.inserting("beta", at: Date(timeIntervalSince1970: 20), into: entries)
+        assert(entries.map(\.text) == ["beta", "alpha"], "Newest sits on top")
+
+        // Copying the same text again moves it up rather than duplicating it.
+        entries = ClipboardRules.inserting("alpha", at: Date(timeIntervalSince1970: 30), into: entries)
+        assert(entries.map(\.text) == ["alpha", "beta"], "Copying an old entry moves it to the top")
+        assert(entries.count == 2, "…without adding a second copy")
+
+        entries = ClipboardRules.inserting("   ", at: Date(), into: entries)
+        assert(entries.count == 2, "Whitespace is not recorded")
+
+        // A pin survives re-copying the text: the pin is about the text.
+        entries = ClipboardRules.togglingPin(entries[0].id, in: entries)
+        assert(entries[0].pinned)
+        entries = ClipboardRules.inserting("alpha", at: Date(timeIntervalSince1970: 40), into: entries)
+        assert(entries[0].pinned, "Re-copying pinned text keeps it pinned")
+        print("PASS: copies dedupe by text, whitespace is ignored, and pins survive a re-copy")
+    }
+
+    static func ordering() {
+        var entries: [ClipboardEntry] = []
+        for (index, text) in ["one", "two", "three"].enumerated() {
+            entries = ClipboardRules.inserting(text, at: Date(timeIntervalSince1970: Double(100 + index)), into: entries)
+        }
+        entries = ClipboardRules.togglingPin(entries[2].id, in: entries)
+        assert(ClipboardRules.ordered(entries).map(\.text) == ["one", "three", "two"],
+               "Pinned entries come first; the rest stay newest first")
+
+        entries = ClipboardRules.removing(entries[1].id, from: entries)
+        assert(!entries.contains { $0.text == "two" }, "Deleting takes the entry out")
+        assert(ClipboardRules.removing(UUID(), from: entries) == entries, "Deleting something gone changes nothing")
+        print("PASS: pinned first then newest, and delete is by identity")
+    }
+
+    static func trimming() {
+        var entries: [ClipboardEntry] = []
+        for index in 0..<(ClipboardRules.limit + 5) {
+            entries = ClipboardRules.inserting("copy \(index)", at: Date(timeIntervalSince1970: Double(index)), into: entries)
+        }
+        assert(entries.count == ClipboardRules.limit, "The history stops at the limit")
+
+        // Pinning is a promise: a pinned entry is never evicted by new copies.
+        entries = ClipboardRules.togglingPin(entries.last!.id, in: entries)
+        let pinnedID = entries.first { $0.pinned }!.id
+        for index in 0..<10 {
+            entries = ClipboardRules.inserting("later \(index)", at: Date(timeIntervalSince1970: 1_000 + Double(index)), into: entries)
+        }
+        assert(entries.contains { $0.id == pinnedID }, "A pinned entry survives the limit")
+        assert(entries.filter { !$0.pinned }.count == ClipboardRules.limit,
+               "…and the unpinned share still holds exactly the limit")
+        print("PASS: the limit trims the oldest unpinned entries and never a pinned one")
+    }
+
+    static func storage() {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("island-clipboard-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        var entries: [ClipboardEntry] = []
+        entries = ClipboardRules.inserting("CS2100 Notes (Hou Jin).pdf", at: Date(timeIntervalSince1970: 5), into: entries)
+        entries = ClipboardRules.inserting("菜单", at: Date(timeIntervalSince1970: 6), into: entries)
+        let target = entries.first { $0.text == "菜单" }!.id
+        entries = ClipboardRules.togglingPin(target, in: entries)
+        guard let data = ClipboardRules.encode(entries) else { return assert(false, "History must encode") }
+        try? data.write(to: url)
+
+        let reloaded = ClipboardRules.decode(try? Data(contentsOf: url))
+        assert(reloaded == ClipboardRules.ordered(entries), "A round trip through the file changes nothing")
+        assert(reloaded.first { $0.text == "菜单" }?.pinned == true, "Pins survive the round trip")
+        assert(ClipboardRules.decode(nil).isEmpty, "No file means no history")
+        assert(ClipboardRules.decode(Data("not json".utf8)).isEmpty, "A corrupt file is ignored, not fatal")
+
+        let store = ClipboardStore(pasteboard: NSPasteboard.withUniqueName(), fileURL: url)
+        assert(store.entries == reloaded, "The store loads what was written")
+        print("PASS: history round-trips through its file and bad data is ignored")
+    }
+
+    static func capture() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("island-clipboard-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = ClipboardStore(pasteboard: pasteboard, fileURL: url)
+        assert(store.entries.isEmpty, "A fresh store starts empty")
+
+        // Recording is off by default: a copy while it is off must not be kept.
+        pasteboard.clearContents()
+        pasteboard.setString("before", forType: .string)
+        store.capture()
+        assert(store.entries.isEmpty, "Nothing is recorded while history is off")
+
+        store.setRecording(true)
+        pasteboard.clearContents()
+        pasteboard.setString("first", forType: .string)
+        store.capture()
+        assert(store.entries.map(\.text) == ["first"], "A copy is picked up once recording is on")
+
+        store.capture()
+        assert(store.entries.count == 1, "Polling without a change records nothing")
+
+        pasteboard.clearContents()
+        pasteboard.setString("second", forType: .string)
+        store.capture()
+        assert(store.entries.map(\.text) == ["second", "first"], "The next copy goes on top")
+
+        // Copying an entry back to the pasteboard is not a new entry.
+        store.copy(store.entries[1])
+        assert(store.entries.count == 2, "Putting an entry back on the pasteboard does not duplicate it")
+        assert(pasteboard.string(forType: .string) == "first", "Clicking an entry really sets the pasteboard")
+
+        store.setRecording(false)
+        pasteboard.clearContents()
+        pasteboard.setString("after", forType: .string)
+        store.capture()
+        assert(store.entries.count == 2, "Switching history off stops recording")
+        print("PASS: capture honours the switch, ignores unchanged pasteboards, and copying back never duplicates")
+    }
+}
