@@ -317,7 +317,7 @@ struct SettingsView: View {
                 Divider()
                 toggle("Reverse track swipes", detail: "Flip the left/right mapping.", value: $prefs.reverseTracks)
             }
-            Text("Gestures work only over Island. Shelf, notes, and Settings keep their normal scrolling. Momentum is ignored, with one track change per swipe.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("Gestures work only over Island. Shelf and Settings keep their normal scrolling. Momentum is ignored, with one track change per swipe.").font(.system(size: 11)).foregroundStyle(.secondary)
         case "Haptics":
             card("TRACKPAD FEEDBACK") {
                 toggle("Enable haptics", detail: "Feel feedback on a compatible Force Touch trackpad.", value: $prefs.hapticsEnabled)

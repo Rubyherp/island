@@ -54,6 +54,11 @@ Earlier releases are documented in the commit log.
 - The SYSTEM HUD card now distinguishes a permission that was never granted from one that a
   rebuild invalidated, instead of showing "Not granted" over a switch that is still on.
 
+### Removed
+
+- **Space.** The Space tab is gone, and the quick note it held goes with it. Keep Awake stays: its
+  coffee-cup control in the strip is unchanged, as is the cup beside the notch while it runs.
+
 ## [1.12.0] — 2026-11-01
 
 ### Added

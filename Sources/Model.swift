@@ -237,7 +237,7 @@ final class IslandState: ObservableObject {
     var idleTab: Int {
         if showsCalendarActivity { return IslandTab.calendar.rawValue }
         if showsWeatherActivity { return IslandTab.weather.rawValue }
-        return IslandTab.space.rawValue
+        return defaultTab
     }
     var weatherSymbol: String {
         guard let weather else { return "cloud.sun.fill" }
@@ -344,7 +344,6 @@ final class IslandState: ObservableObject {
     var shelfAnchor: URL?
     var onShelfPreview: (([URL]) -> Void)?
     var onShelfFocus: (() -> Void)?
-    @Published var note = "" { didSet { prefs.store.set(note, forKey: "quickNote") } }
     @Published var notice = ""
     @Published var player = ""
     @Published var track = "Ready when you are"
@@ -405,7 +404,6 @@ final class IslandState: ObservableObject {
             self.spectrum.retry(); self.syncAudio()
         }
         tab = defaultTab
-        note = prefs.store.string(forKey: "quickNote") ?? ""
         completed = prefs.store.integer(forKey: "completed")
         calendar.onChange = { [weak self] in
             guard let self else { return }
@@ -809,8 +807,6 @@ final class IslandState: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.presentation == .full, self.contentVisible, self.hoveredTab == index,
                   self.prefs.hoverTabs, !self.interacting, !self.dropTarget, NSEvent.pressedMouseButtons == 0 else { return }
-            // Don't dismiss the note editor while someone is still typing.
-            if self.tab == 3, NSApp.keyWindow?.firstResponder is NSTextView { return }
             self.selectTab(index)
         }
         tabHoverWork = work

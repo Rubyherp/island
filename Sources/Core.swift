@@ -7,14 +7,15 @@ enum IslandPresentation: Int { case compact, preview, full }
 /// Weather and Reminders are appended rather than inserted, so preferences written before they
 /// existed still describe the same tabs; only their positions in the default strip are new.
 enum IslandTab: Int, CaseIterable {
-    case focus = 0, music = 1, shelf = 2, space = 3, calendar = 4, weather = 5, reminders = 6
+    // Raw 3 belonged to the retired Space tab. Keep the gap: persisted tab
+    // choices reference these numbers, so a later tab must never reuse it.
+    case focus = 0, music = 1, shelf = 2, calendar = 4, weather = 5, reminders = 6
 
     var title: String {
         switch self {
         case .focus: return "Focus"
         case .music: return "Music"
         case .shelf: return "Shelf"
-        case .space: return "Space"
         case .calendar: return "Calendar"
         case .weather: return "Weather"
         case .reminders: return "Tasks"
@@ -25,7 +26,6 @@ enum IslandTab: Int, CaseIterable {
         case .focus: return "timer"
         case .music: return "waveform"
         case .shelf: return "tray"
-        case .space: return "square.and.pencil"
         case .calendar: return "calendar"
         case .weather: return "cloud.sun.fill"
         case .reminders: return "checklist"
@@ -33,7 +33,7 @@ enum IslandTab: Int, CaseIterable {
     }
     static var all: [Int] { allCases.map(\.rawValue) }
     /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
-    static let defaultOrder = [0, 1, 4, 5, 6, 2, 3]
+    static let defaultOrder = [0, 1, 4, 5, 6, 2]
 }
 
 /// The four round controls that hang beside the expanded panel, one per corner.
@@ -528,7 +528,7 @@ enum ExpansionFeedback {
 }
 
 enum QuickControl: String, CaseIterable, Identifiable {
-    case volume, output, focus, awake, notes, shortcuts
+    case volume, output, focus, awake, shortcuts
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -536,7 +536,6 @@ enum QuickControl: String, CaseIterable, Identifiable {
         case .output: return "Sound output"
         case .focus: return "Focus timer"
         case .awake: return "Keep Awake"
-        case .notes: return "Quick note"
         case .shortcuts: return "Apple Shortcut"
         }
     }

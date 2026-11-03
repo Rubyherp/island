@@ -125,8 +125,6 @@ extension IslandView {
                         if model.awakeUntil == nil { model.startAwake(30) } else { model.stopAwake() }
                         model.feedback(.control)
                     }
-                case .notes:
-                    iconButton("square.and.pencil", title: "Open quick note") { model.openTab(3) }
                 case .shortcuts:
                     iconButton("square.stack.3d.up.fill", title: prefs.shortcutName.isEmpty ? "Choose an Apple Shortcut" : "Run \(prefs.shortcutName)") { model.runShortcut() }
                 }

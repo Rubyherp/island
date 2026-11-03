@@ -3,7 +3,7 @@ import Foundation
 @main
 struct CoreTests {
     static func main() throws {
-        assert(QuickControl.normalizedOrder(["output", "output", "unknown", "volume"]) == ["output", "volume", "focus", "awake", "notes", "shortcuts"])
+        assert(QuickControl.normalizedOrder(["output", "output", "unknown", "volume"]) == ["output", "volume", "focus", "awake", "shortcuts"])
         // System HUD: one key press is one sixteenth of the range, clamped at both ends.
         assert(HUDStep.step(0, up: true) == 6.25)
         assert(HUDStep.step(0, up: false) == 0, "A key press at silence cannot go negative")
@@ -304,10 +304,11 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 6, 2, 3], "Tasks sit beside Weather")
+        assert(IslandTab.defaultOrder == [0, 1, 4, 5, 6, 2], "Tasks sit beside Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
-        assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3)?.title == "Space")
+        assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3) == nil,
+               "Raw 3 is retired with the Space tab and must never be reused")
         // Weather: real Open-Meteo shapes, unit conversion, current-hour filtering and labels.
         let weather = WeatherSnapshot(
             city: "Singapore", timezone: "Asia/Singapore",

@@ -249,7 +249,6 @@ struct IslandView: View {
         switch model.tab {
         case 1: mediaView
         case 2: shelfView
-        case 3: spaceView
         case 4: calendarView
         case 5: weatherView
         case 6: remindersView
@@ -430,28 +429,6 @@ struct IslandView: View {
                     Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
                 }.buttonStyle(.plain).font(.system(size: 10))
             }
-        }
-    }
-    var spaceView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("QUICK NOTE").font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
-                Spacer()
-                Text("Saved on this Mac").font(.system(size: 9)).foregroundStyle(.gray)
-            }
-            TextEditor(text: $model.note).font(.system(size: 12)).scrollContentBackground(.hidden)
-                .padding(7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10)).frame(height: 57)
-                .accessibilityLabel("Quick note")
-            HStack(spacing: 9) {
-                Image(systemName: "cup.and.saucer.fill").foregroundStyle(model.awakeUntil == nil ? .gray : tint)
-                Text(model.awakeUntil == nil ? "Keep awake" : "Awake · \(model.awakeMinutes)m left").font(.system(size: 11))
-                Spacer()
-                if model.awakeUntil == nil {
-                    Button("30m") { model.startAwake(30) }
-                    Button("1h") { model.startAwake(60) }
-                } else { Button("Stop") { model.stopAwake() } }
-            }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(tint)
-            .help("Temporarily prevent idle display sleep. Closing the lid still sleeps your Mac.")
         }
     }
     var calendarView: some View {
