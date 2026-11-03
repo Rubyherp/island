@@ -241,6 +241,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     func handleScroll(_ event: NSEvent) -> Bool {
+        // The section gallery scrolls itself; a wheel there must never change
+        // the volume or skip a track.
+        guard !model.showingSections else { return false }
         guard event.window === panel, prefs.scrollVolume || prefs.swipeTracks else { return false }
         if model.presentation == .preview {
             guard !model.player.isEmpty else { return false }

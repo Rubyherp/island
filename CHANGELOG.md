@@ -93,6 +93,11 @@ Earlier releases are documented in the commit log.
 
 ### Fixed
 
+- The section gallery stopped at two rows once Clipboard made nine sections: the ninth tile and
+  Arrange sat below the body with no way to reach them. It now scrolls, with the system's overlay
+  scroller for a hint, and the wheel over the gallery no longer falls through to the volume
+  gesture. The rows-vs-body arithmetic lives in `CornerLayout` so a future section that overflows
+  is a test failure rather than a clipped tile.
 - The shelf could list one document twice when it was dropped twice through different names —
   a symlink, a hard link, or a differently-capitalised path — and deleting one row left the other
   pointing at a file that still existed. Files are now matched by identity, not by path alone.

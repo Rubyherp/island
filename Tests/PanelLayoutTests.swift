@@ -378,6 +378,17 @@ struct PanelLayoutTests {
                "A legacy Space choice is dropped and Mixer joins once on load")
         legacy.removePersistentDomain(forName: legacySuite)
         print("PASS: old tab preferences migrate Calendar, Weather and Tasks in once, without reordering the rest")
+        // The gallery only scrolls once it has more tiles than the body fits, and the
+        // arithmetic that decides it lives with the layout, not in the view.
+        assert(CornerLayout.galleryHeight(tiles: 8) == 188, "Two rows of four fit the body")
+        assert(!CornerLayout.galleryNeedsScrolling(tiles: 8))
+        assert(CornerLayout.galleryHeight(tiles: 9) == 286, "A ninth tile starts a third row")
+        assert(CornerLayout.galleryNeedsScrolling(tiles: 9),
+               "With every section plus Arrange the gallery must scroll")
+        assert(CornerLayout.galleryNeedsScrolling(tiles: IslandTab.all.count + 1),
+               "…which is the shipped case, not a hypothetical one")
+        assert(CornerLayout.galleryRows(tiles: 0) == 1 && CornerLayout.galleryRows(tiles: 4) == 1
+               && CornerLayout.galleryRows(tiles: 5) == 2, "Rows round up")
         // Corner controls: the gallery dies with the panel, and the toggle persists.
         assert(prefs.cornerControls, "Corner controls are on for a fresh install")
         model.expanded = true
