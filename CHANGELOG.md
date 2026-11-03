@@ -11,6 +11,10 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- `Tests/WeatherTests.swift` and `scripts/test-weather.sh` cover the Open-Meteo payloads: a full
+  response, series of different lengths trimmed to the shortest, a missing or short chance-of-rain
+  array, empty and mistyped responses, and geocoding that drops nameless and duplicate places.
+  Decoding moved out of `WeatherClient` into `WeatherDecoding` so it can be tested without a request.
 - `Tests/MixerTests.swift` and `scripts/test-mixer.sh`: level clamping, the full-is-untouched
   invariant across the whole slider, tap selection, JSON persistence including fractional levels
   and corrupt data, and the rebuild decisions that tear an engine down when nothing needs it.

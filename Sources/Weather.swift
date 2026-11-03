@@ -11,66 +11,9 @@ enum WeatherStatus: Equatable {
     var isLoading: Bool { if case .loading = self { return true }; return false }
 }
 
-enum WeatherClientError: LocalizedError {
-    case invalidURL
-    case network(String)
-    case http(Int)
-    case invalidData
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidURL: return "That place could not be looked up."
-        case .network(let message): return message
-        case .http(let code): return "Weather service returned HTTP \(code)."
-        case .invalidData: return "Weather service returned an unexpected response."
-        }
-    }
-}
-
 /// Open-Meteo needs no account or key. It only receives the coordinates of the city the user
 /// chose in Settings; there is no CoreLocation permission and no device location request.
 struct WeatherClient {
-    private struct GeocodeResponse: Decodable {
-        struct Place: Decodable {
-            let name: String
-            let country: String?
-            let admin1: String?
-            let latitude: Double
-            let longitude: Double
-        }
-        let results: [Place]?
-    }
-
-    private struct ForecastResponse: Decodable {
-        struct Current: Decodable {
-            let time: String
-            let temperature_2m: Double
-            let apparent_temperature: Double
-            let relative_humidity_2m: Int
-            let weather_code: Int
-            let is_day: Int
-            let wind_speed_10m: Double
-        }
-        struct Hourly: Decodable {
-            let time: [String]
-            let temperature_2m: [Double]
-            let weather_code: [Int]
-            let precipitation_probability: [Int]?
-            let is_day: [Int]
-        }
-        struct Daily: Decodable {
-            let time: [String]
-            let weather_code: [Int]
-            let temperature_2m_max: [Double]
-            let temperature_2m_min: [Double]
-            let precipitation_probability_max: [Int]?
-        }
-        let timezone: String
-        let current: Current
-        let hourly: Hourly
-        let daily: Daily
-    }
-
     func search(_ query: String, completion: @escaping (Result<[WeatherCity], Error>) -> Void) {
         var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
         components.queryItems = [
@@ -86,15 +29,7 @@ struct WeatherClient {
                 completion(.failure(error))
             case .success(let data):
                 do {
-                    let response = try JSONDecoder().decode(GeocodeResponse.self, from: data)
-                    var seen = Set<String>()
-                    let cities = (response.results ?? []).compactMap { place -> WeatherCity? in
-                        guard !place.name.isEmpty else { return nil }
-                        return WeatherCity(name: place.name, country: place.country ?? "",
-                                           admin1: place.admin1, latitude: place.latitude,
-                                           longitude: place.longitude)
-                    }.filter { seen.insert($0.id).inserted }
-                    completion(.success(cities))
+                    completion(.success(try WeatherDecoding.cities(from: data)))
                 } catch {
                     completion(.failure(WeatherClientError.invalidData))
                 }
@@ -120,50 +55,7 @@ struct WeatherClient {
                 completion(.failure(error))
             case .success(let data):
                 do {
-                    let response = try JSONDecoder().decode(ForecastResponse.self, from: data)
-                    let current = WeatherSnapshot.Current(
-                        time: response.current.time,
-                        temperature: response.current.temperature_2m,
-                        apparent: response.current.apparent_temperature,
-                        humidity: response.current.relative_humidity_2m,
-                        code: response.current.weather_code,
-                        isDay: response.current.is_day == 1,
-                        wind: response.current.wind_speed_10m)
-                    let hourly = (0..<min(response.hourly.time.count,
-                                          response.hourly.temperature_2m.count,
-                                          response.hourly.weather_code.count,
-                                          response.hourly.is_day.count)).map { index in
-                        WeatherSnapshot.Hour(
-                            time: response.hourly.time[index],
-                            temperature: response.hourly.temperature_2m[index],
-                            code: response.hourly.weather_code[index],
-                            precipitation: response.hourly.precipitation_probability.flatMap { values in
-                                values.indices.contains(index) ? values[index] : nil
-                            } ?? 0,
-                            isDay: response.hourly.is_day[index] == 1)
-                    }
-                    let daily = (0..<min(response.daily.time.count,
-                                         response.daily.weather_code.count,
-                                         response.daily.temperature_2m_max.count,
-                                         response.daily.temperature_2m_min.count)).map { index in
-                        WeatherSnapshot.Day(
-                            date: response.daily.time[index],
-                            code: response.daily.weather_code[index],
-                            high: response.daily.temperature_2m_max[index],
-                            low: response.daily.temperature_2m_min[index],
-                            precipitation: response.daily.precipitation_probability_max.flatMap { values in
-                                values.indices.contains(index) ? values[index] : nil
-                            } ?? 0)
-                    }
-                    guard !hourly.isEmpty, !daily.isEmpty else {
-                        completion(.failure(WeatherClientError.invalidData)); return
-                    }
-                    completion(.success(WeatherSnapshot(city: city.displayName,
-                                                        timezone: response.timezone,
-                                                        current: current,
-                                                        hourly: hourly,
-                                                        daily: daily,
-                                                        fetchedAt: Date())))
+                    completion(.success(try WeatherDecoding.snapshot(from: data, city: city)))
                 } catch {
                     completion(.failure(WeatherClientError.invalidData))
                 }
