@@ -61,6 +61,7 @@ printf '\nVerifying…\n'
 ./scripts/test-mixer.sh
 ./scripts/test-weather.sh
 ./scripts/test-shelf.sh
+./scripts/test-access.sh
 
 # A release is notarized when this Mac holds a Developer ID, and built for local
 # use when it does not — never silently half of both.

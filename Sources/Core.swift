@@ -152,8 +152,11 @@ enum PrivacyPane {
     }
 }
 
-enum CalendarAccess: Equatable { case notDetermined, granted, denied }
-enum ReminderAccess: Equatable { case notDetermined, granted, denied }
+/// One privacy-grant state for every service that asks for one. The two names
+/// below are what the panel and its Settings rows already speak.
+enum AccessState: Equatable { case notDetermined, granted, denied }
+typealias CalendarAccess = AccessState
+typealias ReminderAccess = AccessState
 
 /// What Island needs from EventKit, with no EventKit types in the tested core.
 struct CalendarEventSnapshot: Identifiable, Equatable {

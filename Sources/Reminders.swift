@@ -18,7 +18,7 @@ final class ReminderStore: ObservableObject {
     private var lastRefresh = Date.distantPast
 
     init() {
-        access = Self.access(for: EKEventStore.authorizationStatus(for: .reminder))
+        access = AccessRules.state(for: EKEventStore.authorizationStatus(for: .reminder))
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
             self?.refresh(force: true)
         }
@@ -30,22 +30,15 @@ final class ReminderStore: ObservableObject {
     }
     deinit { stop() }
 
-    private static func access(for status: EKAuthorizationStatus) -> ReminderAccess {
-        switch status {
-        case .fullAccess: return .granted
-        case .notDetermined: return .notDetermined
-        case .denied, .restricted, .writeOnly: return .denied
-        @unknown default: return .denied
-        }
-    }
 
     func refreshAccess() {
-        let current = Self.access(for: EKEventStore.authorizationStatus(for: .reminder))
+        let current = AccessRules.state(for: EKEventStore.authorizationStatus(for: .reminder))
         guard current != access else { return }
+        let revoked = AccessRules.clearsData(from: access, to: current)
         access = current
-        if current == .granted {
+        if AccessRules.shouldLoad(current) {
             refresh(force: true)
-        } else {
+        } else if revoked {
             reminders = []
             objects = [:]
         }

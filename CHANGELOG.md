@@ -11,6 +11,10 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- `Tests/AccessTests.swift` and `scripts/test-access.sh` pin the privacy-grant rules every service
+  shares: how each EventKit status maps to a state (`writeOnly` and `restricted` are denials,
+  because neither can be read), which action a button offers in each state, and that losing a
+  grant clears the data loaded under it.
 - `Tests/ShelfTests.swift` and `scripts/test-shelf.sh` cover what the shelf keeps: duplicate drops
   collapse, a hard link or symlink to a file already shelved is the same file, web and mail links
   are refused, a selection is split into files still on disk plus a count of the missing, and
@@ -88,6 +92,9 @@ Earlier releases are documented in the commit log.
 
 ### Changed
 
+- Calendar and Reminders shared two copies of the same access state machine; they now share one
+  (`AccessRules`) and a single `AccessState`. Behaviour is unchanged, except that a grant lost
+  while Island is running clears the panel's data through the same rule for both.
 - Installing no longer tells you to re-sign ad-hoc; that was undoing the stable identity and
   resetting permission grants on every rebuild.
 - The Settings footer and the bundle now share one version source (`version.env`), so a release
