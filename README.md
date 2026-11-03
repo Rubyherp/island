@@ -295,6 +295,7 @@ the Mac.
 ./scripts/test-access.sh
 ./scripts/test-hud.sh
 ./scripts/test-clipboard.sh
+./scripts/test-clipboard-images.sh
 ./scripts/build.sh /private/tmp/island-build/Island.app
 
 # Optional Firefox checks (Node.js and Python 3 are test-only dependencies):
