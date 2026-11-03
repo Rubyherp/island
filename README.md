@@ -91,14 +91,18 @@ Quit any running copy of Island before installing or replacing it:
 mkdir -p "$HOME/Applications"
 ditto --norsrc /private/tmp/island-build/Island.app "$HOME/Applications/Island.app"
 xattr -cr "$HOME/Applications/Island.app"
-codesign --force --sign - "$HOME/Applications/Island.app"
-codesign --verify --deep --strict "$HOME/Applications/Island.app"
+./scripts/verify-signing.sh "$HOME/Applications/Island.app"
 open "$HOME/Applications/Island.app"
 ```
 
-Island is ad-hoc signed for local use and not notarized for distribution, so the signature is
-yours to apply. Building outside synced folders avoids Finder metadata that can invalidate it.
-Without an output argument, `./scripts/build.sh` writes to `build/Island.app`.
+**Do not re-sign the copy.** `build.sh` signs with a stable local certificate, and macOS remembers
+Calendar, Reminders and Automation grants against that certificate — so they survive every rebuild.
+Re-signing ad-hoc gives the binary a new hash on each build and silently drops those grants.
+`verify-signing.sh` prints which of the two you have.
+
+Local builds are not notarized for distribution; [docs/RELEASE.md](docs/RELEASE.md) covers the
+Developer ID and notarization path. Building outside synced folders avoids Finder metadata that can
+invalidate a signature. Without an output argument, `./scripts/build.sh` writes to `build/Island.app`.
 
 It runs as a menu bar app: use the capsule icon to show the panel, open Settings, or quit.
 **Settings → General → Open at login** starts it when you log in.

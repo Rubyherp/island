@@ -11,6 +11,25 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **A release path.** `build.sh` gained `ISLAND_BUILD_MODE=release`: a Developer ID signature, the
+  hardened runtime with `Resources/Island.entitlements` (the Apple Events exception Music and
+  Spotify control needs), and a timestamp — and it fails rather than quietly falling back to the
+  local certificate. `scripts/notarize.sh` submits, waits, staples and asks Gatekeeper;
+  `scripts/release.sh` uses both whenever a Developer ID is in the keychain. Setup in
+  `docs/RELEASE.md`.
+- **`scripts/verify-signing.sh`** reports what macOS actually sees: validity, authority, hardened
+  runtime, the designated requirement, entitlements, Gatekeeper verdict. It fails when grants are
+  keyed to the binary hash instead of the certificate, which is the silent case where a rebuild
+  loses Calendar, Reminders and Automation.
+
+### Changed
+
+- Installing no longer tells you to re-sign ad-hoc; that was undoing the stable identity and
+  resetting permission grants on every rebuild.
+
+
+### Added
+
 - **Corner controls.** Four round buttons hang beside the expanded panel, one per corner, in a
   transparent margin the window reserves so the black shape keeps its width and the notch does not
   move. Top-left opens the section gallery — every tab at a readable size, in your order, whatever
