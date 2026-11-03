@@ -17,6 +17,9 @@ final class Preferences: ObservableObject {
     @Published var focusMinutes: Int { didSet { save() } }
     @Published var sound: Bool { didSet { save() } }
     @Published var rememberFiles: Bool { didSet { save() } }
+    /// Clipboard history is off until the user turns it on: what is on the
+    /// pasteboard is often the most private text on the Mac.
+    @Published var clipboardHistory: Bool { didSet { save() } }
     @Published var showBattery: Bool { didSet { save() } }
     @Published var preferredPlayer: String { didSet { save() } }
     @Published var screenID: String { didSet { save() } }
@@ -117,6 +120,18 @@ final class Preferences: ObservableObject {
             store.set(order, forKey: "tabOrder")
             store.set(true, forKey: "mixerTabV1")
         }
+        // Clipboard joins beside Mixer once. The flag preserves a later "hide Clipboard" choice.
+        if !store.bool(forKey: "clipboardTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.clipboard.rawValue) { tabs.append(IslandTab.clipboard.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.clipboard.rawValue) {
+                order.insert(IslandTab.clipboard.rawValue, at: min(3, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "clipboardTabV1")
+        }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
@@ -175,6 +190,7 @@ final class Preferences: ObservableObject {
         focusMinutes = max(1, store.integer(forKey: "focusMinutes"))
         sound = store.bool(forKey: "sound")
         rememberFiles = store.bool(forKey: "rememberFiles")
+        clipboardHistory = store.bool(forKey: "clipboardHistory")
         showBattery = store.bool(forKey: "showBattery")
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
@@ -215,7 +231,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "accessibilityGrantedBefore": accessibilityGrantedBefore]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "accessibilityGrantedBefore": accessibilityGrantedBefore]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
@@ -405,6 +421,7 @@ final class IslandState: ObservableObject {
     let spectrum = AudioSpectrum()
     let audioOutputs = AudioOutputs()
     let bluetooth = BluetoothMonitor()
+    let clipboard = ClipboardStore()
     let calendar = CalendarStore()
     var browserPlayback: FirefoxPlayback?
     let mediaBridge = MediaBridge()
@@ -459,6 +476,7 @@ final class IslandState: ObservableObject {
             }
         }
         bluetooth.start()
+        clipboard.setRecording(prefs.clipboardHistory)
         if let data = prefs.store.data(forKey: "weatherCache"),
            let cached = try? JSONDecoder().decode(WeatherSnapshot.self, from: data) {
             weather = cached
@@ -790,6 +808,12 @@ final class IslandState: ObservableObject {
             if success { self.feedback(.control); self.requestMediaRefresh() } else { self.track = "Player access unavailable"; self.artist = "Check macOS Automation permissions" }
         }
     }
+    func toggleClipboardHistory() {
+        prefs.clipboardHistory.toggle()
+        clipboard.setRecording(prefs.clipboardHistory)
+        feedback(.control)
+    }
+
     func selectTab(_ index: Int) {
         tabHoverWork?.cancel()
         showingSections = false

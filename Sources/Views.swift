@@ -379,6 +379,7 @@ struct IslandView: View {
         case 5: weatherView
         case 6: remindersView
         case 7: mixerView
+        case 8: clipboardView
         default: focusView
         }
     }
@@ -600,6 +601,12 @@ struct IslandView: View {
             }
         }
     }
+    var clipboardView: some View {
+        ClipboardTabView(store: model.clipboard,
+                         recording: model.prefs.clipboardHistory,
+                         tint: tint,
+                         onToggle: { model.toggleClipboardHistory() })
+    }
     var remindersView: some View {
         RemindersTabView(access: model.reminderAccess,
                          reminders: model.reminders,
@@ -609,5 +616,123 @@ struct IslandView: View {
                          onOpenSettings: { model.openPrivacyPane(PrivacyPane.reminders) },
                          onOpenReminders: { model.openReminders() },
                          onComplete: { model.completeReminder($0) })
+    }
+}
+
+/// Everything copied lately, newest first, with pins kept at the top. Off until
+/// the user says otherwise: the pasteboard often holds the most private text on
+/// the Mac, so nothing is recorded by default and nothing leaves the machine.
+struct ClipboardTabView: View {
+    @ObservedObject var store: ClipboardStore
+    let recording: Bool
+    let tint: Color
+    let onToggle: () -> Void
+
+    @State private var copied: UUID?
+
+    private var entries: [ClipboardEntry] { store.entries }
+
+    var body: some View {
+        VStack(spacing: 9) {
+            if !recording {
+                VStack(spacing: 9) {
+                    Image(systemName: "doc.on.clipboard").font(.system(size: 26)).foregroundStyle(tint)
+                    Text("Keep what you copy.").font(.system(size: 15, weight: .medium))
+                    Text("History stays on this Mac — a file in Application Support, nothing sent anywhere.")
+                        .font(.system(size: 10)).foregroundStyle(.gray).multilineTextAlignment(.center)
+                    Button("Turn on clipboard history", action: onToggle).buttonStyle(.plain)
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if entries.isEmpty {
+                VStack(spacing: 7) {
+                    Image(systemName: "doc.on.clipboard").font(.system(size: 22)).foregroundStyle(.gray)
+                    Text("Copy something to start.").font(.system(size: 13, weight: .medium))
+                    Text("Recording. Anything you copy appears here.").font(.system(size: 9)).foregroundStyle(.gray)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // Ticked so "4m ago" ages while the panel is open instead of
+                // freezing at whatever it said when the list was drawn.
+                TimelineView(.periodic(from: .now, by: 20)) { _ in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(entries) { entry in
+                                row(entry)
+                            }
+                        }
+                    }
+                }
+                HStack(spacing: 6) {
+                    Text("\(entries.count) kept").font(.system(size: 9)).foregroundStyle(.gray)
+                    Spacer(minLength: 2)
+                    Button("Clear", action: store.clear).font(.system(size: 10))
+                    Button("Off", action: onToggle).font(.system(size: 10)).foregroundStyle(.gray)
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func row(_ entry: ClipboardEntry) -> some View {
+        HStack(spacing: 7) {
+            Text(entry.preview)
+                .font(.system(size: 10.5))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { copy(entry) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(entry.preview)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { copy(entry) }
+                .help("Click to copy")
+
+            if copied == entry.id {
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(tint)
+            } else {
+                Text(stamp(entry.date)).font(.system(size: 8.5)).foregroundStyle(.gray)
+                    .fixedSize()
+            }
+
+            Button { store.togglePin(entry) } label: {
+                Image(systemName: entry.pinned ? "pin.fill" : "pin")
+                    .font(.system(size: 9, weight: .semibold)).frame(width: 14, height: 14)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(entry.pinned ? tint : .gray)
+            .help(entry.pinned ? "Unpin" : "Pin to the top")
+            .accessibilityLabel(entry.pinned ? "Unpin" : "Pin to the top")
+
+            Button { store.remove(entry) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                    .frame(width: 14, height: 14).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.gray)
+            .help("Delete")
+            .accessibilityLabel("Delete")
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 26)
+        .background(entry.pinned ? tint.opacity(0.10) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    /// Copying shows a tick in place of the age for a moment: the pasteboard
+    /// changing is invisible from here, so the row has to say it happened.
+    private func copy(_ entry: ClipboardEntry) {
+        store.copy(entry)
+        copied = entry.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if copied == entry.id { copied = nil }
+        }
+    }
+
+    private func stamp(_ date: Date) -> String {
+        let seconds = max(0, Date().timeIntervalSince(date))
+        if seconds < 60 { return "just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60))m ago" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600))h ago" }
+        return "\(Int(seconds / 86_400))d ago"
     }
 }

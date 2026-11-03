@@ -357,6 +357,10 @@ struct SettingsView: View {
             card("FILES & NOTES") {
                 toggle("Remember the shelf", detail: "Restore file shortcuts after quitting Island.", value: $prefs.rememberFiles)
                 Divider()
+                toggle("Clipboard history", detail: "Keep what you copy in the Clipboard section. Stored on this Mac only, off by default.", value: Binding(
+                    get: { prefs.clipboardHistory },
+                    set: { wanted in if wanted != prefs.clipboardHistory { model.toggleClipboardHistory() } }))
+                Divider()
                 info("lock.fill", "Saved on this Mac", "Notes, settings, and timer state stay local. Removing a shelf shortcut never deletes the original file.")
             }
         default:

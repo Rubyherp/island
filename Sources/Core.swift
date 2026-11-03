@@ -9,7 +9,7 @@ enum IslandPresentation: Int { case compact, preview, full }
 enum IslandTab: Int, CaseIterable {
     // Raw 3 belonged to the retired Space tab. Keep the gap: persisted tab
     // choices reference these numbers, so a later tab must never reuse it.
-    case focus = 0, music = 1, shelf = 2, calendar = 4, weather = 5, reminders = 6, mixer = 7
+    case focus = 0, music = 1, shelf = 2, calendar = 4, weather = 5, reminders = 6, mixer = 7, clipboard = 8
 
     var title: String {
         switch self {
@@ -20,6 +20,7 @@ enum IslandTab: Int, CaseIterable {
         case .weather: return "Weather"
         case .reminders: return "Tasks"
         case .mixer: return "Mixer"
+        case .clipboard: return "Clipboard"
         }
     }
     var icon: String {
@@ -31,11 +32,12 @@ enum IslandTab: Int, CaseIterable {
         case .weather: return "cloud.sun.fill"
         case .reminders: return "checklist"
         case .mixer: return "speaker.wave.2.fill"
+        case .clipboard: return "doc.on.clipboard.fill"
         }
     }
     static var all: [Int] { allCases.map(\.rawValue) }
     /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
-    static let defaultOrder = [0, 1, 7, 4, 5, 6, 2]
+    static let defaultOrder = [0, 1, 7, 8, 4, 5, 6, 2]
 }
 
 /// The four round controls that hang beside the expanded panel, one per corner.

@@ -15,6 +15,14 @@ Earlier releases are documented in the commit log.
   event decodes, which events the tap swallows (a handled press **and** its release, so macOS 26
   cannot draw its stock bezel over ours), and every card's symbol, warning colour, duration and
   spoken label.
+- **Clipboard.** A Clipboard section keeps what you copy: newest first, pinned entries at the top,
+  click a row to put it back on the pasteboard, pin, delete, or clear the lot. Forty unpinned
+  entries are kept at a time, pinned ones never fall off, and the same text copied twice moves up
+  instead of duplicating. It is **off until you turn it on** — from the section itself or
+  Settings → General — and the history is a JSON file in Application Support, read through the
+  public pasteboard counter and sent nowhere. `Tests/ClipboardTests.swift` covers the rules against
+  a private pasteboard: trimming and capping, dedupe, pins surviving a re-copy, the limit, the
+  round trip, and that nothing is recorded while it is off.
 - `Tests/AccessTests.swift` and `scripts/test-access.sh` pin the privacy-grant rules every service
   shares: how each EventKit status maps to a state (`writeOnly` and `restricted` are denials,
   because neither can be read), which action a button offers in each state, and that losing a

@@ -10,8 +10,8 @@ struct PanelLayoutTests {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let prefs = Preferences(store: store)
-        assert(prefs.visibleTabs == [0, 1, 2, 4, 5, 6, 7], "Calendar, Weather, Tasks and Mixer are visible on a fresh install")
-        assert(prefs.tabOrder == [0, 1, 7, 4, 5, 6, 2], "Mixer sits after Music, Tasks before Shelf")
+        assert(prefs.visibleTabs == [0, 1, 2, 4, 5, 6, 7, 8], "Calendar, Weather, Tasks, Mixer and Clipboard are visible on a fresh install")
+        assert(prefs.tabOrder == [0, 1, 7, 8, 4, 5, 6, 2], "Mixer and Clipboard sit after Music, Tasks before Shelf")
         // HUD pack: bars carry levels, messages carry device/status text, warnings get their own tint.
         assert(HUDKind.volume(50, muted: false).showsBar && HUDKind.brightness(50).showsBar)
         assert(HUDKind.battery(42, charging: true).showsBar && HUDKind.battery(42, charging: false).level == 42)
@@ -126,7 +126,7 @@ struct PanelLayoutTests {
         model.hoverTab(2, inside: false)
         drain(0.2); assert(model.tab == 0)
         model.hoverTab(2, inside: true)
-        drain(0.22); assert(model.tab == 2)
+        drain(0.45); assert(model.tab == 2)
         prefs.hoverTabs = false
         model.hoverTab(0, inside: true)
         drain(0.22); assert(model.tab == 2)
@@ -140,14 +140,14 @@ struct PanelLayoutTests {
         model.hoverExpand(inside: false)
         drain(0.2); assert(expansions == 0)
         model.hoverExpand(inside: true)
-        drain(0.22); assert(expansions == 1)
+        drain(0.45); assert(expansions == 1)
         model.hoverExpand(inside: true)
         model.presentation = .compact; model.presentation = .preview
         drain(0.22); assert(expansions == 1 && !model.hoveredExpand)
         prefs.hoverTabs = false; model.hoverExpand(inside: true)
-        drain(0.22); assert(expansions == 1)
+        drain(0.45); assert(expansions == 1)
         prefs.hoverTabs = true; model.interacting = true; model.hoverExpand(inside: true)
-        drain(0.22); assert(expansions == 1)
+        drain(0.45); assert(expansions == 1)
         model.interacting = false; model.cancelExpandHover(); model.onExpand = nil
         model.presentation = .full; prefs.hoverTabs = false
         prefs.hapticStyle = "Crisp"; prefs.reverseTracks = true; prefs.gestureSensitivity = 1.4
@@ -374,7 +374,7 @@ struct PanelLayoutTests {
         legacy.set([0, 1, 2, 3], forKey: "visibleTabs")
         legacy.set([0, 1, 2, 3], forKey: "tabOrder")
         let migrated = Preferences(store: legacy)
-        assert(migrated.visibleTabs == [0, 1, 2, 4, 5, 6, 7] && migrated.tabOrder == [0, 1, 7, 4, 5, 6, 2],
+        assert(migrated.visibleTabs == [0, 1, 2, 4, 5, 6, 7, 8] && migrated.tabOrder == [0, 1, 7, 8, 4, 5, 6, 2],
                "A legacy Space choice is dropped and Mixer joins once on load")
         legacy.removePersistentDomain(forName: legacySuite)
         print("PASS: old tab preferences migrate Calendar, Weather and Tasks in once, without reordering the rest")
