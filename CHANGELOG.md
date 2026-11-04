@@ -12,9 +12,10 @@ Earlier releases are documented in the commit log.
 ### Added
 
 - **The section gallery answers “which of these are on?”** A section Layout keeps in the strip is
-  drawn in your appearance colour — a wash behind the tile, a coloured icon, a filled dot in the
-  top-right corner — while a section switched off in Layout goes grey with a hollow ring. One colour
-  for every on tile, so the grid stays calm and the difference is still unmissable. A hidden section
+  drawn in your appearance colour — a wash behind the tile, an accent icon, a filled dot in the
+  top-right corner — while a section switched off in Layout goes quieter in plain white with a hollow
+  ring. One colour for every on tile, so the grid stays calm. Off is quieter, not unreadable: every
+  tile keeps its icon above half-white, so no section looks like it failed to load. A hidden section
   is still listed and still opens; the current one keeps the stronger accent stroke, so “on” and
   “open” stay two different things.
 - **The bottom-left circle is yours to point at a section.** It still collapses the panel by
