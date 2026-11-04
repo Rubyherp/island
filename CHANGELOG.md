@@ -17,6 +17,12 @@ Earlier releases are documented in the commit log.
   and Messages. The same picture twice is one row — dedupe is by SHA-256 of the bytes — and an
   image over 8 MB is skipped rather than saved. Deleting a row, clearing the history or letting an
   entry fall past the limit deletes its file, so the folder cannot grow without bound.
+- **A mixer circle in the panel chrome.** The right edge now carries three circles — pin, mixer,
+  settings — with the mixer one sitting midway between them rather than clustered under the pin.
+  It opens the Mixer section straight from the panel and lights up while that section is on screen,
+  so the mixer is one click away without going through the gallery. The circle is a slot like the
+  others (`CornerSlot.middleTrailing`), so its position, hit target and the guarantee that the three
+  never overlap are asserted in `test.sh`.
 - `Tests/HUDTests.swift` and `scripts/test-hud.sh` cover the overlay: how a system-defined key
   event decodes, which events the tap swallows (a handled press **and** its release, so macOS 26
   cannot draw its stock bezel over ours), and every card's symbol, warning colour, duration and

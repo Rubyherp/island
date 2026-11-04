@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The four round controls that hang beside the expanded panel. They live in
-/// the transparent margin the panel reserves, so the black shape keeps its
-/// width and the circles read as buttons stuck to its corners.
+/// The round controls that hang beside the expanded panel. They live in the
+/// transparent margin the panel reserves, so the black shape keeps its width
+/// and the circles read as buttons stuck to its corners.
 struct CornerControls: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
@@ -68,6 +68,7 @@ struct CornerControls: View {
         switch action {
         case .sections: return model.showingSections
         case .pin: return model.pinned
+        case .mixer: return model.tab == IslandTab.mixer.rawValue
         case .collapse, .settings: return false
         }
     }
@@ -89,6 +90,9 @@ struct CornerControls: View {
             model.feedback(.control)
         case .pin:
             model.pinned.toggle()
+            model.feedback(.control)
+        case .mixer:
+            model.selectTab(IslandTab.mixer.rawValue)
             model.feedback(.control)
         case .collapse:
             model.onCollapse?()

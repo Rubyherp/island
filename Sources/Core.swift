@@ -45,20 +45,36 @@ enum IslandTab: Int, CaseIterable {
 /// are asserted by `test.sh` without a display.
 enum CornerSlot: Int, CaseIterable {
     case topLeading, topTrailing, bottomLeading, bottomTrailing
+    /// A second control on the trailing edge, under the pin. Appended so the
+    /// four original slots keep their raw values.
+    case middleTrailing = 4
+
+    /// How a slot sits down the edge it hangs on.
+    enum Rung { case top, middle, bottom }
 
     var isLeading: Bool { self == .topLeading || self == .bottomLeading }
-    var isTop: Bool { self == .topLeading || self == .topTrailing }
+    var rung: Rung {
+        switch self {
+        case .topLeading, .topTrailing: return .top
+        case .middleTrailing: return .middle
+        case .bottomLeading, .bottomTrailing: return .bottom
+        }
+    }
+    var isTop: Bool { rung == .top }
 }
 
 /// What a corner does. The top-left opens the section gallery; the other three
 /// take over the header buttons they sit beside.
 enum CornerAction: Int, CaseIterable {
     case sections, pin, collapse, settings
+    /// A shortcut straight to a section, rather than a control over the panel.
+    case mixer = 4
 
     static func action(for slot: CornerSlot) -> CornerAction {
         switch slot {
         case .topLeading: return .sections
         case .topTrailing: return .pin
+        case .middleTrailing: return .mixer
         case .bottomLeading: return .collapse
         case .bottomTrailing: return .settings
         }
@@ -68,6 +84,7 @@ enum CornerAction: Int, CaseIterable {
         switch self {
         case .sections: return "Sections"
         case .pin: return "Pin Island open"
+        case .mixer: return "Mixer"
         case .collapse: return "Collapse Island"
         case .settings: return "Settings"
         }
@@ -77,6 +94,7 @@ enum CornerAction: Int, CaseIterable {
         switch self {
         case .sections: return "square.grid.2x2"
         case .pin: return "pin"
+        case .mixer: return "slider.vertical.3"
         case .collapse: return "chevron.down"
         case .settings: return "gearshape"
         }
@@ -97,7 +115,16 @@ enum CornerLayout {
     static func center(_ slot: CornerSlot, stage: CGSize, topInset: CGFloat) -> CGPoint {
         let islandHeight = stage.height - topInset
         let x = slot.isLeading ? margin + diameter / 2 : stage.width - margin - diameter / 2
-        let y = slot.isTop ? topInset + gap + diameter / 2 : topInset + islandHeight - gap - diameter / 2
+        let top = topInset + gap + diameter / 2
+        let bottom = topInset + islandHeight - gap - diameter / 2
+        // A third circle on the trailing edge splits the run into even gaps
+        // rather than clustering under the pin and leaving a hole above Settings.
+        let y: CGFloat
+        switch slot.rung {
+        case .top: y = top
+        case .middle: y = (top + bottom) / 2
+        case .bottom: y = bottom
+        }
         return CGPoint(x: x, y: y)
     }
 
