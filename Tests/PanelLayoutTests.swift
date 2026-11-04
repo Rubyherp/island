@@ -405,6 +405,13 @@ struct PanelLayoutTests {
                "The gallery lists every section whatever the strip shows")
         assert(model.sectionGalleryTabs == prefs.tabOrder, "The gallery follows the user's section order")
         assert(!model.displayTabs.contains(IslandTab.focus.rawValue), "The strip still honours hidden tabs")
+        // The tile is lit when Layout keeps the section, and hollow when it does
+        // not — the gallery answers "which of these are on?" at a glance.
+        let lit = model.sectionGalleryTabs.filter { prefs.visibleTabs.contains($0) }
+        assert(lit == [1, 2], "Only the sections Layout keeps are lit")
+        let hollow = model.sectionGalleryTabs.filter { !prefs.visibleTabs.contains($0) }
+        assert(hollow.count == IslandTab.allCases.count - 2,
+               "…and every switched-off section is still listed, just unlit")
         assert(model.showsTabStrip, "A visible section keeps its strip")
         model.tab = IslandTab.focus.rawValue
         assert(!model.showsTabStrip, "A hidden section opens without a strip and takes its room")

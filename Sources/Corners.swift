@@ -149,34 +149,63 @@ struct SectionsGallery: View {
     private func tile(_ index: Int) -> some View {
         let spec = IslandTab(rawValue: index)
         let selected = model.tab == index
+        // A section that Layout keeps in the strip is lit in the appearance
+        // accent; one switched off stays reachable here but reads as off. Off is
+        // quieter, not unreadable: every tile keeps its icon above 50% white, so
+        // the gallery never looks like half of it failed to load.
+        let on = model.prefs.visibleTabs.contains(index)
+        let hue = tint
         return Button { model.selectTab(index) } label: {
             VStack(spacing: 7) {
                 Image(systemName: spec?.icon ?? "questionmark")
                     .font(.system(size: 19, weight: .regular))
                     .frame(height: 22)
+                    .foregroundStyle(on ? hue : .white.opacity(0.52))
                 Text(spec?.title ?? "Tab")
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .foregroundStyle(on ? .white.opacity(selected ? 1 : 0.85) : .white.opacity(0.5))
             }
-            .foregroundStyle(selected ? .white : .white.opacity(0.75))
             .frame(maxWidth: .infinity)
             .frame(height: CornerLayout.galleryTileHeight)
-            .background(selected ? Color.white.opacity(0.13) : Color.white.opacity(hovered == index ? 0.08 : 0.045),
-                        in: RoundedRectangle(cornerRadius: 11))
+            .background {
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(.white.opacity(hovered == index ? 0.05 : 0))
+                    .background(
+                        RoundedRectangle(cornerRadius: 11)
+                            .fill(on ? hue.opacity(selected ? 0.2 : 0.12) : .white.opacity(0.045))
+                    )
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
-                    .strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(0.05), lineWidth: 1)
+                    .strokeBorder(on ? (selected ? tint.opacity(0.8) : hue.opacity(0.3))
+                                  : .white.opacity(0.1),
+                                  lineWidth: selected ? 1.5 : 1)
             }
+            .overlay(alignment: .topTrailing) { statusDot(on: on, hue: hue) }
             .contentShape(RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
         .onHover { inside in
             if inside { hovered = index } else if hovered == index { hovered = nil }
         }
-        .help("Open \(spec?.title ?? "section")")
+        .help(on ? "Open \(spec?.title ?? "section")" : "Open \(spec?.title ?? "section") — hidden from the strip")
         .accessibilityLabel(spec?.title ?? "Tab")
+        .accessibilityValue(on ? "Shown in the strip" : "Hidden from the strip")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The one mark that says whether a section is on: filled in the appearance
+    /// accent when it is, a hollow ring when Layout has switched it off.
+    private func statusDot(on: Bool, hue: Color) -> some View {
+        Circle()
+            .fill(on ? hue : Color.clear)
+            .overlay { Circle().strokeBorder(.white.opacity(on ? 0.3 : 0.34), lineWidth: 1) }
+            .frame(width: 6, height: 6)
+            .padding(7)
+            .shadow(color: on ? hue.opacity(0.7) : .clear, radius: 3)
+            .accessibilityHidden(true)
     }
 
     private var settingsTile: some View {
