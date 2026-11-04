@@ -21,66 +21,87 @@ struct SettingsView: View {
         ("Focus & Shelf", "square.stack.3d.up.fill", .green)
     ]
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(model.settingsSection).font(.system(size: 25, weight: .bold))
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: sections.first(where: { $0.0 == model.settingsSection })?.1 ?? "gearshape")
-                        .font(.system(size: 23)).foregroundStyle(prefs.color)
-                        .frame(width: 48, height: 48).background(prefs.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
-                }.padding(26)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if model.settingsSection == "Appearance" || model.settingsSection == "General" { preview }
-                        contents
-                    }.padding(.horizontal, 26).padding(.bottom, 24)
-                }.id(model.settingsSection)
-                HStack {
-                    Circle().fill(prefs.color).frame(width: 5, height: 5)
-                    Text("Changes apply immediately").font(.system(size: 10))
-                    Spacer()
-                    Text("On this Mac").font(.system(size: 10))
-                }.foregroundStyle(.secondary).padding(.horizontal, 26).padding(.vertical, 14)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.frame(width: 780, height: 600)
-            .background(Color(nsColor: .windowBackgroundColor))
+        ZStack {
+            Color(red: 0.055, green: 0.059, blue: 0.071)
+            RadialGradient(colors: [prefs.color.opacity(0.16), .clear], center: UnitPoint(x: 0.82, y: -0.08), startRadius: 0, endRadius: 420)
+            HStack(spacing: 0) {
+                sidebar
+                Rectangle().fill(.white.opacity(0.07)).frame(width: 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    settingsHeader
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            if model.settingsSection == "Appearance" || model.settingsSection == "General" { preview }
+                            contents
+                        }.padding(.horizontal, 30).padding(.bottom, 28)
+                    }.id(model.settingsSection)
+                    HStack(spacing: 7) {
+                        Circle().fill(prefs.color).frame(width: 6, height: 6).shadow(color: prefs.color.opacity(0.7), radius: 4)
+                        Text("Changes apply instantly").font(.system(size: 10, weight: .medium))
+                        Spacer()
+                        Image(systemName: "lock.fill").font(.system(size: 8))
+                        Text("Stored on this Mac").font(.system(size: 10))
+                    }.foregroundStyle(.secondary).padding(.horizontal, 30).padding(.vertical, 15)
+                        .background(.black.opacity(0.12))
+                        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.055)).frame(height: 1) }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.frame(width: 840, height: 640)
             .environment(\.colorScheme, .dark).tint(prefs.color)
+    }
+    var settingsHeader: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("SETTINGS  /  \(model.settingsSection.uppercased())")
+                    .font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(prefs.color.opacity(0.8))
+                Text(model.settingsSection).font(.system(size: 28, weight: .bold, design: .rounded))
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            ZStack {
+                RoundedRectangle(cornerRadius: 17, style: .continuous).fill(prefs.theme.gradient).opacity(0.16)
+                RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(prefs.color.opacity(0.24))
+                Image(systemName: sections.first(where: { $0.0 == model.settingsSection })?.1 ?? "gearshape")
+                    .font(.system(size: 22, weight: .medium)).foregroundStyle(prefs.theme.gradient)
+            }.frame(width: 58, height: 58).shadow(color: prefs.color.opacity(0.12), radius: 18)
+        }.padding(.horizontal, 30).padding(.top, 26).padding(.bottom, 22)
     }
     var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).frame(width: 40, height: 40)
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).frame(width: 42, height: 42)
+                    .shadow(color: prefs.color.opacity(0.18), radius: 12)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Island").font(.system(size: 21, weight: .semibold))
-                    Text("Make it feel like you.").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text("Island").font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text("Your space, your way").font(.system(size: 10)).foregroundStyle(.secondary)
                 }
-            }.padding(.horizontal, 20).padding(.top, 29).padding(.bottom, 32)
-            Text("PREFERENCES").font(.system(size: 9, weight: .semibold)).tracking(1.3).foregroundStyle(.secondary).padding(.horizontal, 23).padding(.bottom, 10)
+            }.padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 27)
+            Text("PREFERENCES").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(.tertiary).padding(.horizontal, 22).padding(.bottom, 9)
             ForEach(sections, id: \.0) { title, icon, color in
                 Button { model.settingsSection = title } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                            .frame(width: 26, height: 26).background(color.gradient, in: RoundedRectangle(cornerRadius: 7))
+                    HStack(spacing: 11) {
+                        Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(model.settingsSection == title ? .white : color)
+                            .frame(width: 28, height: 28)
+                            .background(model.settingsSection == title ? AnyShapeStyle(color.gradient) : AnyShapeStyle(color.opacity(0.12)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         Text(title).font(.system(size: 12, weight: model.settingsSection == title ? .semibold : .regular))
                         Spacer()
-                    }.padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(model.settingsSection == title ? .white.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                        if model.settingsSection == title {
+                            Circle().fill(prefs.color).frame(width: 5, height: 5).shadow(color: prefs.color, radius: 3)
+                        }
+                    }.padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(model.settingsSection == title ? .white.opacity(0.085) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(model.settingsSection == title ? .white.opacity(0.07) : .clear))
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 2)
+                }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 1)
             }
             Spacer()
             VStack(alignment: .leading, spacing: 5) {
                 Text("ISLAND \(AppInfo.version)").font(.system(size: 9, weight: .semibold)).tracking(1.6)
                 Text("Local. Quiet. Yours.").font(.system(size: 10))
-            }.foregroundStyle(.secondary).padding(23)
-        }.frame(width: 200).frame(maxHeight: .infinity)
-            .background(.white.opacity(0.025))
+            }.foregroundStyle(.secondary).padding(.horizontal, 22).padding(.bottom, 20)
+        }.frame(width: 222).frame(maxHeight: .infinity)
+            .background(.black.opacity(0.18))
     }
     var subtitle: String {
         switch model.settingsSection {
@@ -153,24 +174,43 @@ struct SettingsView: View {
         }
     }
     var preview: some View {
-        VStack(spacing: 12) {
-            ZStack(alignment: .top) {
-                UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15).fill(.black)
-                    .frame(width: model.compactWidth, height: model.topInset)
-                if prefs.theme.motif == .catEars && model.hasNotch {
-                    HStack(spacing: model.nativeNotchWidth) {
-                        EarCap().fill(prefs.theme.gradient).opacity(0.9).frame(width: 16, height: 11)
-                        EarCap().fill(prefs.theme.gradient).opacity(0.9).scaleEffect(x: -1, y: 1).frame(width: 16, height: 11)
-                    }
-                    .scaleEffect(0.6)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LinearGradient(colors: [prefs.theme.start.opacity(0.18), .white.opacity(0.035), .black.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            Circle().fill(prefs.theme.end.opacity(0.16)).frame(width: 190, height: 190).blur(radius: 45).offset(x: 235, y: -65)
+            VStack(spacing: 14) {
+                HStack {
+                    HStack(spacing: 6) {
+                        Circle().fill(prefs.color).frame(width: 6, height: 6)
+                        Text("LIVE PREVIEW").font(.system(size: 8, weight: .semibold)).tracking(1.4)
+                    }.foregroundStyle(.secondary)
+                    Spacer()
+                    Text(prefs.accent).font(.system(size: 9, weight: .medium)).foregroundStyle(prefs.color)
+                        .padding(.horizontal, 9).padding(.vertical, 5).background(prefs.color.opacity(0.1), in: Capsule())
                 }
+                ZStack(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.26))
+                        .frame(width: model.compactWidth + 60, height: model.topInset + 28)
+                    UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15).fill(.black)
+                        .frame(width: model.compactWidth, height: model.topInset)
+                        .shadow(color: prefs.color.opacity(0.15), radius: 14, y: 6)
+                    if prefs.theme.motif == .catEars && model.hasNotch {
+                        HStack(spacing: model.nativeNotchWidth) {
+                            EarCap().fill(prefs.theme.gradient).opacity(0.9).frame(width: 16, height: 11)
+                            EarCap().fill(prefs.theme.gradient).opacity(0.9).scaleEffect(x: -1, y: 1).frame(width: 16, height: 11)
+                        }
+                        .scaleEffect(0.6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .frame(width: model.compactWidth + 60, height: model.topInset + 28, alignment: .top)
+                Text(model.hasNotch ? "MATCHED TO YOUR MAC'S NOTCH" : "YOUR ISLAND")
+                    .font(.system(size: 8, weight: .medium)).tracking(1.8).foregroundStyle(.secondary)
             }
-            .frame(width: model.compactWidth, height: model.topInset, alignment: .top)
-            Text(model.hasNotch ? "MATCHED TO YOUR MAC’S NOTCH" : "YOUR ISLAND").font(.system(size: 8, weight: .medium)).tracking(2).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity).padding(.bottom, 16)
-            .background(LinearGradient(colors: [prefs.theme.start.opacity(0.14), prefs.theme.end.opacity(0.06), .clear], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 12))
+            .padding(18)
+        }.frame(maxWidth: .infinity)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.07)))
     }
     @ViewBuilder var contents: some View {
         switch model.settingsSection {
@@ -407,12 +447,18 @@ struct SettingsView: View {
         }
     }
     func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 9, weight: .semibold)).tracking(1.3).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 13, content: content).padding(16)
-                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.045)))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 2).fill(prefs.theme.gradient).frame(width: 3, height: 13)
+                Text(title).font(.system(size: 9, weight: .semibold)).tracking(1.35).foregroundStyle(.secondary)
+                Spacer()
+            }.padding(.horizontal, 17).padding(.vertical, 13)
+            Rectangle().fill(.white.opacity(0.05)).frame(height: 1)
+            VStack(alignment: .leading, spacing: 13, content: content).padding(17)
         }
+        .background(.white.opacity(0.042), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(.white.opacity(0.065)))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
     }
     func row<Content: View>(_ title: String, detail: String = "", @ViewBuilder control: () -> Content) -> some View {
         HStack(spacing: 16) {
