@@ -115,6 +115,24 @@ struct CornerControls: View {
     }
 }
 
+extension IslandTab {
+    /// One hue per section, so a tile is recognisable before you read its label.
+    /// The strip stays monochrome; this is the gallery's own language, and it is
+    /// what makes an on tile and an off tile impossible to confuse.
+    var galleryTint: Color {
+        switch self {
+        case .focus: return .orange
+        case .music: return .pink
+        case .shelf: return .yellow
+        case .calendar: return .red
+        case .weather: return .teal
+        case .reminders: return .green
+        case .mixer: return .purple
+        case .clipboard: return .indigo
+        }
+    }
+}
+
 /// Every section in one grid, including the tabs hidden from the strip. The
 /// bottom-right tile opens Settings, which is where tabs are hidden or ordered.
 struct SectionsGallery: View {
@@ -149,31 +167,40 @@ struct SectionsGallery: View {
     private func tile(_ index: Int) -> some View {
         let spec = IslandTab(rawValue: index)
         let selected = model.tab == index
-        // A section that Layout keeps in the strip is lit; one switched off in
-        // Layout stays reachable here but reads as off, so the gallery answers
-        // "which of these are on?" without a trip to Settings.
+        // A section that Layout keeps in the strip is lit in its own colour; one
+        // switched off in Layout stays reachable here but reads as off, so the
+        // gallery answers "which of these are on?" without a trip to Settings.
         let on = model.prefs.visibleTabs.contains(index)
+        let hue = spec?.galleryTint ?? .gray
         return Button { model.selectTab(index) } label: {
             VStack(spacing: 7) {
                 Image(systemName: spec?.icon ?? "questionmark")
                     .font(.system(size: 19, weight: .regular))
                     .frame(height: 22)
+                    .foregroundStyle(on ? hue : .white.opacity(0.28))
                 Text(spec?.title ?? "Tab")
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .foregroundStyle(on ? .white.opacity(selected ? 1 : 0.82) : .white.opacity(0.3))
             }
-            .foregroundStyle(selected ? .white : .white.opacity(on ? 0.75 : 0.34))
             .frame(maxWidth: .infinity)
             .frame(height: CornerLayout.galleryTileHeight)
-            .background(selected ? Color.white.opacity(0.13)
-                        : Color.white.opacity(hovered == index ? 0.08 : on ? 0.045 : 0.018),
-                        in: RoundedRectangle(cornerRadius: 11))
+            .background {
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(.white.opacity(hovered == index ? 0.05 : 0))
+                    .background(
+                        RoundedRectangle(cornerRadius: 11)
+                            .fill(on ? hue.opacity(selected ? 0.2 : 0.11) : .white.opacity(0.02))
+                    )
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
-                    .strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(on ? 0.05 : 0.03), lineWidth: 1)
+                    .strokeBorder(on ? (selected ? tint.opacity(0.8) : hue.opacity(0.28))
+                                  : .white.opacity(0.05),
+                                  lineWidth: selected ? 1.5 : 1)
             }
-            .overlay(alignment: .topTrailing) { statusDot(on: on, selected: selected) }
+            .overlay(alignment: .topTrailing) { statusDot(on: on, hue: hue) }
             .contentShape(RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
@@ -186,15 +213,15 @@ struct SectionsGallery: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// The one mark that says whether a section is on: filled in the accent
-    /// colour when it is, a hollow ring when Layout has switched it off.
-    private func statusDot(on: Bool, selected: Bool) -> some View {
+    /// The one mark that says whether a section is on: filled in the section's
+    /// own colour when it is, a hollow ring when Layout has switched it off.
+    private func statusDot(on: Bool, hue: Color) -> some View {
         Circle()
-            .fill(on ? tint : Color.clear)
-            .overlay { Circle().strokeBorder(.white.opacity(on ? 0.25 : 0.22), lineWidth: 1) }
+            .fill(on ? hue : Color.clear)
+            .overlay { Circle().strokeBorder(.white.opacity(on ? 0.3 : 0.2), lineWidth: 1) }
             .frame(width: 6, height: 6)
             .padding(7)
-            .opacity(selected ? 0.95 : 1)
+            .shadow(color: on ? hue.opacity(0.7) : .clear, radius: 3)
             .accessibilityHidden(true)
     }
 
