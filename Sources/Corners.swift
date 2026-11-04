@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The four round controls that hang beside the expanded panel. They live in
-/// the transparent margin the panel reserves, so the black shape keeps its
-/// width and the circles read as buttons stuck to its corners.
+/// The round controls that hang beside the expanded panel. They live in the
+/// transparent margin the panel reserves, so the black shape keeps its width
+/// and the circles read as buttons stuck to its corners.
 struct CornerControls: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
@@ -38,8 +38,14 @@ struct CornerControls: View {
         withAnimation(.spring(response: 0.34, dampingFraction: 0.74).delay(0.13)) { shown = true }
     }
 
+    /// The bottom-left circle follows the user's shortcut choice; every other
+    /// slot answers to its corner.
+    private func resolved(_ slot: CornerSlot) -> CornerAction {
+        CornerAction.action(for: slot, shortcutTab: prefs.cornerShortcutTab)
+    }
+
     private func bubble(_ slot: CornerSlot) -> some View {
-        let action = CornerAction.action(for: slot)
+        let action = resolved(slot)
         let active = isActive(action)
         let galleryOpen = action == .sections && model.showingSections
         let symbol = galleryOpen ? "arrow.uturn.backward" : symbol(for: action, active: active)
@@ -68,17 +74,24 @@ struct CornerControls: View {
         switch action {
         case .sections: return model.showingSections
         case .pin: return model.pinned
+        case .mixer: return model.tab == IslandTab.mixer.rawValue
+        case .shortcut: return model.tab == prefs.cornerShortcutTab
         case .collapse, .settings: return false
         }
     }
 
+    /// The section a configured bottom-left circle stands for, if any.
+    private var shortcutTab: IslandTab? { IslandTab(rawValue: prefs.cornerShortcutTab) }
+
     private func symbol(for action: CornerAction, active: Bool) -> String {
         if action == .pin && model.pinned { return "pin.fill" }
+        if action == .shortcut, let shortcutTab { return shortcutTab.icon }
         return action.symbol
     }
 
     private func title(for action: CornerAction, active: Bool) -> String {
         if action == .pin && model.pinned { return "Unpin Island" }
+        if action == .shortcut, let shortcutTab { return shortcutTab.title }
         return action.title
     }
 
@@ -89,6 +102,12 @@ struct CornerControls: View {
             model.feedback(.control)
         case .pin:
             model.pinned.toggle()
+            model.feedback(.control)
+        case .mixer:
+            model.selectTab(IslandTab.mixer.rawValue)
+            model.feedback(.control)
+        case .shortcut:
+            if let shortcutTab { model.selectTab(shortcutTab.rawValue) }
             model.feedback(.control)
         case .collapse:
             model.onCollapse?()

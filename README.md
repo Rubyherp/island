@@ -111,11 +111,14 @@ It runs as a menu bar app: use the capsule icon to show the panel, open Settings
 
 - Hover over the notch to open the mini preview. Hover over its expand button for 0.16 seconds,
   or click it, to open the full panel. Tabs use the same hover delay.
-- Four round buttons hang beside the expanded panel: sections (top left), pin (top right),
-  collapse (bottom left), and Settings (bottom right). The top-left button opens the section
-  gallery — every tab, in your order, regardless of which tabs the strip is set to show — and
-  becomes a back arrow while it is open. **Settings → General → Corner controls** turns them off
-  and restores the header buttons.
+- Five round buttons hang beside the expanded panel: sections (top left), pin (top right),
+  mixer (right, under the pin), collapse (bottom left), and Settings (bottom right). The
+  top-left button opens the section gallery — every tab, in your order, regardless of which
+  tabs the strip is set to show — and becomes a back arrow while it is open. The mixer button
+  jumps straight to the Mixer section and lights up while it is on screen. The bottom-left one
+  collapses the panel unless you point it at a section under **Settings → General →
+  Bottom-left button**, in which case it opens that section and highlights while you are there.
+  **Settings → General → Corner controls** turns them all off and restores the header buttons.
 - Click **Pin** to keep the panel open. The chevron or Escape collapses it. Instant closing is
   on by default; both delays are adjustable in Settings.
 - The preview includes time, battery, music controls, a favourite star, volume, and the output

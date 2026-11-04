@@ -371,7 +371,18 @@ struct SettingsView: View {
                 Divider()
                 toggle("Switch tabs on hover", detail: "Pause over a tab or the preview expand button to open it.", value: $prefs.hoverTabs)
                 Divider()
-                toggle("Corner controls", detail: "Four round buttons beside the panel: sections, pin, collapse, and settings. Top-left opens the section gallery.", value: $prefs.cornerControls)
+                toggle("Corner controls", detail: "Round buttons beside the panel: sections, pin, mixer, and settings, plus a button at the bottom left. Top-left opens the section gallery.", value: $prefs.cornerControls)
+                if prefs.cornerControls {
+                    Divider()
+                    row("Bottom-left button", detail: "Keep the collapse chevron, or point it at any section.") {
+                        Picker("Bottom-left button", selection: $prefs.cornerShortcutTab) {
+                            Text("Collapse Island").tag(-1)
+                            ForEach(prefs.tabOrder.compactMap { IslandTab(rawValue: $0) }, id: \.rawValue) { tab in
+                                Text(tab.title).tag(tab.rawValue)
+                            }
+                        }.labelsHidden().frame(width: 150)
+                    }
+                }
                 Divider()
                 seconds("Opening delay", value: $prefs.openDelay, range: 0...0.6)
                 Divider()

@@ -403,6 +403,19 @@ struct CoreTests {
         assert(CornerLayout.center(.topTrailing, stage: stage, topInset: topInset) == CGPoint(x: stage.width - 30, y: 68))
         assert(CornerLayout.center(.bottomLeading, stage: stage, topInset: topInset) == CGPoint(x: 30, y: 240))
         assert(CornerLayout.center(.bottomTrailing, stage: stage, topInset: topInset) == CGPoint(x: stage.width - 30, y: 240))
+        // The mixer circle sits under the pin, splitting the trailing edge into even gaps.
+        let middle = CornerLayout.center(.middleTrailing, stage: stage, topInset: topInset)
+        assert(middle == CGPoint(x: stage.width - 30, y: 154), "Trailing middle is midway between the pin and Settings")
+        assert(middle.y - 68 == 240 - middle.y, "Equal gaps above and below")
+        assert(CornerSlot.allCases.count == 5)
+        assert(CornerLayout.slot(at: middle, stage: stage, topInset: topInset) == .middleTrailing,
+               "The mixer circle is hittable where it is drawn")
+        for inset in [CGFloat(0), 34] {
+            let trailing = [CornerSlot.topTrailing, .middleTrailing, .bottomTrailing]
+                .map { CornerLayout.rect($0, stage: stage, topInset: inset) }
+            assert(trailing[0].maxY < trailing[1].minY && trailing[1].maxY < trailing[2].minY,
+                   "The three trailing circles never overlap at inset \(inset)")
+        }
         assert(CornerLayout.clear(ofIslandAt: stage), "Every circle clears the island and its gap")
         assert(CornerLayout.islandRect(stage: stage, topInset: topInset) == CGRect(x: 64, y: 0, width: 480, height: 274))
         assert(CornerLayout.slot(at: CGPoint(x: 30, y: 68), stage: stage, topInset: topInset) == .topLeading)
@@ -415,6 +428,17 @@ struct CoreTests {
         assert(CornerAction.action(for: .topTrailing) == .pin)
         assert(CornerAction.action(for: .bottomLeading) == .collapse)
         assert(CornerAction.action(for: .bottomTrailing) == .settings)
+        assert(CornerAction.action(for: .middleTrailing) == .mixer)
+        // The bottom-left circle is the configurable one: collapse until a real
+        // section is chosen, and never a shortcut to something that no longer exists.
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: nil) == .collapse)
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: -1) == .collapse, "−1 is collapse")
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: IslandTab.clipboard.rawValue) == .shortcut)
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: 3) == .collapse,
+               "A retired raw value cannot become a shortcut")
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: 99) == .collapse)
+        assert(CornerAction.action(for: .topLeading, shortcutTab: 8) == .sections,
+               "The other circles ignore the shortcut preference")
         assert(Set(CornerAction.allCases.map(\.symbol)).count == CornerAction.allCases.count)
         print("PASS: corner control placement, hit testing, gutter pass-through and actions")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")
