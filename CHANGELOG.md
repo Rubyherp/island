@@ -11,12 +11,12 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
-- **The section gallery answers “which of these are on?”** A section Layout keeps in the strip is now
-  drawn in its own colour — a wash behind the tile, a coloured icon, a filled dot in the top-right
-  corner — while a section switched off in Layout goes grey with a hollow ring. Eight hues across the
-  wheel (red, orange, yellow, green, teal, indigo, purple, pink) so the tiles are told apart before
-  the labels are read. A hidden section is still listed and still opens; the current one keeps the
-  accent stroke, so “on” and “open” stay two different things.
+- **The section gallery answers “which of these are on?”** A section Layout keeps in the strip is
+  drawn in your appearance colour — a wash behind the tile, a coloured icon, a filled dot in the
+  top-right corner — while a section switched off in Layout goes grey with a hollow ring. One colour
+  for every on tile, so the grid stays calm and the difference is still unmissable. A hidden section
+  is still listed and still opens; the current one keeps the stronger accent stroke, so “on” and
+  “open” stay two different things.
 - **The bottom-left circle is yours to point at a section.** It still collapses the panel by
   default, but **Settings → General → Bottom-left button** turns it into a shortcut to any section in
   your order — clipboard, tasks, weather, whatever the next thing you reach for is. It takes the

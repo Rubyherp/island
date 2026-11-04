@@ -115,24 +115,6 @@ struct CornerControls: View {
     }
 }
 
-extension IslandTab {
-    /// One hue per section, so a tile is recognisable before you read its label.
-    /// The strip stays monochrome; this is the gallery's own language, and it is
-    /// what makes an on tile and an off tile impossible to confuse.
-    var galleryTint: Color {
-        switch self {
-        case .focus: return .orange
-        case .music: return .pink
-        case .shelf: return .yellow
-        case .calendar: return .red
-        case .weather: return .teal
-        case .reminders: return .green
-        case .mixer: return .purple
-        case .clipboard: return .indigo
-        }
-    }
-}
-
 /// Every section in one grid, including the tabs hidden from the strip. The
 /// bottom-right tile opens Settings, which is where tabs are hidden or ordered.
 struct SectionsGallery: View {
@@ -171,7 +153,9 @@ struct SectionsGallery: View {
         // switched off in Layout stays reachable here but reads as off, so the
         // gallery answers "which of these are on?" without a trip to Settings.
         let on = model.prefs.visibleTabs.contains(index)
-        let hue = spec?.galleryTint ?? .gray
+        // One colour, from the appearance theme: the gallery says "on" in the
+        // accent you already chose rather than painting eight different hues.
+        let hue = tint
         return Button { model.selectTab(index) } label: {
             VStack(spacing: 7) {
                 Image(systemName: spec?.icon ?? "questionmark")
