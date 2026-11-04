@@ -429,6 +429,16 @@ struct CoreTests {
         assert(CornerAction.action(for: .bottomLeading) == .collapse)
         assert(CornerAction.action(for: .bottomTrailing) == .settings)
         assert(CornerAction.action(for: .middleTrailing) == .mixer)
+        // The bottom-left circle is the configurable one: collapse until a real
+        // section is chosen, and never a shortcut to something that no longer exists.
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: nil) == .collapse)
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: -1) == .collapse, "−1 is collapse")
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: IslandTab.clipboard.rawValue) == .shortcut)
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: 3) == .collapse,
+               "A retired raw value cannot become a shortcut")
+        assert(CornerAction.action(for: .bottomLeading, shortcutTab: 99) == .collapse)
+        assert(CornerAction.action(for: .topLeading, shortcutTab: 8) == .sections,
+               "The other circles ignore the shortcut preference")
         assert(Set(CornerAction.allCases.map(\.symbol)).count == CornerAction.allCases.count)
         print("PASS: corner control placement, hit testing, gutter pass-through and actions")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")

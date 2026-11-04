@@ -63,20 +63,31 @@ enum CornerSlot: Int, CaseIterable {
     var isTop: Bool { rung == .top }
 }
 
-/// What a corner does. The top-left opens the section gallery; the other three
-/// take over the header buttons they sit beside.
+/// What a corner does. The top-left opens the section gallery; the trailing
+/// column opens the mixer; the bottom-left is either collapse or a section the
+/// user picked; the rest take over the header buttons they sit beside.
 enum CornerAction: Int, CaseIterable {
     case sections, pin, collapse, settings
     /// A shortcut straight to a section, rather than a control over the panel.
     case mixer = 4
+    /// The bottom-left circle when the user has pointed it at a section.
+    case shortcut = 5
 
     static func action(for slot: CornerSlot) -> CornerAction {
+        action(for: slot, shortcutTab: nil)
+    }
+
+    /// The bottom-left circle is the only configurable one: it keeps the
+    /// collapse chevron until a real section is chosen for it.
+    static func action(for slot: CornerSlot, shortcutTab: Int?) -> CornerAction {
         switch slot {
         case .topLeading: return .sections
         case .topTrailing: return .pin
         case .middleTrailing: return .mixer
-        case .bottomLeading: return .collapse
         case .bottomTrailing: return .settings
+        case .bottomLeading:
+            guard let shortcutTab, IslandTab(rawValue: shortcutTab) != nil else { return .collapse }
+            return .shortcut
         }
     }
 
@@ -87,6 +98,7 @@ enum CornerAction: Int, CaseIterable {
         case .mixer: return "Mixer"
         case .collapse: return "Collapse Island"
         case .settings: return "Settings"
+        case .shortcut: return "Shortcut"
         }
     }
 
@@ -97,6 +109,8 @@ enum CornerAction: Int, CaseIterable {
         case .mixer: return "slider.vertical.3"
         case .collapse: return "chevron.down"
         case .settings: return "gearshape"
+        // Only drawn when the chosen section has no icon of its own.
+        case .shortcut: return "bolt"
         }
     }
 }
