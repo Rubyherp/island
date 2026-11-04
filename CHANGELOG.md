@@ -11,6 +11,12 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **Pictures in the clipboard.** An image on the pasteboard is now kept too: the PNG lives in
+  `clipboard-images/` beside the history, the row shows a thumbnail and its pixel size, and
+  clicking it puts a real PNG (and TIFF) back on the pasteboard so Paste works in Photos, Pages
+  and Messages. The same picture twice is one row — dedupe is by SHA-256 of the bytes — and an
+  image over 8 MB is skipped rather than saved. Deleting a row, clearing the history or letting an
+  entry fall past the limit deletes its file, so the folder cannot grow without bound.
 - `Tests/HUDTests.swift` and `scripts/test-hud.sh` cover the overlay: how a system-defined key
   event decodes, which events the tap swallows (a handled press **and** its release, so macOS 26
   cannot draw its stock bezel over ours), and every card's symbol, warning colour, duration and
@@ -93,6 +99,11 @@ Earlier releases are documented in the commit log.
 
 ### Fixed
 
+- The section gallery stopped at two rows once Clipboard made nine sections: the ninth tile and
+  Arrange sat below the body with no way to reach them. It now scrolls, with the system's overlay
+  scroller for a hint, and the wheel over the gallery no longer falls through to the volume
+  gesture. The rows-vs-body arithmetic lives in `CornerLayout` so a future section that overflows
+  is a test failure rather than a clipped tile.
 - The shelf could list one document twice when it was dropped twice through different names —
   a symlink, a hard link, or a differently-capitalised path — and deleting one row left the other
   pointing at a file that still existed. Files are now matched by identity, not by path alone.

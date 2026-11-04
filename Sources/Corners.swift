@@ -106,15 +106,27 @@ struct SectionsGallery: View {
 
     @State private var hovered: Int?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: CornerLayout.gallerySpacing),
+                                count: CornerLayout.galleryColumns)
+
+    /// Sections plus the Arrange tile: what the grid actually holds.
+    private var tiles: Int { model.sectionGalleryTabs.count + 1 }
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(model.sectionGalleryTabs, id: \.self) { index in
-                tile(index)
+        // The grid is taller than the body once there are more than eight tiles,
+        // so the last row lives below the fold and the grid scrolls. The system's
+        // overlay scroller appears while scrolling and then gets out of the way,
+        // which points at the fold without permanently dimming the last row.
+        ScrollView(.vertical) {
+            LazyVGrid(columns: columns, spacing: CornerLayout.gallerySpacing) {
+                ForEach(model.sectionGalleryTabs, id: \.self) { index in
+                    tile(index)
+                }
+                settingsTile
             }
-            settingsTile
+            .padding(.bottom, 2)
         }
+        .scrollIndicators(.automatic)
     }
 
     private func tile(_ index: Int) -> some View {
@@ -132,7 +144,7 @@ struct SectionsGallery: View {
             }
             .foregroundStyle(selected ? .white : .white.opacity(0.75))
             .frame(maxWidth: .infinity)
-            .frame(height: 90)
+            .frame(height: CornerLayout.galleryTileHeight)
             .background(selected ? Color.white.opacity(0.13) : Color.white.opacity(hovered == index ? 0.08 : 0.045),
                         in: RoundedRectangle(cornerRadius: 11))
             .overlay {
@@ -158,7 +170,7 @@ struct SectionsGallery: View {
             }
             .foregroundStyle(.white.opacity(0.75))
             .frame(maxWidth: .infinity)
-            .frame(height: 90)
+            .frame(height: CornerLayout.galleryTileHeight)
             .background(.white.opacity(hovered == -1 ? 0.08 : 0.045), in: RoundedRectangle(cornerRadius: 11))
             .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.05), lineWidth: 1) }
             .contentShape(RoundedRectangle(cornerRadius: 11))
