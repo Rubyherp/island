@@ -440,7 +440,25 @@ struct CoreTests {
         assert(CornerAction.action(for: .topLeading, shortcutTab: 8) == .sections,
                "The other circles ignore the shortcut preference")
         assert(Set(CornerAction.allCases.map(\.symbol)).count == CornerAction.allCases.count)
+        // The wheel belongs to the section it is over: the mixer trims a row,
+        // the music section is the only one allowed to touch the master volume.
+        assert(PanelScroll.takesVolume(tab: IslandTab.music.rawValue))
+        assert(!PanelScroll.takesVolume(tab: IslandTab.mixer.rawValue))
+        assert(!PanelScroll.takesVolume(tab: IslandTab.clipboard.rawValue))
+        assert(!PanelScroll.takesVolume(tab: IslandTab.calendar.rawValue))
+        assert(PanelScroll.mixerStep(precise: false, delta: 1) == 2, "One notch is two points")
+        assert(PanelScroll.mixerStep(precise: false, delta: -1) == -2, "Scrolling down trims")
+        assert(PanelScroll.mixerStep(precise: false, delta: 40) == 4, "A violent flick is clamped")
+        assert(PanelScroll.mixerStep(precise: true, delta: 10) == 3.5, "A trackpad tick is finer")
+        assert(PanelScroll.mixerStep(precise: true, delta: -60) == -4, "…and clamped the same way")
+        // No row under the pointer means the list keeps the scroll.
+        assert(PanelScroll.mixerAdjustment(hovered: nil, precise: false, delta: 2) == nil)
+        assert(PanelScroll.mixerAdjustment(hovered: "x", precise: false, delta: 0) == nil, "A zero scroll is nothing")
+        let adjustment = PanelScroll.mixerAdjustment(hovered: "com.apple.Music", precise: false, delta: -1)
+        assert(adjustment?.id == "com.apple.Music" && adjustment?.amount == -2,
+               "A notch down trims that row by two points")
         print("PASS: corner control placement, hit testing, gutter pass-through and actions")
+        print("PASS: the wheel trims the mixer row it is over and only music owns the master volume")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")

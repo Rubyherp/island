@@ -419,7 +419,23 @@ struct PanelLayoutTests {
         prefs.cornerControls = false
         assert(!Preferences(store: prefs.store).cornerControls, "Turning corner controls off persists")
         prefs.cornerControls = true
+        // A section shortcut is a toggle: the mixer circle puts you back where
+        // you were instead of looking pressed and doing nothing.
+        model.selectTab(IslandTab.calendar.rawValue)
+        model.toggleSection(IslandTab.mixer.rawValue)
+        assert(model.tab == IslandTab.mixer.rawValue, "The mixer circle opens the mixer")
+        model.toggleSection(IslandTab.mixer.rawValue)
+        assert(model.tab == IslandTab.calendar.rawValue, "Pressing it again returns to the section you left")
+        model.toggleSection(IslandTab.mixer.rawValue)
+        assert(model.tab == IslandTab.mixer.rawValue, "…and pressing it once more reopens the mixer")
+        model.hoveredMixerApp = "com.example.player"
+        model.selectTab(IslandTab.focus.rawValue)
+        assert(model.hoveredMixerApp == nil, "Leaving the mixer forgets the row under the pointer")
+        model.resetToDefaultTab()
+        assert(model.tab == model.defaultTab)
+        assert(model.tab != IslandTab.mixer.rawValue || model.defaultTab == IslandTab.mixer.rawValue)
         print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, resets to the default section, toggle persists")
+        print("PASS: a section shortcut toggles back to the section you came from")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")
         print("PASS: gesture and haptic preferences persist")
         print("PASS: tab hover highlight, dwell selection, exit cancellation, hover-off and click selection")

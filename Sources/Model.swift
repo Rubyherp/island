@@ -326,6 +326,8 @@ final class IslandState: ObservableObject {
     /// reopening on whichever section the gallery was last used to reach.
     func resetToDefaultTab() {
         showingSections = false
+        hoveredMixerApp = nil
+        tabBeforeShortcut = nil
         if tab != defaultTab { tab = defaultTab }
     }
     /// The section gallery lists every tab in the user's order. Hiding a tab in
@@ -348,6 +350,11 @@ final class IslandState: ObservableObject {
     /// Per-app volume. Only apps dragged below 100% are ever tapped.
     let mixer: AppVolumeMixer
     @Published var hoveredTab: Int?
+    /// The mixer row under the pointer. The wheel trims that row; with the
+    /// pointer between rows it scrolls the list instead.
+    @Published var hoveredMixerApp: String?
+    /// Where a section shortcut returns to when it is pressed a second time.
+    private var tabBeforeShortcut: Int?
     var tabHoverWork: DispatchWorkItem?
     @Published var hoveredExpand = false
     var expandHoverWork: DispatchWorkItem?
@@ -825,8 +832,16 @@ final class IslandState: ObservableObject {
         showingSections = false
         if tab != index { NSApp.keyWindow?.makeFirstResponder(nil) }
         if tab != index { feedback(.control) }
+        if tab != index { tabBeforeShortcut = tab }
+        hoveredMixerApp = nil
         tab = index
         if index == 1 { requestMediaRefresh() }
+    }
+    /// A section shortcut behaves like a toggle: pressing the mixer circle while
+    /// the mixer is already on screen puts you back where you were, rather than
+    /// leaving a button that looks pressed and does nothing.
+    func toggleSection(_ index: Int) {
+        if tab == index { selectTab(tabBeforeShortcut ?? defaultTab) } else { selectTab(index) }
     }
     func openTab(_ index: Int) { selectTab(index); onExpand?() }
     func runShortcut() {

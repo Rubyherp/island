@@ -248,9 +248,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.presentation == .preview {
             guard !model.player.isEmpty else { return false }
         } else if model.presentation == .full {
+            // The mixer owns the wheel over its rows: a scroll trims the channel
+            // under the pointer and never the master volume. Between rows the
+            // list keeps the event so it can scroll itself.
+            if model.tab == IslandTab.mixer.rawValue {
+                guard let move = PanelScroll.mixerAdjustment(hovered: model.hoveredMixerApp,
+                                                             precise: event.hasPreciseScrollingDeltas,
+                                                             delta: Double(event.scrollingDeltaY))
+                else { return false }
+                model.mixer.adjust(by: move.amount, for: move.id)
+                return true
+            }
             // Only the music body/footer, never tabs, notes, shelf or Settings.
             let distanceFromTop = panel.frame.height - event.locationInWindow.y
-            guard model.tab == 1, distanceFromTop >= model.topInset + 86 else { return false }
+            guard PanelScroll.takesVolume(tab: model.tab), distanceFromTop >= model.topInset + 86 else { return false }
         } else if !prefs.compactGestures { return false }
         if event.phase.contains(.cancelled) { musicGesture.reset(); return true }
         let natural = event.isDirectionInvertedFromDevice ? -1.0 : 1.0

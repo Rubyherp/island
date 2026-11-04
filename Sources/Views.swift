@@ -9,14 +9,18 @@ struct MixerRow: View {
     @ObservedObject var mixer: AppVolumeMixer
     let app: MixerApp
     let tint: Color
+    /// Told which row the pointer is over, so the wheel trims that channel
+    /// instead of the master volume.
+    var onHover: (Bool) -> Void = { _ in }
     @State private var percent: Double
     @State private var dragging = false
     @State private var hovering = false
 
-    init(mixer: AppVolumeMixer, app: MixerApp, tint: Color) {
+    init(mixer: AppVolumeMixer, app: MixerApp, tint: Color, onHover: @escaping (Bool) -> Void = { _ in }) {
         self.mixer = mixer
         self.app = app
         self.tint = tint
+        self.onHover = onHover
         _percent = State(initialValue: app.percent)
     }
 
@@ -78,7 +82,10 @@ struct MixerRow: View {
         .frame(height: 26)
         .background(.white.opacity(hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 7))
         .contentShape(RoundedRectangle(cornerRadius: 7))
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            hovering = inside
+            onHover(inside)
+        }
         .onChange(of: app.percent) { _, value in
             if !dragging, abs(value - percent) > 0.5 { percent = value }
         }
@@ -594,7 +601,12 @@ struct IslandView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 4) {
                         ForEach(model.mixer.apps) { app in
-                            MixerRow(mixer: model.mixer, app: app, tint: tint)
+                            MixerRow(mixer: model.mixer, app: app, tint: tint) { inside in
+                                // The row under the pointer is the one the wheel
+                                // trims; the panel never turns it into master volume.
+                                if inside { model.hoveredMixerApp = app.id }
+                                else if model.hoveredMixerApp == app.id { model.hoveredMixerApp = nil }
+                            }
                         }
                     }.padding(.vertical, 1)
                 }

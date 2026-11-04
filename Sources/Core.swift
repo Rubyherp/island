@@ -192,6 +192,32 @@ enum CornerLayout {
     }
 }
 
+/// What a wheel does over the panel. Only the music section turns one into the
+/// master volume; the mixer turns it into the row under the pointer, so a scroll
+/// in the mixer can never move the system volume instead.
+enum PanelScroll {
+    static func takesVolume(tab: Int) -> Bool { tab == IslandTab.music.rawValue }
+
+    /// What a wheel event does over the mixer: nil when the pointer is between
+    /// rows (so the list keeps the scroll) or the event carries no movement.
+    static func mixerAdjustment(hovered: String?, precise: Bool,
+                                delta: Double) -> (id: String, amount: Double)? {
+        guard let hovered else { return nil }
+        let amount = mixerStep(precise: precise, delta: delta)
+        guard amount != 0 else { return nil }
+        return (hovered, amount)
+    }
+
+    /// How much a single wheel event moves a row's level. A notched mouse is
+    /// coarse, a trackpad is smooth and arrives many times per gesture, so the
+    /// trackpad factor is smaller and every event is clamped to 4 points — a
+    /// flick should not slam a row from 100 to silence.
+    static func mixerStep(precise: Bool, delta: Double) -> Double {
+        let raw = precise ? delta * 0.35 : delta * 2
+        return min(4, max(-4, raw))
+    }
+}
+
 /// Per-app volume rules, kept free of Core Audio so they can be asserted.
 enum MixerVolume {
     /// The amplitude the mixer applies. Squared so half the slider looks like half.

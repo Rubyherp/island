@@ -144,6 +144,15 @@ Earlier releases are documented in the commit log.
 - **Space.** The Space tab is gone, and the quick note it held goes with it. Keep Awake stays: its
   coffee-cup control in the strip is unchanged, as is the cup beside the notch while it runs.
 
+### Fixed
+
+- **The wheel over a mixer row trims that channel.** Scrolling while the pointer is on a row moves
+  that app's level — two points a notch, four at most per event, finer on a trackpad — instead of
+  moving the system volume. Between rows the list keeps the scroll, and the master volume is only
+  ever the wheel's business in the Music section.
+- **The mixer circle toggles.** Pressing it while the Mixer is already on screen returns to the
+  section you left it from, so a highlighted button is never a dead one. The bottom-left shortcut
+  behaves the same way.
 ## [1.12.0] — 2026-11-01
 
 ### Added

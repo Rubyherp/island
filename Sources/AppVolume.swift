@@ -68,6 +68,14 @@ final class AppVolumeMixer: ObservableObject {
         queue.async { [weak self] in self?.scan() }
     }
 
+    /// Moves one row by `delta` percentage points. The wheel uses this so a
+    /// scroll over a channel strip trims that channel, never the master volume.
+    func adjust(by delta: Double, for bundleID: String) {
+        guard delta.isFinite, delta != 0 else { return }
+        let current = apps.first { $0.id == bundleID }?.percent ?? levels.level(for: bundleID)
+        setLevel(current + delta, for: bundleID)
+    }
+
     func setLevel(_ percent: Double, for bundleID: String) {
         queue.async { [weak self] in
             guard let self else { return }
