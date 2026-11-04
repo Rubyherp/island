@@ -314,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func pin() { model.pinned.toggle(); if model.pinned { show() } }
     @objc func settings() {
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)
             window.title = "Island Settings"; window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(model: model, prefs: prefs))
