@@ -11,6 +11,11 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **The section gallery answers “which of these are on?”** Every tile now carries a small mark in its
+  top-right corner: filled in your accent colour when Layout keeps that section in the strip, a hollow
+  ring when it is switched off. A hidden section is still listed and still opens — it just reads as
+  off instead of looking identical to the ones you use. The current section keeps its own highlight,
+  so “on” and “open” stay two different things.
 - **The bottom-left circle is yours to point at a section.** It still collapses the panel by
   default, but **Settings → General → Bottom-left button** turns it into a shortcut to any section in
   your order — clipboard, tasks, weather, whatever the next thing you reach for is. It takes the

@@ -149,6 +149,10 @@ struct SectionsGallery: View {
     private func tile(_ index: Int) -> some View {
         let spec = IslandTab(rawValue: index)
         let selected = model.tab == index
+        // A section that Layout keeps in the strip is lit; one switched off in
+        // Layout stays reachable here but reads as off, so the gallery answers
+        // "which of these are on?" without a trip to Settings.
+        let on = model.prefs.visibleTabs.contains(index)
         return Button { model.selectTab(index) } label: {
             VStack(spacing: 7) {
                 Image(systemName: spec?.icon ?? "questionmark")
@@ -159,24 +163,39 @@ struct SectionsGallery: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(selected ? .white : .white.opacity(0.75))
+            .foregroundStyle(selected ? .white : .white.opacity(on ? 0.75 : 0.34))
             .frame(maxWidth: .infinity)
             .frame(height: CornerLayout.galleryTileHeight)
-            .background(selected ? Color.white.opacity(0.13) : Color.white.opacity(hovered == index ? 0.08 : 0.045),
+            .background(selected ? Color.white.opacity(0.13)
+                        : Color.white.opacity(hovered == index ? 0.08 : on ? 0.045 : 0.018),
                         in: RoundedRectangle(cornerRadius: 11))
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
-                    .strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(0.05), lineWidth: 1)
+                    .strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(on ? 0.05 : 0.03), lineWidth: 1)
             }
+            .overlay(alignment: .topTrailing) { statusDot(on: on, selected: selected) }
             .contentShape(RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
         .onHover { inside in
             if inside { hovered = index } else if hovered == index { hovered = nil }
         }
-        .help("Open \(spec?.title ?? "section")")
+        .help(on ? "Open \(spec?.title ?? "section")" : "Open \(spec?.title ?? "section") — hidden from the strip")
         .accessibilityLabel(spec?.title ?? "Tab")
+        .accessibilityValue(on ? "Shown in the strip" : "Hidden from the strip")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The one mark that says whether a section is on: filled in the accent
+    /// colour when it is, a hollow ring when Layout has switched it off.
+    private func statusDot(on: Bool, selected: Bool) -> some View {
+        Circle()
+            .fill(on ? tint : Color.clear)
+            .overlay { Circle().strokeBorder(.white.opacity(on ? 0.25 : 0.22), lineWidth: 1) }
+            .frame(width: 6, height: 6)
+            .padding(7)
+            .opacity(selected ? 0.95 : 1)
+            .accessibilityHidden(true)
     }
 
     private var settingsTile: some View {
