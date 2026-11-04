@@ -192,6 +192,21 @@ enum CornerLayout {
     }
 }
 
+/// Reordering a list by dragging one row onto another. Kept here so the move —
+/// including the way a forward move shifts every index in between — is asserted
+/// without a window.
+enum LayoutOrder {
+    /// Puts the item at `from` at `to`, leaving every other item's order intact.
+    /// Out-of-range or no-op requests return the list untouched.
+    static func move<T>(_ list: [T], from: Int, to: Int) -> [T] {
+        guard list.indices.contains(from), list.indices.contains(to), from != to else { return list }
+        var copy = list
+        let item = copy.remove(at: from)
+        copy.insert(item, at: to)
+        return copy
+    }
+}
+
 /// What a wheel does over the panel. Only the music section turns one into the
 /// master volume; the mixer turns it into the row under the pointer, so a scroll
 /// in the mixer can never move the system volume instead.

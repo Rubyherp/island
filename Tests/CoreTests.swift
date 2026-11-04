@@ -459,6 +459,25 @@ struct CoreTests {
                "A notch down trims that row by two points")
         print("PASS: corner control placement, hit testing, gutter pass-through and actions")
         print("PASS: the wheel trims the mixer row it is over and only music owns the master volume")
+        // Reordering by dragging: the item lands where it was dropped, everything
+        // else keeps its relative order, and a bad request is a no-op.
+        assert(LayoutOrder.move([0, 1, 2], from: 0, to: 2) == [1, 2, 0], "Dragged down, it lands last")
+        assert(LayoutOrder.move([0, 1, 2], from: 2, to: 0) == [2, 0, 1], "Dragged up, it lands first")
+        assert(LayoutOrder.move([0, 1, 2], from: 1, to: 1) == [0, 1, 2], "Dropping on itself changes nothing")
+        assert(LayoutOrder.move([0, 1, 2], from: -1, to: 0) == [0, 1, 2], "Off the start is ignored")
+        assert(LayoutOrder.move([0, 1, 2], from: 0, to: 9) == [0, 1, 2], "Off the end is ignored")
+        var order = IslandTab.defaultOrder
+        for from in order.indices {
+            for to in order.indices {
+                let moved = LayoutOrder.move(order, from: from, to: to)
+                assert(moved.count == order.count && Set(moved) == Set(order),
+                       "A move is a permutation, from \(from) to \(to)")
+            }
+        }
+        order = LayoutOrder.move(order, from: 0, to: order.count - 1)
+        assert(order.last == IslandTab.defaultOrder.first, "…and the dragged tab really is at the drop point")
+        print("PASS: corner control placement, hit testing, gutter pass-through and actions")
+        print("PASS: drag-reorder moves a row to the drop point and never loses or duplicates one")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")
