@@ -144,6 +144,15 @@ Earlier releases are documented in the commit log.
 - **Space.** The Space tab is gone, and the quick note it held goes with it. Keep Awake stays: its
   coffee-cup control in the strip is unchanged, as is the cup beside the notch while it runs.
 
+### Changed
+
+- **Layout reorders by dragging.** The quick-control list and the tab list in **Settings → Layout**
+  no longer carry up and down arrows: each row has a handle, and the row follows the pointer and
+  swaps with every neighbour it passes, so a long move is one gesture rather than five clicks. The
+  list measures its own row height rather than assuming one. The switch beside the handle still
+  toggles visibility, and Move up / Move down remain as accessibility actions for anyone who cannot
+  drag.
+
 ### Fixed
 
 - **The wheel over a mixer row trims that channel.** Scrolling while the pointer is on a row moves
