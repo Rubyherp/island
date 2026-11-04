@@ -104,11 +104,9 @@ struct CornerControls: View {
             model.pinned.toggle()
             model.feedback(.control)
         case .mixer:
-            model.selectTab(IslandTab.mixer.rawValue)
-            model.feedback(.control)
+            model.toggleSection(IslandTab.mixer.rawValue)
         case .shortcut:
-            if let shortcutTab { model.selectTab(shortcutTab.rawValue) }
-            model.feedback(.control)
+            if let shortcutTab { model.toggleSection(shortcutTab.rawValue) }
         case .collapse:
             model.onCollapse?()
         case .settings:
