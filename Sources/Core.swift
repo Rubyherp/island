@@ -323,6 +323,44 @@ enum DownloadRules {
     }
 }
 
+/// Which window a launch should put up. A fresh install gets the welcome once;
+/// an update gets What's New once per version; anything else stays out of the way.
+enum OnboardingPresentation: Equatable { case welcome, whatsNew, none }
+
+enum OnboardingPlan {
+    static let pageCount = 4
+
+    static func presentation(hasOnboarded: Bool, lastSeenVersion: String, currentVersion: String) -> OnboardingPresentation {
+        if !hasOnboarded { return .welcome }
+        if lastSeenVersion != currentVersion { return .whatsNew }
+        return .none
+    }
+
+    static func next(_ page: Int) -> Int { min(pageCount - 1, max(0, page + 1)) }
+    static func previous(_ page: Int) -> Int { max(0, min(pageCount - 1, page - 1)) }
+    static func isLast(_ page: Int) -> Bool { page >= pageCount - 1 }
+    static func title(for page: Int) -> String {
+        switch page {
+        case 0: return "Welcome"
+        case 1: return "Opening it"
+        case 2: return "Permissions"
+        default: return "Your sections"
+        }
+    }
+}
+
+/// What the update window says. Rewrite these when the version changes —
+/// `release.sh` bumps the number, and this list is the part a person reads.
+enum WhatsNew {
+    static let notes = [
+        "**Downloads** — transfers still in flight in ~/Downloads, with bytes, rate and time left. Rows clear themselves when the file lands.",
+        "**A mixer circle** in the panel chrome, and the bottom-left one can now open any section you choose.",
+        "**Dragging to reorder** in Settings → Layout, instead of nudging rows with arrows.",
+        "**The section gallery** answers which sections are on: your accent for on, plain white for off.",
+        "**Pictures in the clipboard**, deduped by their bytes, and per-app volume that trims the row your wheel is over.",
+    ]
+}
+
 /// Per-app volume rules, kept free of Core Audio so they can be asserted.
 enum MixerVolume {
     /// The amplitude the mixer applies. Squared so half the slider looks like half.

@@ -18,6 +18,12 @@ Earlier releases are documented in the commit log.
   `.download` package reports the size it was promised, and the compact notch carries the leading
   transfer's percentage when nothing louder is showing. No permission is involved: it is the user's
   own folder, read through the public filesystem.
+- **A first-run guide, and What's New after an update.** A fresh install opens four short pages: what
+  Island is, the three ways to open the panel, every permission it can use with its live state and a
+  button (all optional, none requested for you), and a checklist of which sections to keep in the
+  strip. After that it only appears again when the version changes, with the release's highlights —
+  once per version, never on a normal launch. **Welcome to Island** and **What's New** stay in the menu
+  bar so both can be reread.
 - **The section gallery answers “which of these are on?”** A section Layout keeps in the strip is
   drawn in your appearance colour — a wash behind the tile, an accent icon, a filled dot in the
   top-right corner — while a section switched off in Layout goes quieter in plain white with a hollow

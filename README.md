@@ -106,6 +106,11 @@ Developer ID and notarization path. Building outside synced folders avoids Finde
 invalidate a signature. Without an output argument, `./scripts/build.sh` writes to `build/Island.app`.
 
 It runs as a menu bar app: use the capsule icon to show the panel, open Settings, or quit.
+
+The first launch opens a short guide — what Island is, the three ways in, which permissions it can
+use (all optional, explained, with live state), and which sections to keep. After that the guide only
+returns when the version changes, with that release's highlights. Both are in the menu bar under
+**Welcome to Island** and **What's New** if you want them again.
 **Settings → General → Open at login** starts it when you log in.
 
 ## Getting around
