@@ -54,6 +54,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | --- | --- |
 | Three display sizes | Compact activity indicators, a small hover preview, and a full panel. Idle width follows the physical notch. |
 | Music | Apple Music, Spotify, and Firefox YouTube/YouTube Music playback, metadata, seeking, and ±15-second jumps. Native players also support shuffle and repeat. |
+| Downloads | Transfers still in flight in `~/Downloads`, one row each: the file's final name, a bar, bytes, rate and time left when the browser reports a size. Chrome, Safari, Firefox, Edge and Opera partials are recognised by their suffix and clear themselves the moment the browser renames the file. No permission involved. |
 | Mixer | A row per app that is making sound — icon, name, track, level, and a reset arrow once a row is off 100%. Per-app volume without an audio driver: an app at 100% is left exactly as macOS plays it; lowering one captures that app alone and renders it back at the level you set. Levels are remembered per app. Needs macOS 14.4. |
 | Artwork and favourites | Apple Music album artwork and favourites; YouTube thumbnails. Click artwork, the title, or the player label to open the native app or exact Firefox tab. |
 | Live visualizer | Bars, Wave, or Dots driven by actual player audio, including Firefox. Firefox capture includes all audible tabs. Silence stays still. |
@@ -299,6 +300,7 @@ the Mac.
 ./scripts/test-hud.sh
 ./scripts/test-clipboard.sh
 ./scripts/test-clipboard-images.sh
+./scripts/test-downloads.sh
 ./scripts/build.sh /private/tmp/island-build/Island.app
 
 # Optional Firefox checks (Node.js and Python 3 are test-only dependencies):

@@ -304,14 +304,17 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 7, 8, 4, 5, 6, 2], "Mixer and Clipboard sit beside Music, Tasks near Weather")
+        assert(IslandTab.defaultOrder == [0, 1, 7, 8, 9, 4, 5, 6, 2],
+               "Mixer, Clipboard and Downloads sit beside Music, Tasks near Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3) == nil,
                "Raw 3 is retired with the Space tab and must never be reused")
         assert(IslandTab(rawValue: 7)?.title == "Mixer" && IslandTab(rawValue: 7)?.icon == "speaker.wave.2.fill")
         assert(IslandTab(rawValue: 8)?.title == "Clipboard" && IslandTab(rawValue: 8)?.icon == "doc.on.clipboard.fill")
-        assert(IslandTab(rawValue: 3) == nil, "Raw 3 stays retired even after two more tabs")
+        assert(IslandTab(rawValue: 9)?.title == "Downloads" && IslandTab(rawValue: 9)?.icon == "arrow.down.circle.fill")
+        assert(IslandTab(rawValue: 3) == nil, "Raw 3 stays retired even after three more tabs")
+        assert(IslandTab.all.count == 9, "Nine sections, no duplicates")
         // Per-app volume: full is untouched by design, and the slider curve is monotonic.
         assert(!MixerVolume.wantsTap(percent: 100), "An app at full is never tapped")
         assert(MixerVolume.wantsTap(percent: 99) && MixerVolume.wantsTap(percent: 0))
