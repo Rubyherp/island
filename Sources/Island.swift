@@ -110,6 +110,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.configureScreen()
                 self?.syncAudio()
             }.store(in: &subscriptions)
+        // These three can create or remove a compact wing without changing the
+        // playback/focus/calendar state above. The initial value is covered by
+        // the configureScreen() call below; react only to later transitions.
+        model.$weather.map { $0 != nil }.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen() }
+            .store(in: &subscriptions)
+        model.mixer.$hasLevels.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen() }
+            .store(in: &subscriptions)
+        model.$downloads.map { !$0.isEmpty }.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen() }
+            .store(in: &subscriptions)
         let playerPublisher: AnyPublisher<String, Never> = model.$player.removeDuplicates().eraseToAnyPublisher()
         playerPublisher.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncAudio() }.store(in: &subscriptions)
         DispatchQueue.main.async { [weak self] in self?.model.requestMediaRefresh() }

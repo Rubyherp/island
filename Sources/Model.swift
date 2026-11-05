@@ -81,78 +81,28 @@ final class Preferences: ObservableObject {
         fullWidth = min(600, max(480, store.double(forKey: "fullWidth")))
         controlOrder = QuickControl.normalizedOrder(store.stringArray(forKey: "controlOrder") ?? [])
         hiddenControls = store.stringArray(forKey: "hiddenControls") ?? ["notes", "shortcuts"]
-        // Calendar joins the strip for existing installs once, between Music and Shelf. The flag
-        // keeps a later "hide Calendar" choice from being undone on the next launch.
-        if !store.bool(forKey: "calendarTabV1") {
+        // Each section joins existing installs once. Its flag preserves a later
+        // choice to hide or reorder that section.
+        let tabMigrations: [(key: String, tab: IslandTab, insertAt: Int)] = [
+            ("calendarTabV1", .calendar, 2),
+            ("weatherTabV1", .weather, 3),
+            ("reminderTabV1", .reminders, 4),
+            ("mixerTabV1", .mixer, 2),
+            ("clipboardTabV1", .clipboard, 3),
+            ("downloadsTabV1", .downloads, 4)
+        ]
+        for migration in tabMigrations where !store.bool(forKey: migration.key) {
+            let rawValue = migration.tab.rawValue
             var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
-            if !tabs.contains(IslandTab.calendar.rawValue) { tabs.append(IslandTab.calendar.rawValue) }
+            if !tabs.contains(rawValue) { tabs.append(rawValue) }
             store.set(tabs, forKey: "visibleTabs")
+
             var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
-            if !order.contains(IslandTab.calendar.rawValue) {
-                order.insert(IslandTab.calendar.rawValue, at: min(2, order.count))
+            if !order.contains(rawValue) {
+                order.insert(rawValue, at: min(migration.insertAt, order.count))
             }
             store.set(order, forKey: "tabOrder")
-            store.set(true, forKey: "calendarTabV1")
-        }
-        // Weather joins beside Calendar once. The flag preserves a later "hide Weather" choice.
-        if !store.bool(forKey: "weatherTabV1") {
-            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
-            if !tabs.contains(IslandTab.weather.rawValue) { tabs.append(IslandTab.weather.rawValue) }
-            store.set(tabs, forKey: "visibleTabs")
-            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
-            if !order.contains(IslandTab.weather.rawValue) {
-                order.insert(IslandTab.weather.rawValue, at: min(3, order.count))
-            }
-            store.set(order, forKey: "tabOrder")
-            store.set(true, forKey: "weatherTabV1")
-        }
-        // Tasks join after Weather once. The flag preserves a later "hide Tasks" choice.
-        if !store.bool(forKey: "reminderTabV1") {
-            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
-            if !tabs.contains(IslandTab.reminders.rawValue) { tabs.append(IslandTab.reminders.rawValue) }
-            store.set(tabs, forKey: "visibleTabs")
-            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
-            if !order.contains(IslandTab.reminders.rawValue) {
-                order.insert(IslandTab.reminders.rawValue, at: min(4, order.count))
-            }
-            store.set(order, forKey: "tabOrder")
-            store.set(true, forKey: "reminderTabV1")
-        }
-        // Mixer joins beside Music once. The flag preserves a later "hide Mixer" choice.
-        if !store.bool(forKey: "mixerTabV1") {
-            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
-            if !tabs.contains(IslandTab.mixer.rawValue) { tabs.append(IslandTab.mixer.rawValue) }
-            store.set(tabs, forKey: "visibleTabs")
-            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
-            if !order.contains(IslandTab.mixer.rawValue) {
-                order.insert(IslandTab.mixer.rawValue, at: min(2, order.count))
-            }
-            store.set(order, forKey: "tabOrder")
-            store.set(true, forKey: "mixerTabV1")
-        }
-        // Clipboard joins beside Mixer once. The flag preserves a later "hide Clipboard" choice.
-        if !store.bool(forKey: "clipboardTabV1") {
-            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
-            if !tabs.contains(IslandTab.clipboard.rawValue) { tabs.append(IslandTab.clipboard.rawValue) }
-            store.set(tabs, forKey: "visibleTabs")
-            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
-            if !order.contains(IslandTab.clipboard.rawValue) {
-                order.insert(IslandTab.clipboard.rawValue, at: min(3, order.count))
-            }
-            store.set(order, forKey: "tabOrder")
-            store.set(true, forKey: "clipboardTabV1")
-        }
-        // Downloads joins beside Clipboard once. The flag preserves a later "hide Downloads".
-        if !store.bool(forKey: "downloadsTabV1") {
-            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
-            if !tabs.contains(IslandTab.downloads.rawValue) { tabs.append(IslandTab.downloads.rawValue) }
-            store.set(tabs, forKey: "visibleTabs")
-            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
-            if !order.contains(IslandTab.downloads.rawValue) {
-                order.insert(IslandTab.downloads.rawValue, at: min(4, order.count))
-            }
-            store.set(order, forKey: "tabOrder")
-            store.set(true, forKey: "downloadsTabV1")
+            store.set(true, forKey: migration.key)
         }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
