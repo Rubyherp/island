@@ -833,6 +833,29 @@ struct HoverIntent {
         if exited == nil { exited = now }
         return now - exited! >= closeDelay ? false : nil
     }
+
+    /// Event-driven pointer tracking still needs one wakeup when a dwell delay
+    /// expires. There is never more than one live intent, so one deadline is enough.
+    func deadline(openDelay: TimeInterval, closeDelay: TimeInterval) -> TimeInterval? {
+        if let entered { return entered + openDelay }
+        if let exited { return exited + closeDelay }
+        return nil
+    }
+}
+
+/// Native players publish state changes, and playback position is interpolated
+/// between snapshots. A slow safety refresh catches missed notifications without
+/// launching osascript every second while Island is collapsed and idle.
+enum MediaRefreshPlan {
+    static let backgroundInterval = 15
+
+    static func shouldRefresh(poll: Int, presentation: IslandPresentation,
+                              tab: Int, player: String) -> Bool {
+        if player == "Firefox" { return true }
+        if presentation == .preview { return true }
+        if presentation == .full && tab == IslandTab.music.rawValue { return true }
+        return poll > 0 && poll % backgroundInterval == 0
+    }
 }
 
 struct FocusSession: Codable {

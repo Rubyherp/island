@@ -76,6 +76,10 @@ struct DownloadTests {
         FileManager.default.createFile(atPath: folder.appendingPathComponent("already.zip").path,
                                        contents: Data(repeating: 1, count: 100))
 
+        let watcher = DownloadsWatcher(folder: folder)
+        watcher.start()
+        assert(!watcher.progressTimerActive, "An idle Downloads folder has no progress timer")
+
         // Chrome-style: a partial with bytes and no total.
         let partial = folder.appendingPathComponent("Big.iso.crdownload")
         FileManager.default.createFile(atPath: partial.path, contents: Data(repeating: 2, count: 2_048))
@@ -90,7 +94,8 @@ struct DownloadTests {
             try? data.write(to: package.appendingPathComponent("Info.plist"))
         }
 
-        let watcher = DownloadsWatcher(folder: folder)
+        watcher.scanNow()
+        assert(watcher.progressTimerActive, "A live partial starts the progress timer")
         watcher.scanNow()
         // The published list is handed over on the main queue.
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
@@ -118,6 +123,9 @@ struct DownloadTests {
         assert(DownloadRules.isPartial("Big.iso") == false, "…and none of it is left behind as a partial")
 
         try? FileManager.default.removeItem(at: folder)
+        watcher.scanNow()
+        assert(!watcher.progressTimerActive, "The timer sleeps once no partial remains")
+        watcher.stop()
         print("PASS: a real folder scan sees partials, is blind to finished files, and empties on rename")
     }
 }

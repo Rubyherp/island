@@ -474,7 +474,7 @@ final class IslandState: ObservableObject {
                 }
             }
         }
-        bluetooth.start()
+        syncBluetoothMonitoring()
         clipboard.setRecording(prefs.clipboardHistory)
         if let data = prefs.store.data(forKey: "weatherCache"),
            let cached = try? JSONDecoder().decode(WeatherSnapshot.self, from: data) {
@@ -524,6 +524,10 @@ final class IslandState: ObservableObject {
         spectrum.update(player: player, playing: playing,
                         enabled: prefs.beatReactive && prefs.visualizerStyle != "Off" && !prefs.reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
+    func syncBluetoothMonitoring() {
+        if prefs.systemHUD { bluetooth.start() }
+        else { bluetooth.stop() }
+    }
     func tick() {
         let now = Date()
         // A saved app level has to keep applying when its app starts playing again,
@@ -551,7 +555,10 @@ final class IslandState: ObservableObject {
         refreshCalendar(now: now)
         polls += 1
         if polls % 2 == 0, expanded { refreshVolume() }
-        if mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
+        if MediaRefreshPlan.shouldRefresh(poll: polls, presentation: presentation,
+                                          tab: tab, player: player) {
+            requestMediaRefresh()
+        }
         if polls % 30 == 0 { refreshBattery(); calendar.refresh() }
         if prefs.calendarAlerts, calendarAccess == .granted,
            let event = CalendarPlanner.alert(upcomingEvents, now: now, alerted: alertedEvents,

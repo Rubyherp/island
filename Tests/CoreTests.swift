@@ -71,12 +71,14 @@ struct CoreTests {
             hover.action(inside: inside, expanded: expanded, held: held, hoverEnabled: enabled, now: time, openDelay: 0.2, closeDelay: 0.7)
         }
         assert(action(true, false, false, 0) == nil)
+        assert(hover.deadline(openDelay: 0.2, closeDelay: 0.7) == 0.2)
         assert(action(false, false, false, 0.1) == nil)
         assert(action(true, false, false, 0.2) == nil) // fast pass must not open
         assert(action(true, false, false, 0.41) == true)
         assert(action(false, true, false, 1) == nil)
         assert(action(true, true, false, 1.3) == nil) // reenter cancels dismissal
         assert(action(false, true, false, 2) == nil)
+        assert(hover.deadline(openDelay: 0.2, closeDelay: 0.7) == 2.7)
         assert(action(false, true, false, 2.71) == false)
         assert(action(false, true, true, 3) == nil) // pin / drag / typing holds
         assert(action(false, true, false, 4) == nil) // a full delay after release
@@ -90,6 +92,15 @@ struct CoreTests {
         hover = HoverIntent()
         assert(action(true, false, false, 9, enabled: false) == nil)
         assert(action(true, false, false, 10, enabled: false) == nil)
+
+        assert(!MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .compact, tab: 0, player: ""))
+        assert(!MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .compact, tab: 0, player: "Music"))
+        assert(MediaRefreshPlan.shouldRefresh(poll: 15, presentation: .compact, tab: 0, player: ""))
+        assert(MediaRefreshPlan.shouldRefresh(poll: 15, presentation: .compact, tab: 0, player: "Music"))
+        assert(MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .preview, tab: 0, player: "Music"))
+        assert(MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .full,
+                                              tab: IslandTab.music.rawValue, player: "Music"))
+        assert(MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .compact, tab: 0, player: "Firefox"))
 
         let now = Date(timeIntervalSince1970: 1000)
         var session = FocusSession()
@@ -201,6 +212,12 @@ struct CoreTests {
         assert(airpods.id == "AA:BB" && airpods.battery == "77%" && airpods.detail == "Connected · 77%")
         assert(airpods.symbol == "airpodspro")
         assert(bluetoothDevices.first { $0.name == "Keyboard" }?.symbol == "keyboard")
+        let bluetoothMonitor = BluetoothMonitor(reader: { nil })
+        assert(!bluetoothMonitor.isRunning)
+        bluetoothMonitor.start(); bluetoothMonitor.start()
+        assert(bluetoothMonitor.isRunning, "Starting twice keeps one Bluetooth monitor alive")
+        bluetoothMonitor.stop()
+        assert(!bluetoothMonitor.isRunning, "Stopping disables Bluetooth polling")
         assert(BluetoothPlanner.connected(fromJSON: Data("{}".utf8)) == nil)
         assert(BluetoothPlanner.connected(fromJSON: Data("{\"SPBluetoothDataType\":[]}".utf8)) == [])
         let previousDevices = Dictionary(uniqueKeysWithValues: bluetoothDevices.map { ($0.id, $0) })

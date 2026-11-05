@@ -19,6 +19,8 @@ final class DownloadsWatcher: ObservableObject {
     /// bytes, when the sample was taken, smoothed speed — per partial path.
     private var samples: [String: (bytes: Int64, at: Date, speed: Double)] = [:]
     private var reading = false
+    private var running = false
+    private(set) var progressTimerActive = false
     private let maximumItems = 12
 
     init(folder: URL? = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first) {
@@ -33,7 +35,8 @@ final class DownloadsWatcher: ObservableObject {
     /// Watching continues while the app runs: a download can start from the
     /// browser without Island being open, and the wing should already know.
     func start() {
-        guard let folder, timer == nil else { return }
+        guard let folder, !running else { return }
+        running = true
         let descriptor = open(folder.path, O_EVTONLY)
         if descriptor >= 0 {
             let watcher = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
@@ -44,25 +47,20 @@ final class DownloadsWatcher: ObservableObject {
             watcher.resume()
             source = watcher
         }
-        let ticker = DispatchSource.makeTimerSource(queue: queue)
-        // A second is fast enough for a progress bar and cheap enough to leave
-        // running; the browser writes far more often than that.
-        ticker.schedule(deadline: .now() + 0.5, repeating: 1.0, leeway: .milliseconds(150))
-        ticker.setEventHandler { [weak self] in self?.scan() }
-        ticker.resume()
-        timer = ticker
         scan()
     }
 
     func stop() {
+        running = false
         timer?.cancel(); timer = nil
+        progressTimerActive = false
         source?.cancel(); source = nil
         samples = [:]
         DispatchQueue.main.async { self.items = [] }
     }
 
     /// Test seam: one sample, synchronously, from a folder given at init.
-    func scanNow() { scan() }
+    func scanNow() { queue.sync { scan() } }
 
     private func scan() {
         guard let folder, !reading else { return }
@@ -114,11 +112,31 @@ final class DownloadsWatcher: ObservableObject {
         // with a fresh speed rather than inheriting an old one.
         let live = Set(found.map(\.id))
         samples = samples.filter { live.contains($0.key) }
+        setProgressTimer(active: source == nil || !found.isEmpty)
 
         let list = Array(DownloadRules.sorted(found).prefix(maximumItems))
         DispatchQueue.main.async { [weak self] in
             guard let self, self.items != list else { return }
             self.items = list
+        }
+    }
+
+    /// Directory events wake an idle watcher. The timer exists only while a
+    /// partial needs progress/rate samples (or as a fallback if watching failed).
+    private func setProgressTimer(active: Bool) {
+        guard running else { return }
+        if active {
+            guard timer == nil else { return }
+            let ticker = DispatchSource.makeTimerSource(queue: queue)
+            ticker.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(150))
+            ticker.setEventHandler { [weak self] in self?.scan() }
+            ticker.resume()
+            timer = ticker
+            progressTimerActive = true
+        } else {
+            timer?.cancel()
+            timer = nil
+            progressTimerActive = false
         }
     }
 

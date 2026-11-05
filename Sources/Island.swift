@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow?
     var onboardingWindow: NSWindow?
     var statusItem: NSStatusItem!
-    var pointerTimer: Timer?
+    var pointerWork: DispatchWorkItem?
+    var pointerMonitor: Any?
     var monitor: Any?
     var intent = HoverIntent()
     var musicGesture = MusicGesture()
@@ -55,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.tab = prefs.visibleTabs.first ?? 0
         panel = makeIslandPanel(model: model, prefs: prefs)
+        panel.onPointerEvent = { [weak self] in self?.trackPointer() }
         model.onActivity = { [weak self] card in
             guard let self else { return }
             self.activityPresenter.show(card, below: self.panel.frame, color: self.prefs.color)
@@ -151,8 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.mainMenu = appMenu
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in self?.trackPointer() }
-        pointerTimer = timer; RunLoop.main.add(timer, forMode: .common)
+        // Tracking areas handle movement over Island. The global monitor covers
+        // the 7pt exit gutter and drags that end outside the window; it runs only
+        // when the pointer actually moves or a button is released, never at idle.
+        pointerMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                       .leftMouseUp, .rightMouseUp, .otherMouseUp]
+        ) { [weak self] _ in DispatchQueue.main.async { self?.trackPointer() } }
         // Accessibility trust can be granted while Island is already running, so the key tap is
         // re-checked on a slow timer instead of only at launch.
         let watchdog = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.syncSystemHUD() }
@@ -160,7 +167,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         syncSystemHUD()
         // Repair the agent at launch, so a copy that moved after it was enabled still opens at login.
         LoginItem.sync(enabled: prefs.launchAtLogin)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .scrollWheel, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+        ) { [weak self] event in
+            if event.type == .leftMouseUp || event.type == .rightMouseUp || event.type == .otherMouseUp {
+                DispatchQueue.main.async { self?.trackPointer() }
+                return event
+            }
             if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
             if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
             if let self, event.window === self.panel, self.model.presentation == .full, self.model.tab == 2,
@@ -176,7 +189,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.$dropTarget.removeDuplicates().sink { [weak self] targeted in
             if targeted { self?.model.tab = 2; self?.show() }
+            self?.trackPointer()
         }.store(in: &subscriptions)
+        model.$interacting.removeDuplicates().dropFirst().sink { [weak self] _ in
+            self?.trackPointer()
+        }.store(in: &subscriptions)
+        model.$pinned.removeDuplicates().dropFirst().sink { [weak self] _ in
+            self?.trackPointer()
+        }.store(in: &subscriptions)
+        trackPointer()
     }
     func configureScreen() {
         guard let screen, panel != nil else { return }
@@ -190,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.setFrame(frame(presentation: model.presentation), display: true)
         model.contentVisible = model.expanded
         activityPresenter.position(below: panel.frame)
+        trackPointer()
     }
     func syncAudio() {
         model.syncAudio()
@@ -241,19 +263,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.setFrame(self.frame(presentation: presentation), display: true)
             self.model.contentVisible = presentation != .compact
             if presentation == .compact { self.model.resetToDefaultTab() }
+            self.trackPointer()
         }
         activityPresenter.position(below: frame(presentation: presentation))
         if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }
     }
     func trackPointer() {
-        guard panel != nil, Date() >= animationUntil else { return }
+        pointerWork?.cancel()
+        pointerWork = nil
+        guard panel != nil else { return }
+        let now = Date()
+        if now < animationUntil {
+            schedulePointerEvaluation(at: animationUntil)
+            return
+        }
         let point = NSEvent.mouseLocation
         let hitRect = panel.frame.insetBy(dx: model.expanded ? -7 : 0, dy: model.expanded ? -7 : 0)
         let editing = panel.isKeyWindow && panel.firstResponder is NSTextView
-        let held = model.pinned || model.interacting || model.dropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
-        if let action = intent.action(inside: hitRect.contains(point), expanded: model.expanded, held: held, hoverEnabled: prefs.hoverEnabled, now: Date.timeIntervalSinceReferenceDate, openDelay: prefs.openDelay, closeDelay: prefs.closingDelay) {
+        let heldUntil = now < showUntil
+        let held = model.pinned || model.interacting || model.dropTarget || editing
+            || NSEvent.pressedMouseButtons != 0 || heldUntil
+        if let action = intent.action(inside: hitRect.contains(point), expanded: model.expanded,
+                                      held: held, hoverEnabled: prefs.hoverEnabled,
+                                      now: Date.timeIntervalSinceReferenceDate,
+                                      openDelay: prefs.openDelay, closeDelay: prefs.closingDelay) {
             setPresentation(action ? (prefs.hoverPreview ? .preview : .full) : .compact)
+            return
         }
+        if heldUntil {
+            schedulePointerEvaluation(at: showUntil)
+        } else if let deadline = intent.deadline(openDelay: prefs.openDelay,
+                                                 closeDelay: prefs.closingDelay) {
+            schedulePointerEvaluation(at: Date(timeIntervalSinceReferenceDate: deadline))
+        }
+    }
+    private func schedulePointerEvaluation(at date: Date) {
+        let work = DispatchWorkItem { [weak self] in self?.trackPointer() }
+        pointerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.001, date.timeIntervalSinceNow),
+                                      execute: work)
     }
     func handleScroll(_ event: NSEvent) -> Bool {
         // The section gallery scrolls itself; a wheel there must never change
@@ -293,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                           reverseVolume: prefs.reverseVolume,
                                           reverseTracks: prefs.reverseTracks)
         showUntil = Date().addingTimeInterval(1.2)
+        schedulePointerEvaluation(at: showUntil)
         switch action {
         case .volume(let delta):
             guard model.volumeAvailable else { model.showGestureHint("This output has fixed volume"); return true }
@@ -313,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Remember that trust was held once, so a rebuild that invalidates it can say so instead
         // of looking like a permission that was never given.
         if !prefs.accessibilityGrantedBefore && AXIsProcessTrusted() { prefs.accessibilityGrantedBefore = true }
+        model.syncBluetoothMonitoring()
         guard prefs.systemHUD else { keyTap.stop(); return }
         if keyTap.running && AXIsProcessTrusted() { return }
         keyTap.stop()
@@ -330,14 +380,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func show() {
         showUntil = Date().addingTimeInterval(prefs.instantClose ? prefs.motionDuration + 0.08 : 2)
-        setPresentation(.full); panel.orderFrontRegardless()
+        setPresentation(.full); panel.orderFrontRegardless(); trackPointer()
     }
     @objc func showPreview() {
         showUntil = Date().addingTimeInterval(1)
-        setPresentation(.preview); panel.orderFrontRegardless()
+        setPresentation(.preview); panel.orderFrontRegardless(); trackPointer()
     }
     func collapse() { model.pinned = false; intent.suppressUntilExit = true; showUntil = .distantPast; setPresentation(.compact) }
-    @objc func pin() { model.pinned.toggle(); if model.pinned { show() } }
+    @objc func pin() { model.pinned.toggle(); if model.pinned { show() } else { trackPointer() } }
     @objc func settings() {
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -392,5 +442,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.reminderStore.refreshAccess()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
-    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
+    func applicationWillTerminate(_ notification: Notification) {
+        activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); hudWatchdog?.invalidate()
+        shelfPreview.close(); model.shutdown(); pointerWork?.cancel()
+        if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+    }
 }

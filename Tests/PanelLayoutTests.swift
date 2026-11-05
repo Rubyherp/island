@@ -23,6 +23,7 @@ struct PanelLayoutTests {
         prefs.hapticsEnabled = false
         prefs.beatReactive = false
         let model = IslandState(prefs: prefs)
+        assert(!model.bluetooth.isRunning, "Bluetooth polling stays off while Island HUDs are off")
         // The real 1s tick polls Music/Spotify and can overwrite the simulated playback state
         // mid-test; the suite drives tick() explicitly where it needs time to pass.
         model.timer?.invalidate()
