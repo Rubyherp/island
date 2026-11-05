@@ -479,8 +479,23 @@ struct CoreTests {
         }
         order = LayoutOrder.move(order, from: 0, to: order.count - 1)
         assert(order.last == IslandTab.defaultOrder.first, "…and the dragged tab really is at the drop point")
-        print("PASS: corner control placement, hit testing, gutter pass-through and actions")
+        // Onboarding: welcome once, What's New once per version, silence after.
+        assert(OnboardingPlan.presentation(hasOnboarded: false, lastSeenVersion: "", currentVersion: "1.2.0") == .welcome,
+               "A fresh install is welcomed")
+        assert(OnboardingPlan.presentation(hasOnboarded: false, lastSeenVersion: "1.1.0", currentVersion: "1.2.0") == .welcome,
+               "…even if a version was somehow recorded first")
+        assert(OnboardingPlan.presentation(hasOnboarded: true, lastSeenVersion: "1.1.0", currentVersion: "1.2.0") == .whatsNew,
+               "An update shows the notes once")
+        assert(OnboardingPlan.presentation(hasOnboarded: true, lastSeenVersion: "1.2.0", currentVersion: "1.2.0") == .none,
+               "A second launch of the same version shows nothing")
+        assert(OnboardingPlan.next(0) == 1 && OnboardingPlan.next(OnboardingPlan.pageCount - 1) == OnboardingPlan.pageCount - 1,
+               "Continue stops on the last page")
+        assert(OnboardingPlan.previous(0) == 0 && OnboardingPlan.previous(2) == 1, "Back stops on the first")
+        assert(OnboardingPlan.isLast(OnboardingPlan.pageCount - 1) && !OnboardingPlan.isLast(0))
+        assert((0..<OnboardingPlan.pageCount).map(OnboardingPlan.title(for:)).allSatisfy { !$0.isEmpty })
+        assert(!WhatsNew.notes.isEmpty, "The update window has something to say")
         print("PASS: drag-reorder moves a row to the drop point and never loses or duplicates one")
+        print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")

@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var hudWatchdog: Timer?
     let shelfPreview = ShelfPreviewController()
     var settingsWindow: NSWindow?
+    var onboardingWindow: NSWindow?
     var statusItem: NSStatusItem!
     var pointerTimer: Timer?
     var monitor: Any?
@@ -119,9 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let entries: [(String, Selector, String)] = [
             ("Show Island", #selector(show), ""), ("Show Preview", #selector(showPreview), ""), ("Pin / unpin Island", #selector(pin), ""),
-            ("Settings…", #selector(settings), ","), ("Quit Island", #selector(quit), "q")]
+            ("Settings…", #selector(settings), ","), ("Welcome to Island", #selector(showWelcome), ""),
+            ("What’s New", #selector(showWhatsNew), ""), ("Quit Island", #selector(quit), "q")]
         for (title, action, key) in entries { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self }
         statusItem.menu = menu
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.presentOnboardingIfNeeded() }
         let appMenu = NSMenu(); let submenu = NSMenu(); let top = NSMenuItem(); top.submenu = submenu; appMenu.addItem(top)
         for (title, action, key) in [("Show Island", #selector(show), "i"), ("Show Preview", #selector(showPreview), "p"), ("Pin / unpin Island", #selector(pin), "P")] {
             let item = submenu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self
@@ -333,6 +336,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settingsWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
+    /// Welcome on a fresh install, What's New once per version, nothing otherwise.
+    func presentOnboardingIfNeeded() {
+        let mode = OnboardingPlan.presentation(hasOnboarded: prefs.hasOnboarded,
+                                               lastSeenVersion: prefs.lastWhatsNewVersion,
+                                               currentVersion: AppInfo.version)
+        guard mode != .none else { return }
+        presentOnboarding(mode)
+    }
+
+    func presentOnboarding(_ mode: OnboardingPresentation) {
+        if onboardingWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+                                  styleMask: [.titled, .closable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
+            window.isReleasedWhenClosed = false
+            onboardingWindow = window
+        }
+        let finish = { [weak self] in
+            guard let self else { return }
+            self.prefs.hasOnboarded = true
+            self.prefs.lastWhatsNewVersion = AppInfo.version
+            self.onboardingWindow?.close()
+        }
+        onboardingWindow?.contentView = NSHostingView(rootView: OnboardingView(model: model, prefs: prefs,
+                                                                               mode: mode, onFinish: finish))
+        onboardingWindow?.center()
+        onboardingWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func showWelcome() { presentOnboarding(.welcome) }
+    @objc func showWhatsNew() { presentOnboarding(.whatsNew) }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func screenChanged() { configureScreen() }
     func applicationDidBecomeActive(_ notification: Notification) {
