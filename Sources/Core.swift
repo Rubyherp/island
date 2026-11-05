@@ -10,6 +10,7 @@ enum IslandTab: Int, CaseIterable {
     // Raw 3 belonged to the retired Space tab. Keep the gap: persisted tab
     // choices reference these numbers, so a later tab must never reuse it.
     case focus = 0, music = 1, shelf = 2, calendar = 4, weather = 5, reminders = 6, mixer = 7, clipboard = 8
+    case downloads = 9
 
     var title: String {
         switch self {
@@ -21,6 +22,7 @@ enum IslandTab: Int, CaseIterable {
         case .reminders: return "Tasks"
         case .mixer: return "Mixer"
         case .clipboard: return "Clipboard"
+        case .downloads: return "Downloads"
         }
     }
     var icon: String {
@@ -33,11 +35,12 @@ enum IslandTab: Int, CaseIterable {
         case .reminders: return "checklist"
         case .mixer: return "speaker.wave.2.fill"
         case .clipboard: return "doc.on.clipboard.fill"
+        case .downloads: return "arrow.down.circle.fill"
         }
     }
     static var all: [Int] { allCases.map(\.rawValue) }
     /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
-    static let defaultOrder = [0, 1, 7, 8, 4, 5, 6, 2]
+    static let defaultOrder = [0, 1, 7, 8, 9, 4, 5, 6, 2]
 }
 
 /// The four round controls that hang beside the expanded panel, one per corner.
@@ -230,6 +233,93 @@ enum PanelScroll {
     static func mixerStep(precise: Bool, delta: Double) -> Double {
         let raw = precise ? delta * 0.35 : delta * 2
         return min(4, max(-4, raw))
+    }
+}
+
+/// One file a browser is still writing. Browsers rename the file when the
+/// download finishes, so a partial disappearing is the completion signal — there
+/// is no API to ask, and no permission to ask it with.
+struct DownloadItem: Identifiable, Equatable {
+    /// The partial file's path: stable across ticks while the bytes grow.
+    let id: String
+    let name: String
+    let bytes: Int64
+    /// Only known when the browser publishes it (Safari's `.download` package
+    /// carries the size it expects); Chrome and Firefox leave it to the server.
+    let total: Int64?
+    /// Bytes per second, smoothed over the last few samples.
+    let speed: Double
+    let modified: Date
+}
+
+/// What a download row says and how it is read, free of the filesystem so the
+/// numbers can be asserted without one.
+enum DownloadRules {
+    /// The suffixes browsers write while a transfer is open. Anything else in
+    /// the folder is a finished file and does not belong in the list.
+    static let partialSuffixes = [".download", ".crdownload", ".part", ".opdownload", ".partial"]
+
+    static func isPartial(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return partialSuffixes.contains { lower.hasSuffix($0) }
+    }
+
+    /// The name the file will have when it lands, so the row says
+    /// "Install.iso" rather than "Install.iso.crdownload".
+    static func displayName(_ file: String) -> String {
+        let lower = file.lowercased()
+        for suffix in partialSuffixes where lower.hasSuffix(suffix) {
+            return String(file.dropLast(suffix.count))
+        }
+        return file
+    }
+
+    /// How far along, when the total is known. A partial with no total is not
+    /// "0%" — it is unknown, and the row draws a moving bar instead of a lie.
+    static func fraction(bytes: Int64, total: Int64?) -> Double? {
+        guard let total, total > 0, bytes > 0 else { return nil }
+        return min(1, max(0, Double(bytes) / Double(total)))
+    }
+
+    static func percentText(bytes: Int64, total: Int64?) -> String? {
+        guard let fraction = fraction(bytes: bytes, total: total) else { return nil }
+        return "\(Int((fraction * 100).rounded()))%"
+    }
+
+    static func bytesText(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.isAdaptive = true
+        return formatter.string(fromByteCount: max(0, bytes))
+    }
+
+    static func speedText(_ bytesPerSecond: Double) -> String? {
+        guard bytesPerSecond >= 1_000 else { return nil }
+        return bytesText(Int64(bytesPerSecond)) + "/s"
+    }
+
+    /// "18s left" while the total and a speed are both known and the estimate is
+    /// sane; nothing rather than a countdown that jumps around.
+    static func etaText(bytes: Int64, total: Int64?, speed: Double) -> String? {
+        guard let total, total > bytes, speed >= 1_000 else { return nil }
+        let seconds = Double(total - bytes) / speed
+        guard seconds.isFinite, seconds < 6 * 60 * 60 else { return nil }
+        if seconds < 60 { return "\(max(1, Int(seconds.rounded())))s left" }
+        return "\(Int((seconds / 60).rounded()))m left"
+    }
+
+    /// Most recently written first: the download that is moving is the one to show.
+    static func sorted(_ items: [DownloadItem]) -> [DownloadItem] {
+        items.sorted { $0.modified != $1.modified ? $0.modified > $1.modified : $0.name < $1.name }
+    }
+
+    /// A new speed sample, smoothed so the number does not flicker. The first
+    /// sample has no interval to divide by and keeps the previous value.
+    static func speed(previous: Double, bytes: Int64, lastBytes: Int64, seconds: Double) -> Double {
+        guard seconds > 0, bytes >= lastBytes else { return previous }
+        let sample = Double(bytes - lastBytes) / seconds
+        return previous <= 0 ? sample : previous * 0.7 + sample * 0.3
     }
 }
 

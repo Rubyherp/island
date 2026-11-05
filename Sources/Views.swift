@@ -296,6 +296,13 @@ struct IslandView: View {
         } else if model.showsWeatherActivity {
             Text(model.weatherTemperatureText).font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit().foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
+        } else if model.showsDownloadsActivity {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.down").font(.system(size: 8, weight: .semibold))
+                Text(model.leadDownload.flatMap {
+                    DownloadRules.percentText(bytes: $0.bytes, total: $0.total)
+                } ?? "…").font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit()
+            }.foregroundStyle(tint).frame(width: 25)
         } else if model.showsMixerActivity {
             Image(systemName: "slider.vertical.3").font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(tint).frame(width: 25)
@@ -386,6 +393,7 @@ struct IslandView: View {
         case 5: weatherView
         case 6: remindersView
         case 7: mixerView
+        case 9: downloadsView
         case 8: clipboardView
         default: focusView
         }
@@ -613,6 +621,27 @@ struct IslandView: View {
             }
         }
     }
+    /// Transfers in flight. A browser renames the file when it lands, so this
+    /// list empties itself — there is nothing to dismiss and nothing to clear.
+    var downloadsView: some View {
+        Group {
+            if model.downloads.isEmpty {
+                VStack(spacing: 7) {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 18)).foregroundStyle(.gray)
+                    Text("Nothing downloading").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                    Text("Start a download in any browser; it shows up here.").font(.system(size: 9)).foregroundStyle(.gray)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 4) {
+                        ForEach(model.downloads) { item in
+                            DownloadRow(item: item, tint: tint)
+                        }
+                    }.padding(.vertical, 1)
+                }
+            }
+        }
+    }
     var clipboardView: some View {
         ClipboardTabView(store: model.clipboard,
                          recording: model.prefs.clipboardHistory,
@@ -628,6 +657,82 @@ struct IslandView: View {
                          onOpenSettings: { model.openPrivacyPane(PrivacyPane.reminders) },
                          onOpenReminders: { model.openReminders() },
                          onComplete: { model.completeReminder($0) })
+    }
+}
+
+/// One transfer: name, a bar that moves even when the server never said how big
+/// the file is, and the numbers beside it. No controls — cancelling is the
+/// browser's job, and a second place to cancel invites a race.
+struct DownloadRow: View {
+    let item: DownloadItem
+    let tint: Color
+
+    private var fraction: Double? { DownloadRules.fraction(bytes: item.bytes, total: item.total) }
+    private var percent: String? { DownloadRules.percentText(bytes: item.bytes, total: item.total) }
+    private var speed: String? { DownloadRules.speedText(item.speed) }
+    private var eta: String? { DownloadRules.etaText(bytes: item.bytes, total: item.total, speed: item.speed) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 13)).foregroundStyle(tint).frame(width: 20)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1).truncationMode(.middle)
+                DownloadBar(fraction: fraction, tint: tint)
+                    .frame(height: 4)
+            }
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(percent ?? DownloadRules.bytesText(item.bytes))
+                    .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(percent == nil ? .white.opacity(0.75) : tint)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                Text([speed, eta].compactMap { $0 }.joined(separator: " · ").isEmpty
+                     ? (percent == nil ? "downloading" : DownloadRules.bytesText(item.bytes))
+                     : [speed, eta].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 8.5)).monospacedDigit().foregroundStyle(.gray)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(width: 78, alignment: .trailing)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 30)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name)
+        .accessibilityValue(percent.map { "\($0) downloaded" } ?? DownloadRules.bytesText(item.bytes))
+    }
+}
+
+/// The track. With a known total it fills; without one it carries a short
+/// travelling segment, because a 0% bar that never moves reads as stalled.
+struct DownloadBar: View {
+    let fraction: Double?
+    let tint: Color
+    @State private var phase: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(1, geometry.size.width)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.12))
+                if let fraction {
+                    Capsule().fill(tint).frame(width: max(4, width * fraction))
+                } else {
+                    Capsule().fill(tint.opacity(0.8))
+                        .frame(width: max(10, width * 0.28))
+                        .offset(x: phase * (width * 0.72))
+                        .onAppear {
+                            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
+                                phase = 1
+                            }
+                        }
+                }
+            }
+        }
     }
 }
 

@@ -11,6 +11,13 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **A Downloads section.** Files a browser is still writing into `~/Downloads` are listed while they
+  are in flight — final name, a bar, bytes, and the rate and time left when the size is known — and
+  each row removes itself the moment the browser renames the file, so there is nothing to clear. The
+  suffix does the work (`crdownload`, `download`, `part`, `opdownload`, `partial`), Safari's
+  `.download` package reports the size it was promised, and the compact notch carries the leading
+  transfer's percentage when nothing louder is showing. No permission is involved: it is the user's
+  own folder, read through the public filesystem.
 - **The section gallery answers “which of these are on?”** A section Layout keeps in the strip is
   drawn in your appearance colour — a wash behind the tile, an accent icon, a filled dot in the
   top-right corner — while a section switched off in Layout goes quieter in plain white with a hollow

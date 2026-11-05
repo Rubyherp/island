@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import IOKit.ps
 
@@ -137,6 +138,18 @@ final class Preferences: ObservableObject {
             store.set(order, forKey: "tabOrder")
             store.set(true, forKey: "clipboardTabV1")
         }
+        // Downloads joins beside Clipboard once. The flag preserves a later "hide Downloads".
+        if !store.bool(forKey: "downloadsTabV1") {
+            var tabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
+            if !tabs.contains(IslandTab.downloads.rawValue) { tabs.append(IslandTab.downloads.rawValue) }
+            store.set(tabs, forKey: "visibleTabs")
+            var order = store.array(forKey: "tabOrder") as? [Int] ?? IslandTab.defaultOrder
+            if !order.contains(IslandTab.downloads.rawValue) {
+                order.insert(IslandTab.downloads.rawValue, at: min(4, order.count))
+            }
+            store.set(order, forKey: "tabOrder")
+            store.set(true, forKey: "downloadsTabV1")
+        }
         let savedTabs = store.array(forKey: "visibleTabs") as? [Int] ?? IslandTab.all
         let validTabs = Array(Set(savedTabs.filter { IslandTab.all.contains($0) })).sorted()
         visibleTabs = validTabs.isEmpty ? [0] : validTabs
@@ -270,9 +283,16 @@ final class IslandState: ObservableObject {
     var showsMixerActivity: Bool {
         prefs.compactActivity && mixer.hasLevels
     }
+    /// A transfer is in flight. The wing shows the leading one's percentage, so
+    /// the notch answers "how long?" without opening anything.
+    var showsDownloadsActivity: Bool {
+        prefs.compactActivity && !downloads.isEmpty
+    }
+    var leadDownload: DownloadItem? { downloads.first }
     var showsCompactActivity: Bool {
         prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil
-            || showsCalendarActivity || showsWeatherActivity || showsMixerActivity)
+            || showsCalendarActivity || showsWeatherActivity || showsMixerActivity
+            || showsDownloadsActivity)
     }
     var idleTab: Int {
         if showsCalendarActivity { return IslandTab.calendar.rawValue }
@@ -298,6 +318,7 @@ final class IslandState: ObservableObject {
         if session.hasActivity { return IslandTab.focus.rawValue }
         if playing { return IslandTab.music.rawValue }
         if showsMixerActivity { return IslandTab.mixer.rawValue }
+        if showsDownloadsActivity { return IslandTab.downloads.rawValue }
         return idleTab
     }
     var calendarUrgent: Bool {
@@ -349,6 +370,10 @@ final class IslandState: ObservableObject {
     @Published var showingSections = false
     /// Per-app volume. Only apps dragged below 100% are ever tapped.
     let mixer: AppVolumeMixer
+    /// Files browsers are still writing into ~/Downloads.
+    private let transfers = DownloadsWatcher()
+    @Published var downloads: [DownloadItem] = []
+    private var transferSink: AnyCancellable?
     @Published var hoveredTab: Int?
     /// The mixer row under the pointer. The wheel trims that row; with the
     /// pointer between rows it scrolls the list instead.
@@ -446,6 +471,11 @@ final class IslandState: ObservableObject {
     init(prefs: Preferences) {
         self.prefs = prefs
         mixer = AppVolumeMixer(store: prefs.store)
+        transfers.start()
+        transferSink = transfers.$items.receive(on: RunLoop.main).sink { [weak self] list in
+            guard let self, self.downloads != list else { return }
+            self.downloads = list
+        }
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
             if let output = self.audioOutputs.selected {

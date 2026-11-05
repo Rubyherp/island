@@ -65,6 +65,7 @@ printf '\nVerifying…\n'
 ./scripts/test-hud.sh
 ./scripts/test-clipboard.sh
 ./scripts/test-clipboard-images.sh
+./scripts/test-downloads.sh
 
 # A release is notarized when this Mac holds a Developer ID, and built for local
 # use when it does not — never silently half of both.
