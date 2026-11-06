@@ -2,6 +2,37 @@ import AppKit
 import SwiftUI
 import QuartzCore
 import Combine
+import Carbon.HIToolbox
+
+final class GlobalHotKey {
+    var onTrigger: (() -> Void)?
+    private var hotKeyRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+    private var currentSpec: GlobalShortcutSpec = .off
+
+    func sync(_ spec: GlobalShortcutSpec) {
+        guard spec != currentSpec else { return }
+        stop()
+        currentSpec = spec
+        guard let (keyCode, modifiers) = spec.binding else { return }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+            guard let userData else { return noErr }
+            let box = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
+            DispatchQueue.main.async { box.onTrigger?() }
+            return noErr
+        }, 1, &eventType, selfPtr, &handlerRef)
+        let hotKeyID = EventHotKeyID(signature: OSType(0x49534C44), id: 1)
+        RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    func stop() {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef); self.hotKeyRef = nil }
+        if let handlerRef { RemoveEventHandler(handlerRef); self.handlerRef = nil }
+        currentSpec = .off
+    }
+}
 
 #if !ISLAND_LAYOUT_TESTS
 @main
@@ -30,7 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow?
     var onboardingWindow: NSWindow?
     var statusItem: NSStatusItem!
-    var pointerTimer: Timer?
+    var pointerWork: DispatchWorkItem?
+    var pointerMonitor: Any?
+    let globalHotKey = GlobalHotKey()
     var monitor: Any?
     var intent = HoverIntent()
     var musicGesture = MusicGesture()
@@ -55,6 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.tab = prefs.visibleTabs.first ?? 0
         panel = makeIslandPanel(model: model, prefs: prefs)
+        panel.onPointerEvent = { [weak self] in self?.trackPointer() }
+        globalHotKey.onTrigger = { [weak self] in self?.toggleViaShortcut() }
+        syncGlobalHotKey()
         model.onActivity = { [weak self] card in
             guard let self else { return }
             self.activityPresenter.show(card, below: self.panel.frame, color: self.prefs.color)
@@ -95,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.model.mediaError = false
             if !self.prefs.activityCards { self.activityPresenter.dismiss() }
             self.syncSystemHUD()
+            self.syncGlobalHotKey()
             LoginItem.sync(enabled: self.prefs.launchAtLogin)
         }
         let playingPublisher: AnyPublisher<Bool, Never> = model.$playing.eraseToAnyPublisher()
@@ -153,8 +190,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.mainMenu = appMenu
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in self?.trackPointer() }
-        pointerTimer = timer; RunLoop.main.add(timer, forMode: .common)
         // Accessibility trust can be granted while Island is already running, so the key tap is
         // re-checked on a slow timer instead of only at launch.
         let watchdog = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.syncSystemHUD() }
@@ -178,7 +213,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.$dropTarget.removeDuplicates().sink { [weak self] targeted in
             if targeted { self?.model.tab = 2; self?.show() }
+            else { self?.trackPointer() }
         }.store(in: &subscriptions)
+        model.$interacting.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.trackPointer() }
+            .store(in: &subscriptions)
+        model.$pinned.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.trackPointer() }
+            .store(in: &subscriptions)
     }
     func configureScreen() {
         guard let screen, panel != nil else { return }
@@ -187,6 +229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.hasNotch = screen.safeAreaInsets.top > 0
         model.nativeNotchWidth = Self.restingWidth(for: screen)
         model.compactWidth = model.nativeNotchWidth + (model.hasNotch && model.showsCompactActivity ? model.wingWidth * 2 : 0)
+        if !prefs.hoverBounce && model.compactBounced { model.compactBounced = false }
+        model.transitioning = false
         transition += 1
         animationUntil = .distantPast
         panel.setFrame(frame(presentation: model.presentation), display: true)
@@ -204,12 +248,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         return 192
     }
+    /// The visible compact pill rect on screen (excluding the transparent bounce-overshoot margin).
+    func compactPillFrame(bounced: Bool) -> NSRect {
+        guard let screen else { return .zero }
+        let size = CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: bounced)
+        return NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
+    }
     func frame(presentation: IslandPresentation) -> NSRect {
         guard let screen else { return .zero }
         let w: CGFloat
         let h: CGFloat
         switch presentation {
-        case .compact: w = model.compactWidth; h = model.topInset
+        case .compact:
+            let size = CompactBounce.stageSize(restingWidth: model.compactWidth, topInset: model.topInset,
+                                               hoverBounce: prefs.hoverBounce && !model.transitioning)
+            w = size.width; h = size.height
         case .preview: w = prefs.previewWidth; h = model.topInset + 116
         case .full:
             // The corner controls hang outside the island, in a transparent
@@ -226,36 +279,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let revision = transition
         let duration = prefs.transitionDuration(expanding: opening)
         animationUntil = Date().addingTimeInterval(duration == 0 ? 0 : duration + 0.08)
+        let previous = model.presentation
+        if previous == .compact && prefs.hoverBounce {
+            panel.setFrame(compactPillFrame(bounced: model.compactBounced), display: false)
+        }
+        model.transitioning = duration > 0
+        model.compactBounced = false
         model.contentVisible = presentation != .compact
         model.hoveredTab = nil; model.tabHoverWork?.cancel()
-        let previous = model.presentation
         model.presentation = presentation
         // The hover preview stays silent; only the full panel opening or closing taps back.
         if ExpansionFeedback.taps(previous: previous, next: presentation) { model.feedback(.expansion) }
         if presentation != .full { panel.makeFirstResponder(nil); panel.resignKey() }
+        let target = presentation == .compact ? compactPillFrame(bounced: false) : frame(presentation: presentation)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
             if duration == 0 { panel.setFrame(frame(presentation: presentation), display: true) }
-            else { panel.animator().setFrame(frame(presentation: presentation), display: true) }
+            else { panel.animator().setFrame(target, display: true) }
         } completionHandler: { [weak self] in
             guard let self, self.transition == revision else { return }
+            self.model.transitioning = false
             self.panel.setFrame(self.frame(presentation: presentation), display: true)
             self.model.contentVisible = presentation != .compact
             if presentation == .compact { self.model.resetToDefaultTab() }
+            self.trackPointer()
         }
-        activityPresenter.position(below: frame(presentation: presentation))
+        activityPresenter.position(below: target)
         if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }
+        syncPointerMonitor()
     }
     func trackPointer() {
-        guard panel != nil, Date() >= animationUntil else { return }
+        guard panel != nil else { return }
+        let now = Date.timeIntervalSinceReferenceDate
+        let openDelay = prefs.openDelay
+        let closeDelay = prefs.closingDelay
+        if Date() < animationUntil {
+            schedulePointerWakeup(now: now, openDelay: openDelay, closeDelay: closeDelay)
+            syncPointerMonitor()
+            return
+        }
         let point = NSEvent.mouseLocation
-        let hitRect = panel.frame.insetBy(dx: model.expanded ? -7 : 0, dy: model.expanded ? -7 : 0)
+        let hitRect = model.expanded ? panel.frame.insetBy(dx: -7, dy: -7) : compactPillFrame(bounced: model.compactBounced)
+        let inside = hitRect.contains(point)
         let editing = panel.isKeyWindow && panel.firstResponder is NSTextView
         let held = model.pinned || model.interacting || model.dropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
-        if let action = intent.action(inside: hitRect.contains(point), expanded: model.expanded, held: held, hoverEnabled: prefs.hoverEnabled, now: Date.timeIntervalSinceReferenceDate, openDelay: prefs.openDelay, closeDelay: prefs.closingDelay) {
+        let opensOnHover = CompactBounce.opensOnHover(hoverEnabled: prefs.hoverEnabled, hoverBounce: prefs.hoverBounce)
+        if let action = intent.action(inside: inside, expanded: model.expanded, held: held, hoverEnabled: opensOnHover, now: now, openDelay: openDelay, closeDelay: closeDelay) {
             setPresentation(action ? (prefs.hoverPreview ? .preview : .full) : .compact)
+            schedulePointerWakeup(now: now, openDelay: openDelay, closeDelay: closeDelay)
+            syncPointerMonitor()
+            return
         }
+        let bounced = CompactBounce.isBounced(inside: inside, presentation: model.presentation,
+                                              dropTarget: model.dropTarget, hoverBounce: prefs.hoverBounce,
+                                              suppressUntilExit: intent.suppressUntilExit)
+        setCompactBounce(bounced)
+        schedulePointerWakeup(now: now, openDelay: openDelay, closeDelay: closeDelay)
+        syncPointerMonitor()
+    }
+    func schedulePointerWakeup(now: TimeInterval, openDelay: Double, closeDelay: Double) {
+        pointerWork?.cancel(); pointerWork = nil
+        let delay: TimeInterval?
+        if Date() < animationUntil {
+            delay = max(0.01, animationUntil.timeIntervalSinceNow + 0.005)
+        } else if Date() < showUntil {
+            delay = max(0.01, showUntil.timeIntervalSinceNow + 0.005)
+        } else if let deadline = intent.deadline(openDelay: openDelay, closeDelay: closeDelay) {
+            delay = max(0.01, deadline - now + 0.005)
+        } else {
+            delay = nil
+        }
+        guard let delay else { return }
+        let work = DispatchWorkItem { [weak self] in self?.trackPointer() }
+        pointerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+    /// A global mouse-move monitor is only attached while expanded, bounced,
+    /// timing a hover intent, or while the pointer sits inside the panel stage —
+    /// zero wakeups while resting in compact mode away from the notch.
+    func syncPointerMonitor() {
+        let insideStage = panel != nil && panel.frame.insetBy(dx: -7, dy: -7).contains(NSEvent.mouseLocation)
+        let needed = CompactBounce.needsGlobalPointerMonitor(
+            expanded: model.expanded,
+            bounced: model.compactBounced,
+            intentActive: intent.entered != nil || intent.exited != nil,
+            insideStage: insideStage
+        )
+        if needed && pointerMonitor == nil {
+            pointerMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                           .leftMouseUp, .rightMouseUp, .otherMouseUp]
+            ) { [weak self] _ in self?.trackPointer() }
+        } else if !needed, let monitor = pointerMonitor {
+            NSEvent.removeMonitor(monitor)
+            pointerMonitor = nil
+        }
+    }
+    func setCompactBounce(_ bounced: Bool) {
+        guard model.presentation == .compact, !model.transitioning, model.compactBounced != bounced else { return }
+        if bounced { model.feedback(.control) }
+        if prefs.motionDuration == 0 {
+            model.compactBounced = bounced
+        } else {
+            withAnimation(.spring(response: bounced ? 0.32 : 0.26,
+                                  dampingFraction: bounced ? 0.48 : 0.72)) {
+                model.compactBounced = bounced
+            }
+        }
+        activityPresenter.position(below: compactPillFrame(bounced: bounced))
     }
     func handleScroll(_ event: NSEvent) -> Bool {
         // The section gallery scrolls itself; a wheel there must never change
@@ -312,6 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The tap exists only while the feature is on and macOS trusts Island. Trust can be revoked
     /// at any time, so a tap that silently stopped is torn down and retried.
     func syncSystemHUD() {
+        model.syncBluetoothMonitoring()
         // Remember that trust was held once, so a rebuild that invalidates it can say so instead
         // of looking like a permission that was never given.
         if !prefs.accessibilityGrantedBefore && AXIsProcessTrusted() { prefs.accessibilityGrantedBefore = true }
@@ -319,6 +452,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if keyTap.running && AXIsProcessTrusted() { return }
         keyTap.stop()
         _ = keyTap.start()
+    }
+    func syncGlobalHotKey() {
+        globalHotKey.sync(GlobalShortcutSpec.resolve(prefs.globalShortcut))
+    }
+    func toggleViaShortcut() {
+        if GlobalShortcutSpec.shouldExpand(from: model.presentation) {
+            presentPanel(grace: true)
+        } else {
+            collapse()
+        }
     }
     /// Returning false passes the key to macOS, so an unsupported control never goes dead.
     func handleSystemKey(_ action: MediaKeyTap.Action) -> Bool {
@@ -336,11 +479,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// does not, and the configured closing delay should be what you feel.
     func presentPanel(grace: Bool) {
         showUntil = Date().addingTimeInterval(PanelHold.afterShow(grace: grace, motion: prefs.motionDuration))
-        setPresentation(.full); panel.orderFrontRegardless()
+        setPresentation(.full); panel.orderFrontRegardless(); trackPointer()
     }
     @objc func showPreview() {
         showUntil = Date().addingTimeInterval(1)
-        setPresentation(.preview); panel.orderFrontRegardless()
+        setPresentation(.preview); panel.orderFrontRegardless(); trackPointer()
     }
     func collapse() { model.pinned = false; intent.suppressUntilExit = true; showUntil = .distantPast; setPresentation(.compact) }
     @objc func pin() { model.pinned.toggle(); if model.pinned { show() } }
@@ -398,5 +541,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.reminderStore.refreshAccess()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
-    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerTimer?.invalidate(); if let monitor { NSEvent.removeMonitor(monitor) } }
+    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); globalHotKey.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerWork?.cancel(); if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; if let monitor { NSEvent.removeMonitor(monitor) } }
 }

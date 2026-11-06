@@ -89,17 +89,22 @@ enum BluetoothPlanner {
 /// devices that were already connected at launch do not produce a HUD.
 final class BluetoothMonitor {
     var onChange: (([BluetoothPlanner.Change]) -> Void)?
+    private(set) var isRunning = false
 
     private let queue = DispatchQueue(label: "local.island.bluetooth", qos: .utility)
     private var timer: Timer?
     private var known: [String: BluetoothDevice] = [:]
     private var busy = false
     private var seeded = false
-    private var running = false
+    private let reader: () -> Data?
+
+    init(reader: (() -> Data?)? = nil) {
+        self.reader = reader ?? Self.read
+    }
 
     func start() {
-        stop()
-        running = true
+        guard !isRunning else { return }
+        isRunning = true
         seeded = false
         known = [:]
         poll()
@@ -113,7 +118,7 @@ final class BluetoothMonitor {
     func refresh() { poll() }
 
     func stop() {
-        running = false
+        isRunning = false
         timer?.invalidate()
         timer = nil
     }
@@ -121,14 +126,14 @@ final class BluetoothMonitor {
     deinit { stop() }
 
     private func poll() {
-        guard running, !busy else { return }
+        guard isRunning, !busy else { return }
         busy = true
         queue.async { [weak self] in
-            let data = Self.read()
+            guard let self else { return }
+            let data = self.reader()
             DispatchQueue.main.async {
-                guard let self else { return }
                 self.busy = false
-                guard self.running, let data,
+                guard self.isRunning, let data,
                       let devices = BluetoothPlanner.connected(fromJSON: data) else { return }
                 let changes = BluetoothPlanner.changes(previous: self.known, current: devices)
                 var next: [String: BluetoothDevice] = [:]

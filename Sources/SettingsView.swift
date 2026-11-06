@@ -401,13 +401,28 @@ struct SettingsView: View {
                     get: { prefs.clipboardHistory },
                     set: { wanted in if wanted != prefs.clipboardHistory { model.toggleClipboardHistory() } }))
                 Divider()
+                toggle("Paste on click", detail: "Paste the clicked entry into the active app (requires Accessibility). Hold Option to copy only.", value: $prefs.clipboardPaste)
+                    .disabled(!prefs.clipboardHistory)
+                Divider()
                 info("lock.fill", "Saved on this Mac", "Notes, settings, and timer state stay local. Removing a shelf shortcut never deletes the original file.")
             }
         default:
             card("INTERACTION") {
                 toggle("Open on hover", detail: "Reveal Island when the pointer reaches the notch.", value: $prefs.hoverEnabled)
+                    .disabled(prefs.hoverBounce)
+                Divider()
+                toggle("Bounce on hover, click to open", detail: "Slightly bounce the notch outward when hovered and wait for a click to expand the full panel.", value: $prefs.hoverBounce)
+                Divider()
+                row("Global shortcut", detail: "Toggle Island open or closed from anywhere on your Mac.") {
+                    Picker("Global shortcut", selection: $prefs.globalShortcut) {
+                        ForEach(GlobalShortcutSpec.allCases, id: \.rawValue) { spec in
+                            Text(spec.label).tag(spec.rawValue)
+                        }
+                    }.labelsHidden().frame(width: 150)
+                }
                 Divider()
                 toggle("Small hover preview", detail: "Hover for playback, volume, and sound output. Hover over expand for the full panel.", value: $prefs.hoverPreview)
+                    .disabled(prefs.hoverBounce || !prefs.hoverEnabled)
                 Divider()
                 toggle("Switch tabs on hover", detail: "Pause over a tab or the preview expand button to open it.", value: $prefs.hoverTabs)
                 Divider()
@@ -424,7 +439,7 @@ struct SettingsView: View {
                     }
                 }
                 Divider()
-                seconds("Opening delay", value: $prefs.openDelay, range: 0...0.6)
+                seconds("Opening delay", value: $prefs.openDelay, range: 0...0.6).disabled(prefs.hoverBounce || !prefs.hoverEnabled)
                 Divider()
                 toggle("Instant closing", detail: "Skip the closing delay and animation. Pinned panels stay open.", value: $prefs.instantClose)
                 Divider()

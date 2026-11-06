@@ -158,6 +158,12 @@ struct ClipboardTests {
         pasteboard.setString("after", forType: .string)
         store.capture()
         assert(store.entries.count == 2, "Switching history off stops recording")
+        assert(ClipboardRules.shouldPaste(pasteOnClick: true, trusted: true, optionHeld: false),
+               "Paste-on-click fires when enabled, trusted, and Option is not held")
+        assert(!ClipboardRules.shouldPaste(pasteOnClick: false, trusted: true, optionHeld: false))
+        assert(!ClipboardRules.shouldPaste(pasteOnClick: true, trusted: false, optionHeld: false))
+        assert(!ClipboardRules.shouldPaste(pasteOnClick: true, trusted: true, optionHeld: true),
+               "Holding Option forces copy-only")
         print("PASS: capture honours the switch, excludes sensitive pasteboards, and copying back never duplicates")
     }
 }

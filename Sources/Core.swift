@@ -844,6 +844,108 @@ struct HoverIntent {
         if exited == nil { exited = now }
         return now - exited! >= closeDelay ? false : nil
     }
+
+    /// Event-driven pointer tracking still needs one wakeup when a dwell delay
+    /// expires. There is never more than one live intent, so one deadline is enough.
+    func deadline(openDelay: TimeInterval, closeDelay: TimeInterval) -> TimeInterval? {
+        if let entered { return entered + openDelay }
+        if let exited { return exited + closeDelay }
+        return nil
+    }
+}
+
+/// Native players publish state changes, and playback position is interpolated
+/// between snapshots. A slow safety refresh catches missed notifications without
+/// launching osascript every second while Island is collapsed and idle.
+enum MediaRefreshPlan {
+    static let backgroundInterval = 15
+
+    static func shouldRefresh(poll: Int, presentation: IslandPresentation,
+                              tab: Int, player: String) -> Bool {
+        if player == "Firefox" { return true }
+        if presentation == .preview { return true }
+        if presentation == .full && tab == IslandTab.music.rawValue { return true }
+        return poll > 0 && poll % backgroundInterval == 0
+    }
+}
+
+/// Opt-in global shortcut to toggle Island without needing Accessibility permission.
+enum GlobalShortcutSpec: String, CaseIterable {
+    case off = "Off"
+    case optionSpace = "Option-Space"
+    case controlOptionSpace = "Control-Option-Space"
+    case commandShiftSpace = "Command-Shift-Space"
+    case optionI = "Option-I"
+
+    var label: String {
+        switch self {
+        case .off: return "Off"
+        case .optionSpace: return "⌥Space"
+        case .controlOptionSpace: return "⌃⌥Space"
+        case .commandShiftSpace: return "⌘⇧Space"
+        case .optionI: return "⌥I"
+        }
+    }
+
+    /// Carbon virtual key code and modifier mask (`cmdKey = 256`, `shiftKey = 512`, `optionKey = 2048`, `controlKey = 4096`).
+    var binding: (keyCode: UInt32, modifiers: UInt32)? {
+        switch self {
+        case .off: return nil
+        case .optionSpace: return (49, 2048)
+        case .controlOptionSpace: return (49, 4096 | 2048)
+        case .commandShiftSpace: return (49, 256 | 512)
+        case .optionI: return (34, 2048)
+        }
+    }
+
+    static func resolve(_ raw: String) -> GlobalShortcutSpec {
+        GlobalShortcutSpec(rawValue: raw) ?? .off
+    }
+
+    /// Toggles the panel: opens full when compact or preview, collapses when full.
+    static func shouldExpand(from presentation: IslandPresentation) -> Bool {
+        presentation != .full
+    }
+}
+
+/// When "Bounce on hover, click to open" is on, hovering the compact notch
+/// nudges it outward with a spring instead of opening the preview or full panel;
+/// clicking then expands the full panel.
+enum CompactBounce {
+    static let widthDelta: CGFloat = 28
+    static let heightDelta: CGFloat = 6
+    /// Transparent room reserved around the compact pill so a spring overshoot is never clipped by the NSPanel.
+    static let stageWidthPad: CGFloat = 56
+    static let stageHeightPad: CGFloat = 18
+
+    /// Whether hovering the compact notch should open the panel automatically.
+    static func opensOnHover(hoverEnabled: Bool, hoverBounce: Bool) -> Bool {
+        hoverEnabled && !hoverBounce
+    }
+
+    /// Whether the compact notch should sit in its bounced state.
+    static func isBounced(inside: Bool, presentation: IslandPresentation,
+                          dropTarget: Bool, hoverBounce: Bool, suppressUntilExit: Bool) -> Bool {
+        guard hoverBounce, presentation == .compact, !dropTarget, !suppressUntilExit else { return false }
+        return inside
+    }
+
+    /// Global mouse-move monitoring is only needed while expanded, bounced, mid-dwell,
+    /// or while the pointer is still inside the panel stage (e.g. during post-collapse suppression);
+    /// when resting in compact mode away from the notch, `IslandPanel`'s `NSTrackingArea` wakes on `mouseEntered`.
+    static func needsGlobalPointerMonitor(expanded: Bool, bounced: Bool, intentActive: Bool, insideStage: Bool = false) -> Bool {
+        expanded || bounced || intentActive || insideStage
+    }
+
+    static func size(restingWidth: CGFloat, topInset: CGFloat, bounced: Bool) -> CGSize {
+        guard bounced else { return CGSize(width: restingWidth, height: topInset) }
+        return CGSize(width: restingWidth + widthDelta, height: topInset + heightDelta)
+    }
+
+    static func stageSize(restingWidth: CGFloat, topInset: CGFloat, hoverBounce: Bool) -> CGSize {
+        guard hoverBounce else { return CGSize(width: restingWidth, height: topInset) }
+        return CGSize(width: restingWidth + stageWidthPad, height: topInset + stageHeightPad)
+    }
 }
 
 struct FocusSession: Codable {
@@ -879,14 +981,39 @@ struct MediaSnapshot {
     let playing: Bool
     let id: String
     let favorite: Bool?
+    let artworkURL: URL?
     let playback: PlaybackTiming
     var key: String { [id, title, artist, album].joined(separator: Self.separator) }
+    static func appleScriptLiteral(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+    /// Only HTTPS Spotify CDN URLs are accepted for remote album artwork.
+    static func validatedArtworkURL(_ text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "i.scdn.co" || host.hasSuffix(".scdn.co") || host.hasSuffix(".spotifycdn.com") else {
+            return nil
+        }
+        return url
+    }
+    /// Verifies `currentItem` in Music is still this track before reading its artwork.
+    /// Prefers `persistent ID` (matching `seek` and `toggleFavorite`), falling back to
+    /// title/artist/album only when the track carries no persistent ID.
+    var artworkMismatchCondition: String {
+        if !id.isEmpty {
+            return "(persistent ID of currentItem as text) is not \(Self.appleScriptLiteral(id))"
+        }
+        return "name of currentItem is not \(Self.appleScriptLiteral(title)) or artist of currentItem is not \(Self.appleScriptLiteral(artist)) or album of currentItem is not \(Self.appleScriptLiteral(album))"
+    }
     init?(_ text: String) {
         let fields = text.components(separatedBy: Self.separator)
-        guard [5, 9, 10].contains(fields.count), !fields[0].isEmpty else { return nil }
+        guard [5, 9, 10, 11].contains(fields.count), !fields[0].isEmpty else { return nil }
         title = fields[0]; artist = fields[1]; album = fields[2]
         playing = fields[3] == "playing"; id = fields[4]
-        favorite = fields.count == 10 ? (fields[9] == "true" ? true : (fields[9] == "false" ? false : nil)) : nil
+        favorite = fields.count >= 10 ? (fields[9] == "true" ? true : (fields[9] == "false" ? false : nil)) : nil
+        artworkURL = fields.count >= 11 ? Self.validatedArtworkURL(fields[10]) : nil
         playback = fields.count >= 9 ? PlaybackTiming(duration: fields[5], position: fields[6], shuffle: fields[7], repeatMode: fields[8]) : PlaybackTiming()
     }
 }

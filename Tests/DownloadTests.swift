@@ -91,9 +91,12 @@ struct DownloadTests {
         }
 
         let watcher = DownloadsWatcher(folder: folder)
+        assert(!watcher.progressTimerActive, "A fresh watcher does not tick a progress timer")
+        watcher.start()
         watcher.scanNow()
         // The published list is handed over on the main queue.
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        assert(watcher.progressTimerActive, "Active partial downloads start the 1s progress timer")
 
         let items = watcher.items
         assert(items.count == 2, "Only the two partials are listed")
@@ -116,6 +119,12 @@ struct DownloadTests {
         assert(watcher.items.count == 1 && watcher.items.first?.name == "Movie.mov",
                "A renamed file leaves the list on the next scan")
         assert(DownloadRules.isPartial("Big.iso") == false, "…and none of it is left behind as a partial")
+        try? FileManager.default.removeItem(at: package)
+        watcher.scanNow()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        assert(watcher.items.isEmpty && !watcher.progressTimerActive,
+               "When the last partial finishes, the 1s progress timer stops")
+        watcher.stop()
 
         try? FileManager.default.removeItem(at: folder)
         print("PASS: a real folder scan sees partials, is blind to finished files, and empties on rename")

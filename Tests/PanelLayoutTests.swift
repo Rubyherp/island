@@ -150,9 +150,10 @@ struct PanelLayoutTests {
         drain(0.45); assert(expansions == 1)
         model.interacting = false; model.cancelExpandHover(); model.onExpand = nil
         model.presentation = .full; prefs.hoverTabs = false
-        prefs.hapticStyle = "Crisp"; prefs.reverseTracks = true; prefs.gestureSensitivity = 1.4
+        prefs.hapticStyle = "Crisp"; prefs.reverseTracks = true; prefs.gestureSensitivity = 1.4; prefs.hoverBounce = true
         let restoredPreferences = Preferences(store: store)
-        assert(restoredPreferences.hapticStyle == "Crisp" && restoredPreferences.reverseTracks)
+        assert(restoredPreferences.hapticStyle == "Crisp" && restoredPreferences.reverseTracks && restoredPreferences.hoverBounce)
+        prefs.hoverBounce = false
         assert(restoredPreferences.gestureSensitivity == 1.4 && !restoredPreferences.hapticsEnabled)
         assert(prefs.instantClose && prefs.closingDelay == 0 && prefs.transitionDuration(expanding: false) == 0)
         prefs.animationSpeed = 0.2
@@ -179,6 +180,14 @@ struct PanelLayoutTests {
         assert(model.showsCompactActivity)
         let activeNotch = NSRect(x: 150, y: 800, width: 257, height: 32)
         panel.setFrame(activeNotch, display: true); drain(); verify(activeNotch, "Active music wings")
+        model.compactBounced = true
+        let bouncedSize = CompactBounce.size(restingWidth: 257, topInset: 32, bounced: true)
+        let bouncedNotch = NSRect(x: 150 - CompactBounce.widthDelta / 2, y: 800 - CompactBounce.heightDelta, width: bouncedSize.width, height: bouncedSize.height)
+        panel.setFrame(bouncedNotch, display: true); drain(); verify(bouncedNotch, "Bounced compact notch")
+        model.presentation = .full
+        assert(!model.compactBounced, "Expanding clears the compact bounce state")
+        model.presentation = .compact; model.contentVisible = false
+        panel.setFrame(activeNotch, display: true); drain(); verify(activeNotch, "Returned to active music wings")
         prefs.compactActivity = false; assert(!model.showsCompactActivity)
         prefs.beatReactive = false
         let audioPrefs = Preferences(store: store)
@@ -442,6 +451,22 @@ struct PanelLayoutTests {
         model.resetToDefaultTab()
         assert(model.tab == model.defaultTab)
         assert(model.tab != IslandTab.mixer.rawValue || model.defaultTab == IslandTab.mixer.rawValue)
+        // Bluetooth polling is gated on systemHUD, and new preferences persist.
+        assert(!model.bluetooth.isRunning, "Bluetooth polling stays off while System HUDs are off")
+        prefs.systemHUD = true
+        model.syncBluetoothMonitoring()
+        assert(model.bluetooth.isRunning, "Enabling System HUDs starts Bluetooth monitoring")
+        prefs.systemHUD = false
+        model.syncBluetoothMonitoring()
+        assert(!model.bluetooth.isRunning, "Turning off System HUDs stops Bluetooth monitoring")
+        assert(!prefs.clipboardPaste && prefs.globalShortcut == GlobalShortcutSpec.off.rawValue)
+        prefs.clipboardPaste = true
+        prefs.globalShortcut = GlobalShortcutSpec.optionSpace.rawValue
+        let reloadedShortcutPrefs = Preferences(store: prefs.store)
+        assert(reloadedShortcutPrefs.clipboardPaste && reloadedShortcutPrefs.globalShortcut == GlobalShortcutSpec.optionSpace.rawValue,
+               "Clipboard paste-on-click and global shortcut persist")
+        prefs.clipboardPaste = false
+        prefs.globalShortcut = GlobalShortcutSpec.off.rawValue
         print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, resets to the default section, toggle persists")
         print("PASS: a section shortcut toggles back to the section you came from")
         print("PASS: three display sizes, repeated transitions, simultaneous music/timer, hidden tabs and reordered control persistence")

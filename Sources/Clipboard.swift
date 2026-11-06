@@ -132,6 +132,12 @@ enum ClipboardRules {
         guard let entries = try? decoder.decode([ClipboardEntry].self, from: data) else { return [] }
         return trimmed(entries)
     }
+
+    /// Whether a click on a clipboard row should also synthesize Command-V into
+    /// the active application after copying to the pasteboard.
+    static func shouldPaste(pasteOnClick: Bool, trusted: Bool, optionHeld: Bool) -> Bool {
+        pasteOnClick && trusted && !optionHeld
+    }
 }
 
 /// Watches the pasteboard while the user has history switched on.
@@ -307,15 +313,27 @@ final class ClipboardStore: ObservableObject {
 
     // MARK: - Storage
 
+    /// Sends Command-V to the active application when Accessibility is granted.
+    static func synthesizePaste() {
+        guard AXIsProcessTrusted(),
+              let source = CGEventSource(stateID: .combinedSessionState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { return }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+
     private func persist() {
         let entries = self.entries
         let url = fileURL
-        queue.async {
+        queue.async { [weak self] in
             guard let data = ClipboardRules.encode(entries) else { return }
             do {
                 try data.write(to: url, options: .atomic)
             } catch {
-                DispatchQueue.main.async { [weak self] in self?.lastError = "Clipboard history could not be saved." }
+                DispatchQueue.main.async { self?.lastError = "Clipboard history could not be saved." }
             }
         }
     }

@@ -8,8 +8,9 @@ struct HUDTests {
     static func main() {
         decoding()
         swallowing()
+        displaySelection()
         cards()
-        print("PASS: HUD — key decoding, press/release swallowing, card symbols, warnings and durations")
+        print("PASS: HUD — key decoding, press/release swallowing, display selection, card symbols, warnings and durations")
     }
 
     // MARK: - NX_SYSDEFINED decoding
@@ -68,6 +69,18 @@ struct HUDTests {
         assert(tracker.held.isEmpty && !tracker.press(.brightnessUp, down: false) { _ in handled },
                "Stopping the tap forgets held keys, so their releases pass through")
         print("PASS: handled presses and their releases are swallowed once; everything else passes through")
+    }
+
+    // MARK: - Built-in display selection
+
+    static func displaySelection() {
+        assert(BrightnessDisplay.target(online: [10, 20], main: 10, isBuiltin: { $0 == 20 }) == 20,
+               "When an external monitor is primary, brightness still targets the built-in display")
+        assert(BrightnessDisplay.target(online: [10, 20], main: 10, isBuiltin: { _ in false }) == 10,
+               "When no display reports built-in, fall back to the main display")
+        assert(BrightnessDisplay.target(online: [], main: 10, isBuiltin: { _ in true }) == 10,
+               "An empty online list falls back to the main display")
+        print("PASS: brightness display selection prefers the built-in panel even when an external display is primary")
     }
 
     // MARK: - Cards

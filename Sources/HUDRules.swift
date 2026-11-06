@@ -45,3 +45,13 @@ struct MediaKeyTracker {
         held.removeAll()
     }
 }
+
+/// Which display the brightness keys address. External monitors keep their own
+/// hardware controls, so the built-in panel wins even when an external display
+/// is set as the primary display (`CGMainDisplayID()`).
+enum BrightnessDisplay {
+    static func target(online: [UInt32], main: UInt32, isBuiltin: (UInt32) -> Bool) -> UInt32 {
+        online.first(where: isBuiltin) ?? main
+    }
+}
+

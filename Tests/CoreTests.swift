@@ -90,6 +90,18 @@ struct CoreTests {
         hover = HoverIntent()
         assert(action(true, false, false, 9, enabled: false) == nil)
         assert(action(true, false, false, 10, enabled: false) == nil)
+        assert(CompactBounce.opensOnHover(hoverEnabled: true, hoverBounce: false))
+        assert(!CompactBounce.opensOnHover(hoverEnabled: true, hoverBounce: true),
+               "Bounce-on-hover mode suppresses automatic hover expansion")
+        assert(!CompactBounce.opensOnHover(hoverEnabled: false, hoverBounce: false))
+        assert(CompactBounce.isBounced(inside: true, presentation: .compact, dropTarget: false, hoverBounce: true, suppressUntilExit: false))
+        assert(!CompactBounce.isBounced(inside: false, presentation: .compact, dropTarget: false, hoverBounce: true, suppressUntilExit: false))
+        assert(!CompactBounce.isBounced(inside: true, presentation: .full, dropTarget: false, hoverBounce: true, suppressUntilExit: false))
+        assert(!CompactBounce.isBounced(inside: true, presentation: .compact, dropTarget: true, hoverBounce: true, suppressUntilExit: false))
+        assert(!CompactBounce.isBounced(inside: true, presentation: .compact, dropTarget: false, hoverBounce: true, suppressUntilExit: true),
+               "After collapsing in place, the notch stays un-bounced until the pointer leaves")
+        assert(CompactBounce.size(restingWidth: 192, topInset: 32, bounced: false) == CGSize(width: 192, height: 32))
+        assert(CompactBounce.size(restingWidth: 192, topInset: 32, bounced: true) == CGSize(width: 192 + CompactBounce.widthDelta, height: 32 + CompactBounce.heightDelta))
 
         let now = Date(timeIntervalSince1970: 1000)
         var session = FocusSession()
@@ -119,6 +131,11 @@ struct CoreTests {
         assert(MediaSnapshot(pausedFields.joined(separator: separator))!.key == snapshot.key)
         let changedAlbum = [playingFields[0], "Artist", "Different Album", "playing", "TRACK-1"]
         assert(MediaSnapshot(changedAlbum.joined(separator: separator))!.key != snapshot.key)
+        assert(snapshot.artworkMismatchCondition == #"(persistent ID of currentItem as text) is not "TRACK-1""#,
+               "Artwork lookup checks persistent ID when the track has one")
+        let idlessSnapshot = MediaSnapshot(["Song", "Artist", "", "playing", ""].joined(separator: separator))!
+        assert(idlessSnapshot.artworkMismatchCondition == #"name of currentItem is not "Song" or artist of currentItem is not "Artist" or album of currentItem is not """#,
+               "Artwork lookup falls back to title/artist/album only when persistent ID is empty")
         assert(MediaSnapshot("stopped") == nil)
         assert(MediaSnapshot(["", "", "", "playing", ""].joined(separator: separator)) == nil)
         let timing = PlaybackTiming(duration: "200,5", position: "100", shuffle: "true", repeatMode: "one")
@@ -503,6 +520,46 @@ struct CoreTests {
         assert(PanelHold.afterShow(grace: true, motion: 1.0) == 2)
         assert(PanelHold.afterShow(grace: false, motion: 0.12) < PanelHold.afterShow(grace: true, motion: 0.12),
                "The closing delay is what you feel after a click, not a fixed hold")
+        // HoverIntent deadline scheduling and dynamic global pointer monitor.
+        var deadlineIntent = HoverIntent()
+        assert(deadlineIntent.deadline(openDelay: 0.15, closeDelay: 0.35) == nil, "No pending hover intent means no timer wakeup")
+        _ = deadlineIntent.action(inside: true, expanded: false, held: false, hoverEnabled: true, now: 100, openDelay: 0.15, closeDelay: 0.35)
+        assert(deadlineIntent.deadline(openDelay: 0.15, closeDelay: 0.35) == 100.15, "Entering schedules an open-delay wakeup")
+        deadlineIntent.entered = nil; deadlineIntent.exited = 200
+        assert(deadlineIntent.deadline(openDelay: 0.15, closeDelay: 0.35) == 200.35, "Exiting schedules a close-delay wakeup")
+        assert(!CompactBounce.needsGlobalPointerMonitor(expanded: false, bounced: false, intentActive: false, insideStage: false),
+               "Resting in compact mode detaches the global mouse-move monitor")
+        assert(CompactBounce.needsGlobalPointerMonitor(expanded: true, bounced: false, intentActive: false))
+        assert(CompactBounce.needsGlobalPointerMonitor(expanded: false, bounced: true, intentActive: false))
+        assert(CompactBounce.needsGlobalPointerMonitor(expanded: false, bounced: false, intentActive: true))
+        assert(CompactBounce.needsGlobalPointerMonitor(expanded: false, bounced: false, intentActive: false, insideStage: true))
+        // MediaRefreshPlan throttles background AppleScript polling when collapsed.
+        assert(MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .preview, tab: 0, player: "Music")
+               && MediaRefreshPlan.shouldRefresh(poll: 2, presentation: .full, tab: IslandTab.music.rawValue, player: "Music"),
+               "Preview and the Music tab refresh every tick")
+        assert(MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .compact, tab: 0, player: "Firefox"),
+               "Firefox refreshes every tick because it publishes no distributed notifications")
+        assert(!MediaRefreshPlan.shouldRefresh(poll: 1, presentation: .compact, tab: 0, player: "Music")
+               && !MediaRefreshPlan.shouldRefresh(poll: 14, presentation: .compact, tab: 0, player: "Spotify"),
+               "Collapsed native players skip intermediate ticks")
+        assert(MediaRefreshPlan.shouldRefresh(poll: 15, presentation: .compact, tab: 0, player: "Spotify")
+               && MediaRefreshPlan.shouldRefresh(poll: 30, presentation: .full, tab: IslandTab.focus.rawValue, player: "Music"),
+               "Collapsed or non-Music panels refresh every 15th poll")
+        // Spotify artwork URL parsing and HTTPS CDN validation.
+        let spotifySnap = MediaSnapshot(
+            ["Midnight", "Coldplay", "Ghost Stories", "playing", "spotify:track:456",
+             "294.0", "18.4", "false", "off", "na", "https://i.scdn.co/image/ab67616d0000b2731234"]
+                .joined(separator: MediaSnapshot.separator))
+        assert(spotifySnap?.artworkURL?.host == "i.scdn.co")
+        assert(MediaSnapshot.validatedArtworkURL("https://mosaic.scdn.co/640/abc")?.host == "mosaic.scdn.co")
+        assert(MediaSnapshot.validatedArtworkURL("https://image-cdn-ak.spotifycdn.com/image/abc")?.host == "image-cdn-ak.spotifycdn.com")
+        assert(MediaSnapshot.validatedArtworkURL("http://i.scdn.co/image/abc") == nil, "Plain HTTP is rejected")
+        assert(MediaSnapshot.validatedArtworkURL("https://evil.example.com/image/abc") == nil, "Non-Spotify hosts are rejected")
+        // GlobalShortcutSpec resolution and toggle semantics.
+        assert(GlobalShortcutSpec.resolve("bogus") == .off)
+        assert(GlobalShortcutSpec.resolve("Option-Space") == .optionSpace && GlobalShortcutSpec.optionSpace.binding?.keyCode == 49)
+        assert(GlobalShortcutSpec.shouldExpand(from: .compact) && GlobalShortcutSpec.shouldExpand(from: .preview))
+        assert(!GlobalShortcutSpec.shouldExpand(from: .full))
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
         print("PASS: a click-opened panel honours the closing delay; only the menu path keeps a hold")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")

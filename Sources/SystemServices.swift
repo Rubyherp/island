@@ -94,20 +94,17 @@ final class MediaBridge {
 
 extension MediaBridge {
     static func literal(_ text: String) -> String {
-        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        MediaSnapshot.appleScriptLiteral(text)
     }
 
     /// Read the current track's embedded artwork locally; never search a remote catalog.
     func musicArtwork(_ snapshot: MediaSnapshot, completion: @escaping (NSImage?) -> Void) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("island-cover-\(UUID().uuidString)")
-        let title = Self.literal(snapshot.title)
-        let artist = Self.literal(snapshot.artist)
-        let album = Self.literal(snapshot.album)
         let path = Self.literal(url.path)
         run("""
         tell application "Music"
             set currentItem to current track
-            if name of currentItem is not \(title) or artist of currentItem is not \(artist) or album of currentItem is not \(album) then return "changed"
+            if \(snapshot.artworkMismatchCondition) then return "changed"
             if (count of artworks of currentItem) is 0 then return "missing"
             set coverBytes to raw data of artwork 1 of currentItem
         end tell

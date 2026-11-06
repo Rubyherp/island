@@ -140,7 +140,8 @@ struct IslandView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
-                islandSurface(width: islandWidth(in: geometry.size.width), height: geometry.size.height)
+                islandSurface(width: islandWidth(in: geometry.size.width),
+                              height: islandHeight(in: geometry.size.height))
                 if model.presentation == .full && prefs.cornerControls {
                     CornerControls(model: model, prefs: prefs, stage: geometry.size, tint: tint)
                 }
@@ -153,10 +154,20 @@ struct IslandView: View {
     }
 
     /// The window owns a transparent margin on each side while the corner
-    /// controls are shown; the black shape keeps its width inside it, so the
-    /// notch stays where it was and the circles hang off the panel's corners.
+    /// controls are shown (or in compact bounce mode so a spring overshoot is never clipped).
     private func islandWidth(in stageWidth: CGFloat) -> CGFloat {
-        model.presentation == .full && prefs.cornerControls ? prefs.fullWidth : stageWidth
+        if model.presentation == .full && prefs.cornerControls { return prefs.fullWidth }
+        if model.presentation == .compact && !model.transitioning && prefs.hoverBounce {
+            return CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: model.compactBounced).width
+        }
+        return stageWidth
+    }
+
+    private func islandHeight(in stageHeight: CGFloat) -> CGFloat {
+        if model.presentation == .compact && !model.transitioning && prefs.hoverBounce {
+            return CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: model.compactBounced).height
+        }
+        return stageHeight
     }
 
     /// The black shape is sized explicitly and only then clipped and shadowed:
@@ -187,7 +198,8 @@ struct IslandView: View {
         }
         .frame(width: width, height: height, alignment: .top)
         .background(.black)
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : 15, bottomTrailingRadius: model.expanded ? 28 : 15))
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : (model.compactBounced ? 18 : 15),
+                                          bottomTrailingRadius: model.expanded ? 28 : (model.compactBounced ? 18 : 15)))
         .overlay(alignment: .top) {
             if prefs.theme.motif != .none && model.presentation == .full && model.contentVisible {
                 VStack(spacing: 0) {
@@ -239,28 +251,31 @@ struct IslandView: View {
         }
     }
     var compact: some View {
-        ZStack {
+        let size = CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: model.compactBounced)
+        let wing = model.wingWidth + (model.compactBounced ? CompactBounce.widthDelta / 2 : 0)
+        let itemScale: CGFloat = model.compactBounced ? 1.08 : 1.0
+        return ZStack {
             Button { model.onExpand?() } label: {
-                Color.black.frame(width: model.compactWidth, height: model.topInset).contentShape(Rectangle())
+                Color.black.frame(width: size.width, height: size.height).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Open Island")
             if model.hasNotch && model.showsCompactActivity {
                 HStack(spacing: 0) {
                     Button { model.openTab(model.compactPrimaryTab) } label: {
-                        compactLeading.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
+                        compactLeading.scaleEffect(itemScale).frame(width: wing, height: size.height).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
                     Color.clear.frame(width: model.nativeNotchWidth).allowsHitTesting(false)
                     Button { model.openTab(model.compactSecondaryTab) } label: {
-                        compactTrailing.frame(width: model.wingWidth, height: model.topInset).contentShape(Rectangle())
+                        compactTrailing.scaleEffect(itemScale).frame(width: wing, height: size.height).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }
             } else if !model.hasNotch {
                 HStack {
-                    Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.frame(width: 32, height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
+                    Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.scaleEffect(itemScale).frame(width: 32, height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
                     Spacer(minLength: 0)
-                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.frame(minWidth: 36).frame(height: model.topInset).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
+                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.scaleEffect(itemScale).frame(minWidth: 36).frame(height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }.padding(.horizontal, 10)
             }
-        }.frame(width: model.compactWidth, height: model.topInset)
+        }.frame(width: size.width, height: size.height)
     }
     @ViewBuilder var compactLeading: some View {
         if model.playing { coverArt(size: 22) }
@@ -646,7 +661,8 @@ struct IslandView: View {
         ClipboardTabView(store: model.clipboard,
                          recording: model.prefs.clipboardHistory,
                          tint: tint,
-                         onToggle: { model.toggleClipboardHistory() })
+                         onToggle: { model.toggleClipboardHistory() },
+                         onSelect: { model.selectClipboardEntry($0) })
     }
     var remindersView: some View {
         RemindersTabView(access: model.reminderAccess,
@@ -744,6 +760,7 @@ struct ClipboardTabView: View {
     let recording: Bool
     let tint: Color
     let onToggle: () -> Void
+    var onSelect: ((ClipboardEntry) -> Void)? = nil
 
     @State private var copied: UUID?
 
@@ -843,7 +860,11 @@ struct ClipboardTabView: View {
     /// Copying shows a tick in place of the age for a moment: the pasteboard
     /// changing is invisible from here, so the row has to say it happened.
     private func copy(_ entry: ClipboardEntry) {
-        store.copy(entry)
+        if let onSelect {
+            onSelect(entry)
+        } else {
+            store.copy(entry)
+        }
         copied = entry.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             if copied == entry.id { copied = nil }

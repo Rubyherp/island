@@ -7,6 +7,7 @@ final class Preferences: ObservableObject {
     let store: UserDefaults
     @Published var activityCards: Bool { didSet { save() } }
     @Published var hoverEnabled: Bool { didSet { save() } }
+    @Published var hoverBounce: Bool { didSet { save() } }
     @Published var hoverTabs: Bool { didSet { save() } }
     /// Round controls beside the expanded panel: sections, pin, mixer, settings,
     /// and the bottom-left one, which is either the collapse chevron or a
@@ -26,6 +27,8 @@ final class Preferences: ObservableObject {
     /// Clipboard history is off until the user turns it on: what is on the
     /// pasteboard is often the most private text on the Mac.
     @Published var clipboardHistory: Bool { didSet { save() } }
+    @Published var clipboardPaste: Bool { didSet { save() } }
+    @Published var globalShortcut: String { didSet { save() } }
     @Published var showBattery: Bool { didSet { save() } }
     @Published var preferredPlayer: String { didSet { save() } }
     @Published var screenID: String { didSet { save() } }
@@ -134,7 +137,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -152,6 +155,7 @@ final class Preferences: ObservableObject {
             store.set(true, forKey: "snappyInteractionV1")
         }
         hoverEnabled = store.bool(forKey: "hover")
+        hoverBounce = store.bool(forKey: "hoverBounce")
         hoverTabs = store.bool(forKey: "hoverTabs")
         cornerControls = store.bool(forKey: "cornerControls")
         cornerShortcutTab = store.integer(forKey: "cornerShortcutTab")
@@ -164,6 +168,9 @@ final class Preferences: ObservableObject {
         sound = store.bool(forKey: "sound")
         rememberFiles = store.bool(forKey: "rememberFiles")
         clipboardHistory = store.bool(forKey: "clipboardHistory")
+        clipboardPaste = store.bool(forKey: "clipboardPaste")
+        let savedShortcut = store.string(forKey: "globalShortcut") ?? GlobalShortcutSpec.off.rawValue
+        globalShortcut = GlobalShortcutSpec(rawValue: savedShortcut)?.rawValue ?? GlobalShortcutSpec.off.rawValue
         showBattery = store.bool(forKey: "showBattery")
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
@@ -190,6 +197,9 @@ final class Preferences: ObservableObject {
     func save() {
         store.set(activityCards, forKey: "activityCards")
         store.set(hoverPreview, forKey: "hoverPreview")
+        store.set(hoverBounce, forKey: "hoverBounce")
+        store.set(clipboardPaste, forKey: "clipboardPaste")
+        store.set(globalShortcut, forKey: "globalShortcut")
         store.set(cornerControls, forKey: "cornerControls")
         store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
         store.set(controlOrder, forKey: "controlOrder"); store.set(hiddenControls, forKey: "hiddenControls")
@@ -216,10 +226,13 @@ final class IslandState: ObservableObject {
     let prefs: Preferences
     @Published var presentation: IslandPresentation = .compact {
         didSet {
+            if presentation != .compact { compactBounced = false }
             if presentation != .preview { cancelExpandHover() }
             if presentation != .full { showingSections = false }
         }
     }
+    @Published var compactBounced = false
+    @Published var transitioning = false
     var expanded: Bool {
         get { presentation != .compact }
         set { presentation = newValue ? .full : .compact }
@@ -474,7 +487,7 @@ final class IslandState: ObservableObject {
                 }
             }
         }
-        bluetooth.start()
+        syncBluetoothMonitoring()
         clipboard.setRecording(prefs.clipboardHistory)
         if let data = prefs.store.data(forKey: "weatherCache"),
            let cached = try? JSONDecoder().decode(WeatherSnapshot.self, from: data) {
@@ -524,6 +537,10 @@ final class IslandState: ObservableObject {
         spectrum.update(player: player, playing: playing,
                         enabled: prefs.beatReactive && prefs.visualizerStyle != "Off" && !prefs.reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
+    func syncBluetoothMonitoring() {
+        if prefs.systemHUD { bluetooth.start() }
+        else { bluetooth.stop() }
+    }
     func tick() {
         let now = Date()
         // A saved app level has to keep applying when its app starts playing again,
@@ -551,7 +568,10 @@ final class IslandState: ObservableObject {
         refreshCalendar(now: now)
         polls += 1
         if polls % 2 == 0, expanded { refreshVolume() }
-        if mediaConnected || (expanded && tab == 1) || !player.isEmpty { requestMediaRefresh() }
+        if MediaRefreshPlan.shouldRefresh(poll: polls, presentation: presentation,
+                                          tab: tab, player: player) {
+            requestMediaRefresh()
+        }
         if polls % 30 == 0 { refreshBattery(); calendar.refresh() }
         if prefs.calendarAlerts, calendarAccess == .granted,
            let event = CalendarPlanner.alert(upcomingEvents, now: now, alerted: alertedEvents,
@@ -748,6 +768,7 @@ final class IslandState: ObservableObject {
             set shuffleState to ""
             set repeatState to ""
             set favoriteState to ""
+            set artworkURLState to ""
             try
                 set songDuration to (duration of currentItem) \(name == "Spotify" ? "/ 1000" : "")
                 set songPosition to player position
@@ -758,9 +779,9 @@ final class IslandState: ObservableObject {
             try
                 set repeatState to \(name == "Music" ? "song repeat" : "repeating") as text
             end try
-            \(name == "Music" ? "try\nset favoriteState to favorited of currentItem as text\nend try" : "")
+            \(name == "Music" ? "try\nset favoriteState to favorited of currentItem as text\nend try" : "try\nset artworkURLState to artwork url of currentItem as text\nend try")
             set sep to ASCII character 31
-            return (name of currentItem) & sep & (artist of currentItem) & sep & (album of currentItem) & sep & (player state as text) & sep & songID & sep & (songDuration as text) & sep & (songPosition as text) & sep & shuffleState & sep & repeatState & sep & favoriteState
+            return (name of currentItem) & sep & (artist of currentItem) & sep & (album of currentItem) & sep & (player state as text) & sep & songID & sep & (songDuration as text) & sep & (songPosition as text) & sep & shuffleState & sep & repeatState & sep & favoriteState & sep & artworkURLState
         end tell
         """) { result, success in
             self.finishMediaRequest()
@@ -781,14 +802,30 @@ final class IslandState: ObservableObject {
                 self.artwork = nil; self.artworkKey = key; self.artworkAttempts = 0
                 self.artworkRetryAfter = .distantPast
             }
-            guard name == "Music", self.artwork == nil, !self.artworkBusy,
+            guard self.artwork == nil, !self.artworkBusy,
                   self.artworkAttempts < 2, Date() >= self.artworkRetryAfter else { return }
-            self.artworkBusy = true; self.artworkAttempts += 1
-            self.artworkRetryAfter = Date().addingTimeInterval(2)
-            self.mediaBridge.musicArtwork(snapshot) { image in
-                self.artworkBusy = false
-                guard self.artworkKey == key, self.player == name else { return }
-                self.artwork = image
+            if name == "Music" {
+                self.artworkBusy = true; self.artworkAttempts += 1
+                self.artworkRetryAfter = Date().addingTimeInterval(2)
+                self.mediaBridge.musicArtwork(snapshot) { image in
+                    self.artworkBusy = false
+                    guard self.artworkKey == key, self.player == name else { return }
+                    self.artwork = image
+                }
+            } else if name == "Spotify", let artworkURL = snapshot.artworkURL {
+                self.artworkBusy = true; self.artworkAttempts += 1
+                self.artworkRetryAfter = Date().addingTimeInterval(2)
+                var request = URLRequest(url: artworkURL); request.timeoutInterval = 5
+                URLSession.shared.dataTask(with: request) { [weak self = self] data, response, _ in
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.artworkBusy = false
+                        guard let data, data.count < 2_000_000,
+                              (response as? HTTPURLResponse)?.statusCode == 200,
+                              self.artworkKey == key, self.player == name else { return }
+                        self.artwork = NSImage(data: data)
+                    }
+                }.resume()
             }
         }
     }
@@ -811,6 +848,20 @@ final class IslandState: ObservableObject {
         prefs.clipboardHistory.toggle()
         clipboard.setRecording(prefs.clipboardHistory)
         feedback(.control)
+    }
+
+    func selectClipboardEntry(_ entry: ClipboardEntry, optionHeld: Bool = NSEvent.modifierFlags.contains(.option)) {
+        clipboard.copy(entry)
+        feedback(.control)
+        guard ClipboardRules.shouldPaste(pasteOnClick: prefs.clipboardPaste,
+                                         trusted: AXIsProcessTrusted(),
+                                         optionHeld: optionHeld) else { return }
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        NSApp.keyWindow?.resignKey()
+        if !pinned { onCollapse?() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            ClipboardStore.synthesizePaste()
+        }
     }
 
     func selectTab(_ index: Int) {

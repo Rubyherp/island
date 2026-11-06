@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 /// The first-run window: four pages that say what Island is, how to open it,
 /// which permissions it can use (all optional), and which sections to keep.

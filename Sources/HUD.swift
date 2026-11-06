@@ -129,22 +129,37 @@ enum SystemBrightness {
     }
 
     /// Only the built-in display is addressed: external monitors keep their own hardware controls.
+    /// Looks up the online built-in panel first so making an external monitor the primary display
+    /// (`CGMainDisplayID()`) does not disable brightness keys on the MacBook's own screen.
+    private static func displayID() -> CGDirectDisplayID {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else {
+            return CGMainDisplayID()
+        }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &displays, &count) == .success else {
+            return CGMainDisplayID()
+        }
+        return BrightnessDisplay.target(online: Array(displays.prefix(Int(count))),
+                                        main: CGMainDisplayID()) { CGDisplayIsBuiltin($0) != 0 }
+    }
+
     static var supported: Bool {
         guard getter != nil, setter != nil, let canChange else { return false }
-        return canChange(CGMainDisplayID())
+        return canChange(displayID())
     }
 
     static func value() -> Double? {
         guard let getter else { return nil }
         var result: Float = 0
-        guard getter(CGMainDisplayID(), &result) == 0, result.isFinite else { return nil }
+        guard getter(displayID(), &result) == 0, result.isFinite else { return nil }
         return Double(min(1, max(0, result))) * 100
     }
 
     @discardableResult
     static func set(_ percent: Double) -> Bool {
         guard let setter else { return false }
-        return setter(CGMainDisplayID(), Float(min(1, max(0, percent / 100)))) == 0
+        return setter(displayID(), Float(min(1, max(0, percent / 100)))) == 0
     }
 }
 
