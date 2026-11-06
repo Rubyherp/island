@@ -323,6 +323,17 @@ enum DownloadRules {
     }
 }
 
+/// How long a freshly shown panel is held before the close rules apply.
+/// A click on the notch starts with the pointer already at the panel, so the
+/// animation is the only thing to wait for — the closing delay then governs.
+/// A show from the menu bar starts with the pointer elsewhere and keeps a
+/// floor, so the panel cannot appear and vanish before it has been reached.
+enum PanelHold {
+    static func afterShow(grace: Bool, motion: TimeInterval) -> TimeInterval {
+        grace ? max(2, motion + 0.08) : motion + 0.08
+    }
+}
+
 /// Which window a launch should put up. A fresh install gets the welcome once;
 /// an update gets What's New once per version; anything else stays out of the way.
 enum OnboardingPresentation: Equatable { case welcome, whatsNew, none }

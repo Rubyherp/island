@@ -182,6 +182,16 @@ Earlier releases are documented in the commit log.
 - **The mixer circle toggles.** Pressing it while the Mixer is already on screen returns to the
   section you left it from, so a highlighted button is never a dead one. The bottom-left shortcut
   behaves the same way.
+### Fixed
+
+- **The closing delay was ignored whenever the panel was opened by a click.** Every click path — the
+  compact activity, the preview's expand button, "Open full panel", a shelf drop — went through
+  `show()`, which held the panel for a fixed two seconds before the close rules applied. A closing
+  delay of 0.05s therefore behaved like 2s, which reads as the setting doing nothing. The hold now
+  depends on why the panel opened: a click waits only for the open animation and then the configured
+  delay governs; a show from the menu bar or a reopen keeps its floor so the panel cannot appear and
+  vanish before the pointer reaches it. (`PanelHold.afterShow(grace:motion:)`, asserted.)
+
 ## [1.12.0] — 2026-11-01
 
 ### Added
