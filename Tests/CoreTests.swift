@@ -495,7 +495,16 @@ struct CoreTests {
         assert((0..<OnboardingPlan.pageCount).map(OnboardingPlan.title(for:)).allSatisfy { !$0.isEmpty })
         assert(!WhatsNew.notes.isEmpty, "The update window has something to say")
         print("PASS: drag-reorder moves a row to the drop point and never loses or duplicates one")
+        // A click-opened panel is held only for its animation; a menu-opened one
+        // keeps a floor so it cannot vanish before the pointer reaches it.
+        assert(PanelHold.afterShow(grace: false, motion: 0.12) == 0.2, "A click waits for the animation, nothing more")
+        assert(PanelHold.afterShow(grace: false, motion: 0) == 0.08)
+        assert(PanelHold.afterShow(grace: true, motion: 0.12) == 2, "The menu path keeps its two-second floor")
+        assert(PanelHold.afterShow(grace: true, motion: 1.0) == 2)
+        assert(PanelHold.afterShow(grace: false, motion: 0.12) < PanelHold.afterShow(grace: true, motion: 0.12),
+               "The closing delay is what you feel after a click, not a fixed hold")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
+        print("PASS: a click-opened panel honours the closing delay; only the menu path keeps a hold")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")

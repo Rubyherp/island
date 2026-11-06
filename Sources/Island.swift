@@ -73,7 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.onShelfFocus = { [weak self] in self?.panel.makeKey(); self?.panel.makeFirstResponder(self?.panel.contentView) }
         model.onShelfPreview = { [weak self] urls in self?.shelfPreview.show(urls) }
-        model.onExpand = { [weak self] in self?.show() }
+        // A click on the notch or the preview puts the pointer at the panel, so it
+        // must not be held for a fixed two seconds: the closing delay decides.
+        model.onExpand = { [weak self] in self?.presentPanel(grace: false) }
         model.onPreview = { [weak self] in self?.showPreview() }
         model.onCollapse = { [weak self] in self?.collapse() }
         model.onSettings = { [weak self] in self?.settings() }
@@ -328,8 +330,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .brightnessDown: return prefs.hudBrightness && model.stepBrightness(up: false)
         }
     }
-    @objc func show() {
-        showUntil = Date().addingTimeInterval(prefs.instantClose ? prefs.motionDuration + 0.08 : 2)
+    @objc func show() { presentPanel(grace: true) }
+    /// `grace` is for a show the pointer did not ask for by touching the notch —
+    /// the menu bar, a reopen, a global shortcut. Those need a floor; a click
+    /// does not, and the configured closing delay should be what you feel.
+    func presentPanel(grace: Bool) {
+        showUntil = Date().addingTimeInterval(PanelHold.afterShow(grace: grace, motion: prefs.motionDuration))
         setPresentation(.full); panel.orderFrontRegardless()
     }
     @objc func showPreview() {
