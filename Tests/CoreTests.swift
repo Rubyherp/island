@@ -628,6 +628,18 @@ struct CoreTests {
         assert(vibrant != nil && (vibrant?.r ?? 0) > (vibrant?.g ?? 1),
                "Vibrant sample is selected and boosted for dark backgrounds")
         print("PASS: artwork palette extraction")
+        // 9. The undo pill's title fits one 14pt header line without pushing the buttons.
+        assert(ReminderPlanner.undoTitle("Buy milk") == "Buy milk")
+        assert(ReminderPlanner.undoTitle("  Send the report to Wei  ") == "Send the report to Wei")
+        assert(ReminderPlanner.undoTitle("") == "Untitled reminder")
+        assert(ReminderPlanner.undoTitle("   ") == "Untitled reminder")
+        let longTitle = ReminderPlanner.undoTitle("Book the dental appointment for next Tuesday")
+        assert(longTitle.count <= ReminderPlanner.undoTitleLimit && longTitle.hasSuffix("…"),
+               "A long title is cut to the pill's limit and says so")
+        assert(!longTitle.hasSuffix(" …"), "No space is left stranded before the ellipsis")
+        assert(ReminderPlanner.undoTitle(String(repeating: "a", count: ReminderPlanner.undoTitleLimit)).count == ReminderPlanner.undoTitleLimit,
+               "A title exactly at the limit is not cut")
+        print("PASS: undo pill title fits the header line")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

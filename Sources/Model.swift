@@ -1035,8 +1035,19 @@ final class IslandState: ObservableObject {
         case .granted: reminderStore.refresh(force: true)
         }
     }
-    func completeReminder(_ reminder: ReminderSnapshot) {
-        if reminderStore.complete(reminder) { feedback(.control) }
+    /// Returns false when EventKit could not save the tick, so the tab only offers Undo
+    /// for a completion that really happened.
+    @discardableResult
+    func completeReminder(_ reminder: ReminderSnapshot) -> Bool {
+        let done = reminderStore.complete(reminder)
+        if done { feedback(.control) }
+        return done
+    }
+    @discardableResult
+    func undoCompleteReminder(_ id: String) -> Bool {
+        let undone = reminderStore.uncomplete(id)
+        if undone { feedback(.control) }
+        return undone
     }
     @discardableResult
     func addReminder(_ title: String) -> Bool {

@@ -930,6 +930,7 @@ struct IslandView: View {
                          onOpenSettings: { model.openPrivacyPane(PrivacyPane.reminders) },
                          onOpenReminders: { model.openReminders() },
                          onComplete: { model.completeReminder($0) },
+                         onUndo: { model.undoCompleteReminder($0) },
                          onAdd: { model.addReminder($0) },
                          onFocusInput: { model.onTextInputFocus?() },
                          focusRevision: model.searchFocusRevision)

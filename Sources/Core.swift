@@ -765,6 +765,19 @@ enum ReminderPlanner {
         return String(trimmed.prefix(160))
     }
 
+    /// How much of a completed reminder's title the undo pill can show before the
+    /// header runs out of room. The pill sits on one 14pt line beside the count and
+    /// the Open Reminders link, so the title gives way, not the buttons.
+    static let undoTitleLimit = 22
+
+    static func undoTitle(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Untitled reminder" }
+        guard trimmed.count > undoTitleLimit else { return trimmed }
+        let cut = String(trimmed.prefix(undoTitleLimit - 1)).trimmingCharacters(in: .whitespaces)
+        return cut + "…"
+    }
+
     private static let shortTime: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
