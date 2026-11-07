@@ -640,6 +640,47 @@ struct CoreTests {
         assert(ReminderPlanner.undoTitle(String(repeating: "a", count: ReminderPlanner.undoTitleLimit)).count == ReminderPlanner.undoTitleLimit,
                "A title exactly at the limit is not cut")
         print("PASS: undo pill title fits the header line")
+        // 10. Quick-add reads a trailing date and time and leaves the rest of the title alone.
+        var quickCal = Calendar(identifier: .gregorian)
+        quickCal.timeZone = TimeZone(identifier: "Asia/Singapore")!
+        let quickNow = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 10, minute: 0))!
+        let tomorrow3 = ReminderPlanner.parseDraft("Send report tomorrow 3pm", now: quickNow, calendar: quickCal)
+        assert(tomorrow3?.title == "Send report")
+        assert(tomorrow3?.due?.day == 8 && tomorrow3?.due?.hour == 15 && tomorrow3?.due?.minute == 0)
+        assert(ReminderPlanner.parseDraft("Send report 3pm tomorrow", now: quickNow, calendar: quickCal) == tomorrow3,
+               "The date and the time can arrive in either order")
+        let dinner = ReminderPlanner.parseDraft("Dinner tonight 9pm", now: quickNow, calendar: quickCal)
+        assert(dinner?.title == "Dinner" && dinner?.due?.hour == 21 && dinner?.due?.day == 7)
+        let tonight = ReminderPlanner.parseDraft("Wash up tonight", now: quickNow, calendar: quickCal)
+        assert(tonight?.due?.hour == 20 && tonight?.due?.minute == 0,
+               "Tonight means eight in the evening, not midnight")
+        let dayOnly = ReminderPlanner.parseDraft("Call the bank tomorrow", now: quickNow, calendar: quickCal)
+        assert(dayOnly?.title == "Call the bank" && dayOnly?.due?.day == 8 && dayOnly?.due?.hour == nil,
+               "A day with no time leaves hour unset, so the row says Tomorrow rather than a time")
+        assert(ReminderPlanner.parseDraft("Buy milk", now: quickNow, calendar: quickCal) == ReminderPlanner.Draft(title: "Buy milk", due: nil))
+        assert(ReminderPlanner.parseDraft("tomorrow 3pm", now: quickNow, calendar: quickCal) == nil,
+               "A date with no title is not a reminder")
+        let pastTime = ReminderPlanner.parseDraft("Standup 9:30", now: quickNow, calendar: quickCal)
+        assert(pastTime?.title == "Standup" && pastTime?.due?.hour == 9 && pastTime?.due?.minute == 30 && pastTime?.due?.day == 8,
+               "A time that already passed today means tomorrow")
+        let ahead = ReminderPlanner.parseDraft("Lunch 13:00", now: quickNow, calendar: quickCal)
+        assert(ahead?.title == "Lunch" && ahead?.due?.day == 7 && ahead?.due?.hour == 13,
+               "A time still ahead of now means today")
+        assert(ReminderPlanner.parseDraft("Buy 2 apples", now: quickNow, calendar: quickCal) == ReminderPlanner.Draft(title: "Buy 2 apples", due: nil),
+               "A bare number is a quantity, not a time")
+        assert(ReminderPlanner.parseDraft("Call 25:00", now: quickNow, calendar: quickCal) == ReminderPlanner.Draft(title: "Call 25:00", due: nil),
+               "An impossible time stays in the title instead of becoming a wrong date")
+        let spaced = ReminderPlanner.parseDraft("Call 5 pm", now: quickNow, calendar: quickCal)
+        assert(spaced?.title == "Call" && spaced?.due?.hour == 17, "A spaced meridiem is still one time")
+        assert(ReminderPlanner.parseDraft("Deploy 12am", now: quickNow, calendar: quickCal)?.due?.hour == 0, "12am is midnight")
+        assert(ReminderPlanner.parseDraft("Deploy 12pm", now: quickNow, calendar: quickCal)?.due?.hour == 12, "12pm is noon")
+        assert(ReminderPlanner.parseDraft("  Send   it  tomorrow ", now: quickNow, calendar: quickCal)?.title == "Send it",
+               "Runs of whitespace collapse and the trailing word is still read")
+        if let tomorrow3 {
+            assert(ReminderPlanner.draftLabel(tomorrow3, now: quickNow, calendar: quickCal) == "Tomorrow",
+                   "The badge says what the row will say")
+        }
+        print("PASS: quick-add date and time words")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

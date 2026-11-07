@@ -1054,8 +1054,8 @@ final class IslandState: ObservableObject {
         return undone
     }
     @discardableResult
-    func addReminder(_ title: String) -> Bool {
-        let added = reminderStore.add(title)
+    func addReminder(_ title: String, due: DateComponents? = nil) -> Bool {
+        let added = reminderStore.add(title, due: due)
         if added { feedback(.control) }
         return added
     }

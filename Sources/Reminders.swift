@@ -133,8 +133,10 @@ final class ReminderStore: ObservableObject {
     }
 
     /// Creates a new incomplete reminder in the user's default Reminders list.
+    /// A date the user typed reaches EventKit as `dueDateComponents`; a day without a
+    /// time leaves `hour` unset so the row says "Tomorrow" rather than midnight.
     @discardableResult
-    func add(_ rawTitle: String) -> Bool {
+    func add(_ rawTitle: String, due: DateComponents? = nil) -> Bool {
         guard access == .granted, let title = ReminderPlanner.normalizedTitle(rawTitle) else { return false }
         guard let calendar = store.defaultCalendarForNewReminders() ?? store.calendars(for: .reminder).first else {
             error = "No Reminders list available."
@@ -144,6 +146,7 @@ final class ReminderStore: ObservableObject {
         let item = EKReminder(eventStore: store)
         item.calendar = calendar
         item.title = title
+        item.dueDateComponents = due
         do {
             try store.save(item, commit: true)
             let snap = Self.snapshot(item)
@@ -206,7 +209,7 @@ struct RemindersTabView: View {
     let onOpenReminders: () -> Void
     let onComplete: (ReminderSnapshot) -> Bool
     var onUndo: ((String) -> Void)? = nil
-    var onAdd: ((String) -> Bool)? = nil
+    var onAdd: ((String, DateComponents?) -> Bool)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
 
@@ -274,7 +277,20 @@ struct RemindersTabView: View {
                 .onSubmit(submitDraft)
                 .simultaneousGesture(TapGesture().onEnded { onFocusInput?() })
                 .accessibilityLabel("New reminder")
-            if ReminderPlanner.normalizedTitle(draftTitle) != nil {
+            if let draft = parsedDraft, let label = ReminderPlanner.draftLabel(draft, now: Date()) {
+                Text(label)
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 5)
+                    .frame(height: 14)
+                    .background(tint.opacity(0.16), in: Capsule())
+                    .help("Due \(label)")
+                    .accessibilityLabel("Due \(label)")
+                    .transition(.opacity)
+            }
+            if parsedDraft != nil {
                 Button("Add", action: submitDraft)
                     .buttonStyle(.plain)
                     .font(.system(size: 9.5, weight: .semibold))
@@ -289,9 +305,15 @@ struct RemindersTabView: View {
         }
     }
 
+    /// What the field currently means, so the badge and the Add button agree with what
+    /// Return will do.
+    private var parsedDraft: ReminderPlanner.Draft? {
+        ReminderPlanner.parseDraft(draftTitle, now: Date())
+    }
+
     private func submitDraft() {
-        guard let title = ReminderPlanner.normalizedTitle(draftTitle) else { return }
-        if onAdd?(title) == true {
+        guard let draft = ReminderPlanner.parseDraft(draftTitle, now: Date()) else { return }
+        if onAdd?(draft.title, draft.due) == true {
             draftTitle = ""
         }
     }
