@@ -1514,3 +1514,38 @@ enum AwakeDuration: Int, CaseIterable, Identifiable {
         return "\(minutes)m"
     }
 }
+
+enum ArtworkPalette {
+    /// Picks a vibrant, legible accent color from sampled `(r, g, b)` tuples in `0...1`.
+    /// Grayscale, near-black, or near-white covers return `nil` so the user's accent theme stays in charge.
+    static func vibrantRGB(samples: [(r: Double, g: Double, b: Double)]) -> (r: Double, g: Double, b: Double)? {
+        guard !samples.isEmpty else { return nil }
+        var bestScore = 0.0
+        var best: (r: Double, g: Double, b: Double)?
+        for sample in samples {
+            let r = min(1, max(0, sample.r))
+            let g = min(1, max(0, sample.g))
+            let b = min(1, max(0, sample.b))
+            let maxC = max(r, max(g, b))
+            let minC = min(r, min(g, b))
+            let delta = maxC - minC
+            let saturation = maxC > 0 ? delta / maxC : 0
+            guard saturation >= 0.22, maxC >= 0.18, minC <= 0.88 else { continue }
+            let midBrightness = 1.0 - abs(maxC - 0.68)
+            let score = saturation * 1.4 + midBrightness * 0.6
+            if score > bestScore {
+                bestScore = score
+                best = (r, g, b)
+            }
+        }
+        guard let chosen = best else { return nil }
+        let peak = max(chosen.r, max(chosen.g, chosen.b))
+        let targetPeak = max(0.78, min(0.95, peak))
+        let scale = peak > 0 ? targetPeak / peak : 1
+        return (
+            r: min(1, chosen.r * scale),
+            g: min(1, chosen.g * scale),
+            b: min(1, chosen.b * scale)
+        )
+    }
+}

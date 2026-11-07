@@ -182,6 +182,14 @@ struct ClipboardTests {
                "Moving past the bottom clamps at the last item")
         assert(ClipboardRules.movedSelection(current: firstID, in: filterSamples, delta: -1) == firstID,
                "Moving past the top clamps at the first item")
+        assert(ClipboardRules.detectedURL(in: "  https://developer.apple.com/documentation ")?.host == "developer.apple.com")
+        assert(ClipboardRules.detectedURL(in: "not a url https://example.com") == nil)
+        assert(ClipboardRules.detectedURL(in: "file:///tmp/test") == nil)
+        let hex6 = ClipboardRules.detectedHexColor(in: " #5eead4 ")
+        assert(hex6?.hex == "#5EEAD4" && abs((hex6?.r ?? 0) - (94.0 / 255.0)) < 0.001)
+        let hex3 = ClipboardRules.detectedHexColor(in: "#f0a")
+        assert(hex3?.hex == "#FF00AA")
+        assert(ClipboardRules.detectedHexColor(in: "#12345") == nil)
         print("PASS: capture honours the switch, excludes sensitive pasteboards, and copying back never duplicates")
     }
 }

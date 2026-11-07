@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !self.prefs.activityCards { self.activityPresenter.dismiss() }
             self.syncSystemHUD()
             self.syncGlobalHotKey()
+            self.statusItem?.isVisible = self.prefs.showMenuBarIcon
             LoginItem.sync(enabled: self.prefs.launchAtLogin)
         }
         let playingPublisher: AnyPublisher<Bool, Never> = model.$playing.eraseToAnyPublisher()
@@ -198,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("What’s New", #selector(showWhatsNew), ""), ("Quit Island", #selector(quit), "q")]
         for (title, action, key) in entries { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self }
         statusItem.menu = menu
+        statusItem.isVisible = prefs.showMenuBarIcon
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.presentOnboardingIfNeeded() }
         let appMenu = NSMenu(); let submenu = NSMenu(); let top = NSMenuItem(); top.submenu = submenu; appMenu.addItem(top)
         for (title, action, key) in [("Show Island", #selector(show), "i"), ("Show Preview", #selector(showPreview), "p"), ("Pin / unpin Island", #selector(pin), "P")] {
@@ -251,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if event.keyCode == 53, event.window === self?.panel {
                 if self?.model.showingAwakeMenu == true { self?.model.showingAwakeMenu = false; return nil }
+                if self?.model.showingOutputMenu == true { self?.model.showingOutputMenu = false; return nil }
                 if self?.model.showingSections == true { self?.model.showingSections = false; return nil }
                 self?.collapse(); return nil
             }
@@ -377,7 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.hoveredTab = nil; model.tabHoverWork?.cancel()
         // The hover preview stays silent; only the full panel opening or closing taps back.
         if ExpansionFeedback.taps(previous: previous, next: presentation) { model.feedback(.expansion) }
-        if presentation != .full { model.showingAwakeMenu = false; panel.makeFirstResponder(nil); panel.resignKey() }
+        if presentation != .full { model.showingAwakeMenu = false; model.showingOutputMenu = false; panel.makeFirstResponder(nil); panel.resignKey() }
         let targetVisible = visibleFrame(presentation: presentation)
         if duration == 0 {
             model.transitioning = false

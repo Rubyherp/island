@@ -67,6 +67,8 @@ final class Preferences: ObservableObject {
     @Published var systemHUD: Bool { didSet { save() } }
     @Published var hudBrightness: Bool { didSet { save() } }
     @Published var launchAtLogin: Bool { didSet { save() } }
+    @Published var showMenuBarIcon: Bool { didSet { save() } }
+    @Published var artworkAdaptiveTint: Bool { didSet { save() } }
     /// The welcome window has been shown once; a later launch only gets What's New.
     @Published var hasOnboarded: Bool { didSet { save() } }
     /// The version whose notes have been read, so an update shows them once.
@@ -138,7 +140,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -179,6 +181,8 @@ final class Preferences: ObservableObject {
         systemHUD = store.bool(forKey: "systemHUD")
         hudBrightness = store.bool(forKey: "hudBrightness")
         launchAtLogin = store.bool(forKey: "launchAtLogin")
+        showMenuBarIcon = store.bool(forKey: "showMenuBarIcon")
+        artworkAdaptiveTint = store.bool(forKey: "artworkAdaptiveTint")
         accessibilityGrantedBefore = store.bool(forKey: "accessibilityGrantedBefore")
         hasOnboarded = store.bool(forKey: "hasOnboarded")
         lastWhatsNewVersion = store.string(forKey: "lastWhatsNewVersion") ?? ""
@@ -219,7 +223,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
@@ -326,6 +330,7 @@ final class IslandState: ObservableObject {
         showingSections = false
         hoveredMixerApp = nil
         showingAwakeMenu = false
+        showingOutputMenu = false
         tabBeforeShortcut = nil
         if tab != defaultTab { tab = defaultTab }
     }
@@ -417,7 +422,10 @@ final class IslandState: ObservableObject {
     @Published var playback = PlaybackTiming()
     var mediaTrackID = ""
     @Published var album = ""
-    @Published var artwork: NSImage?
+    @Published var artwork: NSImage? {
+        didSet { updateArtworkTint() }
+    }
+    @Published var artworkTint: Color?
     @Published var playerIcon: NSImage?
     var artworkKey = ""
     var artworkBusy = false
@@ -429,6 +437,7 @@ final class IslandState: ObservableObject {
     @Published var awakeIndefinite = false
     @Published var awakeTargetMinutes: Int?
     @Published var showingAwakeMenu = false
+    @Published var showingOutputMenu = false
     @Published var completed = 0
     var timer: Timer?
     var onActivity: ((ActivityCard) -> Void)?
@@ -762,6 +771,46 @@ final class IslandState: ObservableObject {
     func clearArtwork() {
         artwork = nil; artworkKey = ""; artworkAttempts = 0; album = ""; playback = PlaybackTiming(); mediaTrackID = ""; favorite = nil
     }
+    private func updateArtworkTint() {
+        guard let artwork,
+              let cgImage = artwork.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            artworkTint = nil
+            return
+        }
+        let side = 8
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: side * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            artworkTint = nil
+            return
+        }
+        ctx.interpolationQuality = .low
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var samples: [(r: Double, g: Double, b: Double)] = []
+        samples.reserveCapacity(side * side)
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let a = Double(pixels[i + 3]) / 255.0
+            guard a > 0.5 else { continue }
+            samples.append((
+                r: Double(pixels[i]) / 255.0,
+                g: Double(pixels[i + 1]) / 255.0,
+                b: Double(pixels[i + 2]) / 255.0
+            ))
+        }
+        if let rgb = ArtworkPalette.vibrantRGB(samples: samples) {
+            artworkTint = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+        } else {
+            artworkTint = nil
+        }
+    }
     func requestMediaRefresh() {
         if mediaBusy { pendingMediaRefresh = true }
         else { refreshMedia() }
@@ -941,6 +990,7 @@ final class IslandState: ObservableObject {
         if tab != index { tabBeforeShortcut = tab }
         hoveredMixerApp = nil
         showingAwakeMenu = false
+        showingOutputMenu = false
         if prefs.motionDuration > 0 {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                 showingSections = false
