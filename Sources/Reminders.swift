@@ -107,6 +107,31 @@ final class ReminderStore: ObservableObject {
         }
     }
 
+    /// Takes a tick back. Completing drops the object from `objects`, so this asks
+    /// EventKit for it again by `calendarItemIdentifier` rather than trusting a cache
+    /// that has already forgotten it.
+    @discardableResult
+    func uncomplete(_ id: String) -> Bool {
+        guard access == .granted else { return false }
+        guard let object = store.calendarItem(withIdentifier: id) as? EKReminder else {
+            error = "That reminder is no longer in Reminders."
+            onChange?()
+            return false
+        }
+        object.isCompleted = false
+        object.completionDate = nil
+        do {
+            try store.save(object, commit: true)
+            error = ""
+            refresh(force: true)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            onChange?()
+            return false
+        }
+    }
+
     /// Creates a new incomplete reminder in the user's default Reminders list.
     @discardableResult
     func add(_ rawTitle: String) -> Bool {
@@ -164,6 +189,13 @@ final class ReminderStore: ObservableObject {
     }
 }
 
+/// What the header pill needs to say and what it needs to undo, captured when the tick
+/// happened so a background refresh cannot change the title under the user's finger.
+struct UndoPill: Equatable {
+    let id: String
+    let label: String
+}
+
 struct RemindersTabView: View {
     let access: ReminderAccess
     let reminders: [ReminderSnapshot]
@@ -172,12 +204,15 @@ struct RemindersTabView: View {
     let onRequest: () -> Void
     let onOpenSettings: () -> Void
     let onOpenReminders: () -> Void
-    let onComplete: (ReminderSnapshot) -> Void
+    let onComplete: (ReminderSnapshot) -> Bool
+    var onUndo: ((String) -> Void)? = nil
     var onAdd: ((String) -> Bool)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
 
     @State private var draftTitle = ""
+    @State private var undoTarget: UndoPill?
+    @State private var undoToken = 0
     @FocusState private var inputFocused: Bool
 
     var body: some View {
@@ -189,6 +224,7 @@ struct RemindersTabView: View {
                         .font(.system(size: 8, weight: .semibold)).tracking(1.8)
                         .foregroundStyle(overdue > 0 ? .orange : .gray)
                 }
+                if let undoTarget { undoPill(undoTarget) }
                 Spacer()
                 if reminders.count > 3 {
                     Image(systemName: "chevron.down")
@@ -260,6 +296,47 @@ struct RemindersTabView: View {
         }
     }
 
+    /// The tick is the only destructive-feeling action in the tab, so the row's own
+    /// completion goes through here: a saved tick offers Undo for five seconds, and a
+    /// tick EventKit refused offers nothing rather than a button that cannot work.
+    private func complete(_ reminder: ReminderSnapshot) {
+        guard onComplete(reminder) else { return }
+        guard onUndo != nil else { return }
+        undoToken += 1
+        let token = undoToken
+        withAnimation(.easeOut(duration: 0.16)) {
+            undoTarget = UndoPill(id: reminder.id, label: ReminderPlanner.undoTitle(reminder.displayTitle))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            guard undoToken == token else { return }
+            withAnimation(.easeOut(duration: 0.16)) { undoTarget = nil }
+        }
+    }
+
+    private func undoPill(_ target: UndoPill) -> some View {
+        Button {
+            onUndo?(target.id)
+            withAnimation(.easeOut(duration: 0.16)) { undoTarget = nil }
+        } label: {
+            HStack(spacing: 4) {
+                Text("Completed “\(target.label)”")
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+                Text("·").foregroundStyle(.gray.opacity(0.7))
+                Text("Undo").foregroundStyle(tint)
+            }
+            .font(.system(size: 8.5, weight: .semibold))
+            .padding(.horizontal, 6)
+            .frame(height: 14)
+            .background(.white.opacity(0.09), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Undo completing “\(target.label)”")
+        .accessibilityLabel("Undo completing \(target.label)")
+        .transition(.opacity)
+    }
+
     @ViewBuilder private var grantedBody: some View {
         if reminders.isEmpty {
             emptyState(error.isEmpty ? "All clear." : "Couldn’t read reminders.",
@@ -270,7 +347,7 @@ struct RemindersTabView: View {
                     LazyVStack(spacing: 3) {
                         ForEach(ReminderPlanner.upcoming(reminders, now: context.date, limit: reminders.count)) { reminder in
                             ReminderRow(reminder: reminder, now: context.date, tint: tint,
-                                        onOpen: onOpenReminders, onComplete: onComplete)
+                                        onOpen: onOpenReminders, onComplete: complete)
                         }
                     }
                     .padding(.trailing, 2)
