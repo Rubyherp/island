@@ -229,8 +229,12 @@ final class IslandState: ObservableObject {
             if presentation != .compact { compactBounced = false }
             if presentation != .preview { cancelExpandHover() }
             if presentation != .full { showingSections = false }
+            if !transitioning && widthPresentation != presentation {
+                widthPresentation = presentation
+            }
         }
     }
+    @Published var widthPresentation: IslandPresentation = .compact
     @Published var compactBounced = false
     @Published var transitioning = false
     var expanded: Bool {
@@ -866,12 +870,19 @@ final class IslandState: ObservableObject {
 
     func selectTab(_ index: Int) {
         tabHoverWork?.cancel()
-        showingSections = false
         if tab != index { NSApp.keyWindow?.makeFirstResponder(nil) }
         if tab != index { feedback(.control) }
         if tab != index { tabBeforeShortcut = tab }
         hoveredMixerApp = nil
-        tab = index
+        if prefs.motionDuration > 0 {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                showingSections = false
+                tab = index
+            }
+        } else {
+            showingSections = false
+            tab = index
+        }
         if index == 1 { requestMediaRefresh() }
     }
     /// A section shortcut behaves like a toggle: pressing the mixer circle while

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuartzCore
 
 struct ActivityCard: Identifiable {
     enum Kind { case power, output, timer, calendar }
@@ -41,8 +42,17 @@ final class ActivityPresenter {
         }))
         panel = window; position(below: frame); window.orderFrontRegardless(); scheduleDismissal()
     }
-    func position(below frame: NSRect) {
-        panel?.setFrame(NSRect(x: frame.midX - 160, y: frame.minY - 78, width: 320, height: 70), display: true)
+    func position(below frame: NSRect, animated: Bool = false) {
+        let target = NSRect(x: frame.midX - 160, y: frame.minY - 78, width: 320, height: 70)
+        if animated, let panel, panel.isVisible {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.24
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+                panel.animator().setFrame(target, display: true)
+            }
+        } else {
+            panel?.setFrame(target, display: true)
+        }
     }
     private func scheduleDismissal() {
         dismissal?.cancel()
@@ -65,6 +75,7 @@ struct ActivityCardView: View {
     let action: () -> Void
     let dismiss: () -> Void
     let hover: (Bool) -> Void
+    @State private var appeared = false
     var body: some View {
         HStack(spacing: 10) {
             Button(action: action) {
@@ -81,6 +92,12 @@ struct ActivityCardView: View {
         }.padding(13).frame(width: 320, height: 70)
             .background(.black, in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17).stroke(.white.opacity(0.12)))
+            .scaleEffect(appeared ? 1 : 0.92, anchor: .top)
+            .offset(y: appeared ? 0 : -8)
+            .opacity(appeared ? 1 : 0)
+            .onAppear {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { appeared = true }
+            }
             .onHover(perform: hover).environment(\.colorScheme, .dark)
     }
 }

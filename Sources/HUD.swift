@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import CoreGraphics
+import QuartzCore
 
 /// NX_SYSDEFINED: the CGEventType carrying media, volume, and brightness keys.
 private let systemDefinedType: UInt32 = 14
@@ -235,6 +236,7 @@ final class HudState: ObservableObject {
     @Published var accent = Color.white
     /// Reduce Motion turns the bar's own tween off; the value still updates instantly.
     @Published var animate = true
+    @Published var presented = false
 }
 
 /// A single reusable overlay, positioned under the notch. It ignores the pointer entirely so it
@@ -250,12 +252,23 @@ final class HudPresenter {
     func show(_ kind: HUDKind, below frame: NSRect, color: Color, motion: Double = 0.18) {
         let window = panel ?? makePanel()
         panel = window
+        let wasVisible = window.isVisible && window.alphaValue > 0
         state.animate = motion > 0
         state.accent = color
         state.kind = kind
         position(below: frame)
         window.alphaValue = 1
         window.orderFrontRegardless()
+        if !wasVisible {
+            state.presented = !state.animate
+            if state.animate {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                    state.presented = true
+                }
+            }
+        } else {
+            state.presented = true
+        }
         generation += 1
         let revision = generation
         hideWork?.cancel()
@@ -268,24 +281,41 @@ final class HudPresenter {
     }
 
     /// Re-positioned whenever Island resizes or moves to another display.
-    func position(below frame: NSRect) {
+    func position(below frame: NSRect, animated: Bool = false) {
         guard let panel else { return }
         let size = panel.frame.size
-        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY - size.height - 10,
-                              width: size.width, height: size.height), display: false)
+        let target = NSRect(x: frame.midX - size.width / 2, y: frame.minY - size.height - 10,
+                            width: size.width, height: size.height)
+        if animated && panel.isVisible && state.animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.24
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+                panel.animator().setFrame(target, display: true)
+            }
+        } else {
+            panel.setFrame(target, display: false)
+        }
     }
 
     func dismiss() {
         generation += 1
         hideWork?.cancel(); hideWork = nil
+        state.presented = false
         panel?.orderOut(nil)
         panel = nil
     }
 
     private func fade() {
         guard let panel else { return }
+        if state.animate {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                state.presented = false
+            }
+        } else {
+            state.presented = false
+        }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = state.animate ? 0.18 : 0
+            context.duration = state.animate ? 0.2 : 0
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
             // A newer key press during the fade keeps the overlay on screen.
@@ -332,6 +362,7 @@ struct HudView: View {
                 }.frame(height: 6)
                 Text(state.kind.valueLabel)
                     .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .contentTransition(.numericText())
                     .foregroundStyle(.gray).frame(width: 38, alignment: .trailing)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
@@ -345,8 +376,11 @@ struct HudView: View {
         .frame(width: 190, height: 44)
         .background(.black, in: RoundedRectangle(cornerRadius: 15))
         .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.12)))
+        .scaleEffect(state.presented ? 1 : 0.9, anchor: .top)
+        .offset(y: state.presented ? 0 : -6)
+        .opacity(state.presented ? 1 : 0)
         .environment(\.colorScheme, .dark)
-        .animation(state.animate ? .easeOut(duration: 0.12) : nil, value: state.kind)
+        .animation(state.animate ? .spring(response: 0.24, dampingFraction: 0.82) : nil, value: state.kind)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.kind.accessibilityLabel)
     }

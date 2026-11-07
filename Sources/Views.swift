@@ -81,13 +81,16 @@ struct MixerRow: View {
         .padding(.horizontal, 6)
         .frame(height: 26)
         .background(.white.opacity(hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 7))
+        .animation(.easeOut(duration: 0.14), value: hovering)
         .contentShape(RoundedRectangle(cornerRadius: 7))
         .onHover { inside in
             hovering = inside
             onHover(inside)
         }
         .onChange(of: app.percent) { _, value in
-            if !dragging, abs(value - percent) > 0.5 { percent = value }
+            if !dragging, abs(value - percent) > 0.5 {
+                withAnimation(.spring(response: 0.2, dampingFraction: 0.84)) { percent = value }
+            }
         }
     }
 }
@@ -136,72 +139,64 @@ struct IslandView: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
     @State private var shimmerOn = false
+    @Namespace private var tabNamespace
     var tint: Color { prefs.color }
     var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .top) {
-                islandSurface(width: islandWidth(in: geometry.size.width),
-                              height: islandHeight(in: geometry.size.height))
-                if model.presentation == .full && prefs.cornerControls {
-                    CornerControls(model: model, prefs: prefs, stage: geometry.size, tint: tint)
-                }
+        let stage = CGSize(width: CornerLayout.stageWidth(islandWidth: prefs.fullWidth),
+                           height: model.topInset + 240)
+        ZStack(alignment: .top) {
+            islandSurface(width: surfaceWidth, height: surfaceHeight)
+            if model.presentation == .full && prefs.cornerControls {
+                CornerControls(model: model, prefs: prefs, stage: stage, tint: tint)
             }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
         }
+        .frame(width: stage.width, height: stage.height, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .tint(tint)
     }
 
-    /// The window owns a transparent margin on each side while the corner
-    /// controls are shown (or in compact bounce mode so a spring overshoot is never clipped).
-    private func islandWidth(in stageWidth: CGFloat) -> CGFloat {
-        if model.presentation == .full && prefs.cornerControls { return prefs.fullWidth }
-        if model.presentation == .compact && !model.transitioning && prefs.hoverBounce {
+    /// Driven by the target presentation state so SwiftUI interpolates the pill
+    /// at 120Hz inside the padded transparent NSPanel stage.
+    private var surfaceWidth: CGFloat {
+        switch model.widthPresentation {
+        case .compact:
             return CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: model.compactBounced).width
+        case .preview:
+            return prefs.previewWidth
+        case .full:
+            return prefs.fullWidth
         }
-        return stageWidth
     }
 
-    private func islandHeight(in stageHeight: CGFloat) -> CGFloat {
-        if model.presentation == .compact && !model.transitioning && prefs.hoverBounce {
+    private var surfaceHeight: CGFloat {
+        switch model.presentation {
+        case .compact:
             return CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: model.compactBounced).height
+        case .preview:
+            return model.topInset + 116
+        case .full:
+            return model.topInset + 240
         }
-        return stageHeight
     }
 
-    /// The black shape is sized explicitly and only then clipped and shadowed:
-    /// a frame applied outside the clip would round corners the window never
-    /// shows, and one derived from the window would reflow during the expand.
-    private func islandSurface(width: CGFloat, height: CGFloat) -> some View {
-        ZStack(alignment: .top) {
-            if prefs.theme.motif == .aurora && model.presentation != .compact {
+    /// Pure vector backdrop with zero AppKit NSViews inside so CoreAnimation/RenderBox
+    /// interpolates the pill shape at a locked 120Hz without main-thread layout passes.
+    private func islandBackdrop(width: CGFloat, height: CGFloat) -> some View {
+        let cornerRadius: CGFloat = model.expanded ? 28 : (model.compactBounced ? 18 : 15)
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: cornerRadius,
+                                           bottomTrailingRadius: cornerRadius)
+        let showFull = model.contentVisible && model.presentation == .full
+        let earHeight = min(11, max(0, model.topInset - 2))
+        let notchSpan = model.nativeNotchWidth + 32
+        return ZStack(alignment: .top) {
+            shape.fill(.black)
+            if prefs.theme.motif == .aurora {
                 AuroraGlow(theme: prefs.theme)
+                    .opacity(model.presentation != .compact ? 1 : 0)
             }
-            // Fixed layout while the native window animates: no compressed controls or hover churn.
-            VStack(spacing: 0) {
-                Color.clear.frame(height: model.topInset)
-                expanded.frame(width: prefs.fullWidth - 44, height: 228, alignment: .top).padding(.horizontal, 22).padding(.bottom, 12)
-            }
-            .frame(width: prefs.fullWidth, alignment: .top)
-            .opacity(model.contentVisible && model.presentation == .full ? 1 : 0)
-            .allowsHitTesting(model.contentVisible && model.presentation == .full)
-            .accessibilityHidden(!model.contentVisible || model.presentation != .full)
-            VStack(spacing: 0) {
-                previewStatusBar
-                peekView.frame(width: prefs.previewWidth - 32, height: 92).padding(.horizontal, 16).padding(.vertical, 12)
-            }.frame(width: prefs.previewWidth)
-                .opacity(model.contentVisible && model.presentation == .preview ? 1 : 0)
-                .allowsHitTesting(model.contentVisible && model.presentation == .preview)
-                .accessibilityHidden(!model.contentVisible || model.presentation != .preview)
-            compact.opacity(model.expanded ? 0 : 1).allowsHitTesting(!model.expanded).accessibilityHidden(model.expanded)
-        }
-        .frame(width: width, height: height, alignment: .top)
-        .background(.black)
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: model.expanded ? 28 : (model.compactBounced ? 18 : 15),
-                                          bottomTrailingRadius: model.expanded ? 28 : (model.compactBounced ? 18 : 15)))
-        .overlay(alignment: .top) {
-            if prefs.theme.motif != .none && model.presentation == .full && model.contentVisible {
+            if prefs.theme.motif != .none {
                 VStack(spacing: 0) {
                     LinearGradient(colors: [prefs.theme.start, prefs.theme.end, prefs.theme.start],
                                    startPoint: .leading, endPoint: .trailing)
@@ -210,36 +205,70 @@ struct IslandView: View {
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: 40)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                .opacity(showFull ? 1 : 0)
             }
-        }
-        .overlay(alignment: .top) {
-            if prefs.theme.motif == .catEars && model.hasNotch && model.presentation == .full && model.contentVisible {
-                GeometryReader { geo in
-                    let earHeight = min(11, max(0, model.topInset - 2))
-                    ZStack(alignment: .top) {
-                        if earHeight >= 6 {
-                            let notchLeading = (geo.size.width - model.nativeNotchWidth) / 2
-                            EarCap().fill(prefs.theme.gradient).opacity(0.9)
-                                .frame(width: 16, height: earHeight)
-                                .position(x: notchLeading - 8, y: model.topInset - earHeight / 2)
-                            EarCap().fill(prefs.theme.gradient).opacity(0.9)
-                                .scaleEffect(x: -1, y: 1)
-                                .frame(width: 16, height: earHeight)
-                                .position(x: notchLeading + model.nativeNotchWidth + 8, y: model.topInset - earHeight / 2)
-                        }
-                    }
-                    .frame(width: geo.size.width, height: geo.size.height)
+            if prefs.theme.motif == .catEars && model.hasNotch && earHeight >= 6 {
+                HStack(spacing: model.nativeNotchWidth) {
+                    EarCap().fill(prefs.theme.gradient).opacity(0.9)
+                        .frame(width: 16, height: earHeight)
+                    EarCap().fill(prefs.theme.gradient).opacity(0.9)
+                        .scaleEffect(x: -1, y: 1)
+                        .frame(width: 16, height: earHeight)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                .frame(width: notchSpan, height: earHeight)
+                .padding(.top, model.topInset - earHeight)
+                .opacity(showFull ? 1 : 0)
+            }
+            if model.dropTarget {
+                RoundedRectangle(cornerRadius: 27)
+                    .stroke(tint.opacity(0.8), lineWidth: 2)
+                    .padding(2)
             }
         }
-        .overlay(alignment: .bottom) {
-            if model.dropTarget { RoundedRectangle(cornerRadius: 27).stroke(tint.opacity(0.8), lineWidth: 2).padding(2).allowsHitTesting(false) }
+        .frame(width: width, height: height, alignment: .top)
+        .clipShape(shape)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Content layers stay at constant, non-animating layout frames so hosted AppKit
+    /// NSSlider/NSScrollView views never resize or scale, while the outer clipShape
+    /// ensures nothing ever appears outside the pill before it finishes expanding.
+    private func islandSurface(width: CGFloat, height: CGFloat) -> some View {
+        let cornerRadius: CGFloat = model.expanded ? 28 : (model.compactBounced ? 18 : 15)
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: cornerRadius,
+                                           bottomTrailingRadius: cornerRadius)
+        let showFull = model.contentVisible && model.presentation == .full
+        let showPreview = model.contentVisible && model.presentation == .preview
+        return ZStack(alignment: .top) {
+            islandBackdrop(width: width, height: height)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: model.topInset)
+                expanded.frame(width: prefs.fullWidth - 44, height: 228, alignment: .top).padding(.horizontal, 22).padding(.bottom, 12)
+            }
+            .frame(width: prefs.fullWidth, height: model.topInset + 240, alignment: .top)
+            .compositingGroup()
+            .opacity(showFull ? 1 : 0)
+            .allowsHitTesting(showFull)
+            .accessibilityHidden(!showFull)
+            VStack(spacing: 0) {
+                previewStatusBar
+                peekView.frame(width: prefs.previewWidth - 32, height: 92).padding(.horizontal, 16).padding(.vertical, 12)
+            }
+            .frame(width: prefs.previewWidth, height: model.topInset + 116, alignment: .top)
+            .compositingGroup()
+            .opacity(showPreview ? 1 : 0)
+            .allowsHitTesting(showPreview)
+            .accessibilityHidden(!showPreview)
+            compact
+                .opacity(model.expanded ? 0 : 1)
+                .allowsHitTesting(!model.expanded)
+                .accessibilityHidden(model.expanded)
         }
+        .frame(width: width, height: height, alignment: .top)
+        .clipShape(shape)
         .clipped()
+        .frame(width: prefs.fullWidth, height: model.topInset + 240, alignment: .top)
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.dropTarget) { providers in
             model.tab = 2; model.onExpand?()
             for provider in providers {
@@ -254,6 +283,7 @@ struct IslandView: View {
         let size = CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: model.compactBounced)
         let wing = model.wingWidth + (model.compactBounced ? CompactBounce.widthDelta / 2 : 0)
         let itemScale: CGFloat = model.compactBounced ? 1.08 : 1.0
+        let radius: CGFloat = model.compactBounced ? 18 : 15
         return ZStack {
             Button { model.onExpand?() } label: {
                 Color.black.frame(width: size.width, height: size.height).contentShape(Rectangle())
@@ -275,7 +305,9 @@ struct IslandView: View {
                     Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.scaleEffect(itemScale).frame(minWidth: 36).frame(height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
                 }.padding(.horizontal, 10)
             }
-        }.frame(width: size.width, height: size.height)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius))
     }
     @ViewBuilder var compactLeading: some View {
         if model.playing { coverArt(size: 22) }
@@ -295,11 +327,11 @@ struct IslandView: View {
     @ViewBuilder var compactTrailing: some View {
         if model.calendarUrgent {
             Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().foregroundStyle(.orange).frame(width: 25)
+                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(.orange).frame(width: 25)
         } else if model.session.hasActivity {
             HStack(spacing: 3) {
                 Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
-                Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit()
+                Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
             }.foregroundStyle(tint)
         } else if model.playing {
             PlaybackVisualizer(style: "Bars", playing: model.playing, visible: !model.expanded,
@@ -307,16 +339,16 @@ struct IslandView: View {
                                color: tint, spectrum: model.spectrum).frame(width: 25, height: 20)
         } else if model.showsCalendarActivity {
             Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().foregroundStyle(tint).frame(width: 25)
+                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).frame(width: 25)
         } else if model.showsWeatherActivity {
             Text(model.weatherTemperatureText).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
+                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
         } else if model.showsDownloadsActivity {
             HStack(spacing: 3) {
                 Image(systemName: "arrow.down").font(.system(size: 8, weight: .semibold))
                 Text(model.leadDownload.flatMap {
                     DownloadRules.percentText(bytes: $0.bytes, total: $0.total)
-                } ?? "…").font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit()
+                } ?? "…").font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
             }.foregroundStyle(tint).frame(width: 25)
         } else if model.showsMixerActivity {
             Image(systemName: "slider.vertical.3").font(.system(size: 10, weight: .semibold))
@@ -354,10 +386,18 @@ struct IslandView: View {
         VStack(spacing: 8) {
             header
             if model.showingSections {
-                SectionsGallery(model: model, tint: tint).frame(height: 196)
+                SectionsGallery(model: model, tint: tint)
+                    .frame(height: 196)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             } else {
-                if model.showsTabStrip { tabStrip.frame(height: 40) }
-                bodyContent.frame(height: model.showsTabStrip ? 110 : 158)
+                if model.showsTabStrip {
+                    tabStrip.frame(height: 40)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                bodyContent
+                    .id(model.tab)
+                    .frame(height: model.showsTabStrip ? 110 : 158)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                 controlStrip.frame(height: 24)
             }
         }
@@ -427,10 +467,25 @@ struct IslandView: View {
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).frame(height: 40)
                 .foregroundStyle(selected ? .white : (hovered ? tint : .gray))
-                .background(selected ? Color.white.opacity(0.14) : (hovered ? tint.opacity(0.12) : .clear), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(alignment: .bottom) {
-                    if hovered { Capsule().fill(tint).frame(width: 22, height: 2).padding(.bottom, 3) }
+                .background {
+                    ZStack {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 9)
+                                .fill(Color.white.opacity(0.14))
+                                .matchedGeometryEffect(id: "activeTab", in: tabNamespace)
+                        } else if hovered {
+                            RoundedRectangle(cornerRadius: 9)
+                                .fill(tint.opacity(0.12))
+                        }
+                    }
                 }
+                .overlay(alignment: .bottom) {
+                    if hovered {
+                        Capsule().fill(tint).frame(width: 22, height: 2).padding(.bottom, 3)
+                            .transition(.opacity.combined(with: .scale(scale: 0.7)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.14), value: hovered)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .onHover { model.hoverTab(index, inside: $0) }
@@ -440,9 +495,12 @@ struct IslandView: View {
         HStack(spacing: 16) {
             ZStack {
                 Circle().stroke(.white.opacity(0.08), lineWidth: 4)
-                Circle().trim(from: 0, to: model.session.progress).stroke(prefs.theme.gradient, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
+                Circle().trim(from: 0, to: model.session.progress)
+                    .stroke(prefs.theme.gradient, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.session.progress)
                 VStack(spacing: 6) {
-                    Text(model.clock).font(.system(size: 25, weight: .light, design: .rounded)).monospacedDigit()
+                    Text(model.clock).font(.system(size: 25, weight: .light, design: .rounded)).monospacedDigit().contentTransition(.numericText())
                     Text(model.session.running ? "IN THE FLOW" : "YOUR TIME").font(.system(size: 8, weight: .semibold)).tracking(1.6).foregroundStyle(.gray)
                 }
             }.frame(width: 100, height: 100)
@@ -737,6 +795,7 @@ struct DownloadBar: View {
                 Capsule().fill(.white.opacity(0.12))
                 if let fraction {
                     Capsule().fill(tint).frame(width: max(4, width * fraction))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: fraction)
                 } else {
                     Capsule().fill(tint.opacity(0.8))
                         .frame(width: max(10, width * 0.28))

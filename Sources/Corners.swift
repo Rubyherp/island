@@ -32,10 +32,15 @@ struct CornerControls: View {
     /// The window is still growing when this view appears; the delay lets the
     /// panel land before the circles spring out of its edge.
     private func reveal() {
-        guard model.presentation == .full else { shown = false; return }
-        guard prefs.motionDuration > 0 else { shown = true; return }
-        shown = false
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.74).delay(0.13)) { shown = true }
+        guard prefs.motionDuration > 0 else {
+            shown = model.presentation == .full
+            return
+        }
+        if model.presentation == .full {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.74).delay(0.06)) { shown = true }
+        } else {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) { shown = false }
+        }
     }
 
     /// The bottom-left circle follows the user's shortcut choice; every other
@@ -63,7 +68,9 @@ struct CornerControls: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in
-            if inside { hovered = slot } else if hovered == slot { hovered = nil }
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.74)) {
+                if inside { hovered = slot } else if hovered == slot { hovered = nil }
+            }
         }
         .help(title)
         .accessibilityLabel(title)
@@ -98,7 +105,13 @@ struct CornerControls: View {
     private func perform(_ action: CornerAction) {
         switch action {
         case .sections:
-            model.showingSections.toggle()
+            if prefs.motionDuration > 0 {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                    model.showingSections.toggle()
+                }
+            } else {
+                model.showingSections.toggle()
+            }
             model.feedback(.control)
         case .pin:
             model.pinned.toggle()
@@ -188,7 +201,9 @@ struct SectionsGallery: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in
-            if inside { hovered = index } else if hovered == index { hovered = nil }
+            withAnimation(.easeOut(duration: 0.14)) {
+                if inside { hovered = index } else if hovered == index { hovered = nil }
+            }
         }
         .help(on ? "Open \(spec?.title ?? "section")" : "Open \(spec?.title ?? "section") — hidden from the strip")
         .accessibilityLabel(spec?.title ?? "Tab")

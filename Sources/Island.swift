@@ -89,11 +89,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.tab = prefs.visibleTabs.first ?? 0
         panel = makeIslandPanel(model: model, prefs: prefs)
         panel.onPointerEvent = { [weak self] in self?.trackPointer() }
+        panel.hitTestScreenRect = { [weak self] in
+            guard let self else { return .zero }
+            return self.visibleFrame(presentation: self.model.presentation).insetBy(dx: -6, dy: -6)
+        }
         globalHotKey.onTrigger = { [weak self] in self?.toggleViaShortcut() }
         syncGlobalHotKey()
         model.onActivity = { [weak self] card in
             guard let self else { return }
-            self.activityPresenter.show(card, below: self.panel.frame, color: self.prefs.color)
+            self.activityPresenter.show(card, below: self.visibleFrame(presentation: self.model.presentation), color: self.prefs.color)
         }
         activityPresenter.onAction = { [weak self] card in
             guard let self else { return }
@@ -117,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onSettings = { [weak self] in self?.settings() }
         model.onHUD = { [weak self] kind in
             guard let self else { return }
-            self.hudPresenter.show(kind, below: self.panel.frame, color: self.prefs.color,
+            self.hudPresenter.show(kind, below: self.visibleFrame(presentation: self.model.presentation), color: self.prefs.color,
                                    motion: self.prefs.motionDuration == 0 ? 0 : 0.18)
         }
         keyTap.handle = { [weak self] action in self?.handleSystemKey(action) ?? false }
@@ -146,20 +150,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .eraseToAnyPublisher()
         activityState
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
-                self?.configureScreen()
+                self?.configureScreen(animated: true)
                 self?.syncAudio()
             }.store(in: &subscriptions)
         // These three can create or remove a compact wing without changing the
         // playback/focus/calendar state above. The initial value is covered by
         // the configureScreen() call below; react only to later transitions.
         model.$weather.map { $0 != nil }.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen() }
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen(animated: true) }
             .store(in: &subscriptions)
         model.mixer.$hasLevels.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen() }
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen(animated: true) }
             .store(in: &subscriptions)
         model.$downloads.map { !$0.isEmpty }.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen() }
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.configureScreen(animated: true) }
             .store(in: &subscriptions)
         let playerPublisher: AnyPublisher<String, Never> = model.$player.removeDuplicates().eraseToAnyPublisher()
         playerPublisher.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncAudio() }.store(in: &subscriptions)
@@ -222,20 +226,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.trackPointer() }
             .store(in: &subscriptions)
     }
-    func configureScreen() {
+    func configureScreen(animated: Bool = false) {
         guard let screen, panel != nil else { return }
         let inset = max(30, screen.safeAreaInsets.top)
         model.topInset = inset
         model.hasNotch = screen.safeAreaInsets.top > 0
         model.nativeNotchWidth = Self.restingWidth(for: screen)
-        model.compactWidth = model.nativeNotchWidth + (model.hasNotch && model.showsCompactActivity ? model.wingWidth * 2 : 0)
+        let nextCompactWidth = model.nativeNotchWidth + (model.hasNotch && model.showsCompactActivity ? model.wingWidth * 2 : 0)
         if !prefs.hoverBounce && model.compactBounced { model.compactBounced = false }
-        model.transitioning = false
+        if animated, prefs.motionDuration > 0, !model.transitioning, model.presentation == .compact, nextCompactWidth != model.compactWidth {
+            if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                model.compactWidth = nextCompactWidth
+            }
+            activityPresenter.position(below: visibleFrame(presentation: model.presentation))
+            return
+        }
+        model.compactWidth = nextCompactWidth
+        guard !model.transitioning else { return }
         transition += 1
         animationUntil = .distantPast
-        panel.setFrame(frame(presentation: model.presentation), display: true)
+        if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
         model.contentVisible = model.expanded
-        activityPresenter.position(below: panel.frame)
+        activityPresenter.position(below: visibleFrame(presentation: model.presentation))
+    }
+    /// Resizes the transparent NSPanel and flushes NSHostingView layout with CoreAnimation
+    /// actions disabled so a subsequent SwiftUI `withAnimation` never animates the window bounds.
+    func setPanelFrameImmediate(_ rect: NSRect) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        panel.setFrame(rect, display: true)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        CATransaction.commit()
     }
     func syncAudio() {
         model.syncAudio()
@@ -254,22 +276,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let size = CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: bounced)
         return NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
     }
-    func frame(presentation: IslandPresentation) -> NSRect {
+    /// The visible island rect for hit-testing and positioning HUD/activity cards below the panel.
+    func visibleFrame(presentation: IslandPresentation) -> NSRect {
         guard let screen else { return .zero }
-        let w: CGFloat
-        let h: CGFloat
         switch presentation {
         case .compact:
-            let size = CompactBounce.stageSize(restingWidth: model.compactWidth, topInset: model.topInset,
-                                               hoverBounce: prefs.hoverBounce && !model.transitioning)
-            w = size.width; h = size.height
-        case .preview: w = prefs.previewWidth; h = model.topInset + 116
+            return compactPillFrame(bounced: model.compactBounced)
+        case .preview:
+            let w = prefs.previewWidth
+            let h = model.topInset + 116
+            return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
         case .full:
-            // The corner controls hang outside the island, in a transparent
-            // margin the window owns so they are not clipped.
-            w = prefs.fullWidth + (prefs.cornerControls ? CornerLayout.gutter * 2 : 0)
-            h = model.topInset + bodyHeight
+            let w = prefs.fullWidth + (prefs.cornerControls ? CornerLayout.gutter * 2 : 0)
+            let h = model.topInset + bodyHeight
+            return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
         }
+    }
+    /// Constant transparent canvas across all presentations so `panel.setFrame` is only called
+    /// on screen/settings changes and never mid-animation.
+    var stageFrame: NSRect {
+        guard let screen else { return .zero }
+        let fullStage = prefs.fullWidth + (prefs.cornerControls ? CornerLayout.gutter * 2 : 0)
+        let compactStage = CompactBounce.stageSize(restingWidth: model.compactWidth, topInset: model.topInset, hoverBounce: true).width
+        let w = max(fullStage, max(prefs.previewWidth, compactStage)) + 32
+        let h = model.topInset + bodyHeight + 18
         return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
     }
     func setPresentation(_ presentation: IslandPresentation) {
@@ -278,34 +308,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         transition += 1
         let revision = transition
         let duration = prefs.transitionDuration(expanding: opening)
-        animationUntil = Date().addingTimeInterval(duration == 0 ? 0 : duration + 0.08)
+        animationUntil = Date().addingTimeInterval(duration == 0 ? 0 : duration * 0.85)
         let previous = model.presentation
-        if previous == .compact && prefs.hoverBounce {
-            panel.setFrame(compactPillFrame(bounced: model.compactBounced), display: false)
-        }
-        model.transitioning = duration > 0
-        model.compactBounced = false
-        model.contentVisible = presentation != .compact
         model.hoveredTab = nil; model.tabHoverWork?.cancel()
-        model.presentation = presentation
         // The hover preview stays silent; only the full panel opening or closing taps back.
         if ExpansionFeedback.taps(previous: previous, next: presentation) { model.feedback(.expansion) }
         if presentation != .full { panel.makeFirstResponder(nil); panel.resignKey() }
-        let target = presentation == .compact ? compactPillFrame(bounced: false) : frame(presentation: presentation)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
-            if duration == 0 { panel.setFrame(frame(presentation: presentation), display: true) }
-            else { panel.animator().setFrame(target, display: true) }
-        } completionHandler: { [weak self] in
-            guard let self, self.transition == revision else { return }
-            self.model.transitioning = false
-            self.panel.setFrame(self.frame(presentation: presentation), display: true)
-            self.model.contentVisible = presentation != .compact
-            if presentation == .compact { self.model.resetToDefaultTab() }
-            self.trackPointer()
+        let targetVisible = visibleFrame(presentation: presentation)
+        if duration == 0 {
+            model.transitioning = false
+            model.compactBounced = false
+            model.contentVisible = presentation != .compact
+            model.widthPresentation = presentation
+            model.presentation = presentation
+            if presentation == .compact { model.resetToDefaultTab() }
+        } else {
+            model.transitioning = true
+            if opening {
+                // Width leads along the top bar so the panel drops down from the notch
+                // instead of ballooning out from the left and right sides.
+                withAnimation(.spring(response: max(0.15, duration * 0.95), dampingFraction: 0.94)) {
+                    model.compactBounced = false
+                    model.widthPresentation = presentation
+                }
+                withAnimation(.spring(response: max(0.25, duration * 1.50), dampingFraction: 0.86)) {
+                    model.presentation = presentation
+                }
+                if previous != .compact {
+                    model.contentVisible = false
+                }
+                withAnimation(.easeOut(duration: 0.15).delay(max(0.09, duration * 0.6))) {
+                    model.contentVisible = true
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.06)) {
+                    model.contentVisible = false
+                }
+                if presentation != .compact {
+                    withAnimation(.easeOut(duration: 0.14).delay(0.06)) {
+                        model.contentVisible = true
+                    }
+                }
+                withAnimation(.spring(response: max(0.20, duration * 1.20), dampingFraction: 0.92)) {
+                    model.compactBounced = false
+                    model.presentation = presentation
+                }
+                withAnimation(.spring(response: max(0.24, duration * 1.40), dampingFraction: 0.92)) {
+                    model.widthPresentation = presentation
+                }
+            }
+            let settleDelay = max(0.30, duration * 1.75)
+            DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) { [weak self] in
+                guard let self, self.transition == revision else { return }
+                self.model.transitioning = false
+                self.model.widthPresentation = presentation
+                self.model.contentVisible = presentation != .compact
+                if presentation == .compact { self.model.resetToDefaultTab() }
+                self.trackPointer()
+            }
         }
-        activityPresenter.position(below: target)
+        activityPresenter.position(below: targetVisible, animated: duration > 0)
+        hudPresenter.position(below: targetVisible, animated: duration > 0)
         if presentation != .compact { model.refreshVolume(); model.refreshBattery(); model.requestMediaRefresh() }
         syncPointerMonitor()
     }
@@ -320,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let point = NSEvent.mouseLocation
-        let hitRect = model.expanded ? panel.frame.insetBy(dx: -7, dy: -7) : compactPillFrame(bounced: model.compactBounced)
+        let hitRect = model.expanded ? visibleFrame(presentation: model.presentation).insetBy(dx: -7, dy: -7) : compactPillFrame(bounced: model.compactBounced)
         let inside = hitRect.contains(point)
         let editing = panel.isKeyWindow && panel.firstResponder is NSTextView
         let held = model.pinned || model.interacting || model.dropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
@@ -359,7 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// timing a hover intent, or while the pointer sits inside the panel stage —
     /// zero wakeups while resting in compact mode away from the notch.
     func syncPointerMonitor() {
-        let insideStage = panel != nil && panel.frame.insetBy(dx: -7, dy: -7).contains(NSEvent.mouseLocation)
+        let insideStage = panel != nil && visibleFrame(presentation: model.presentation).insetBy(dx: -32, dy: -18).contains(NSEvent.mouseLocation)
         let needed = CompactBounce.needsGlobalPointerMonitor(
             expanded: model.expanded,
             bounced: model.compactBounced,
@@ -411,7 +474,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Only the music body/footer, never tabs, notes, shelf or Settings.
             let distanceFromTop = panel.frame.height - event.locationInWindow.y
             guard PanelScroll.takesVolume(tab: model.tab), distanceFromTop >= model.topInset + 86 else { return false }
-        } else if !prefs.compactGestures { return false }
+        } else if !prefs.compactGestures || !compactPillFrame(bounced: model.compactBounced).contains(NSEvent.mouseLocation) {
+            return false
+        }
         if event.phase.contains(.cancelled) { musicGesture.reset(); return true }
         let natural = event.isDirectionInvertedFromDevice ? -1.0 : 1.0
         let scale = event.hasPreciseScrollingDeltas ? 1.0 : 10.0
