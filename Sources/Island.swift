@@ -132,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onShelfFocus = { [weak self] in self?.panel.makeKey(); self?.panel.makeFirstResponder(self?.panel.contentView) }
         model.onTextInputFocus = { [weak self] in self?.panel.makeKey() }
         model.onShelfPreview = { [weak self] urls in self?.shelfPreview.show(urls) }
+        model.onPreviewImage = { [weak self] url in self?.shelfPreview.show([url], title: "Clipboard Image") }
         // A click on the notch or the preview puts the pointer at the panel, so it
         // must not be held for a fixed two seconds: the closing delay decides.
         model.onExpand = { [weak self] in self?.presentPanel(grace: false) }
