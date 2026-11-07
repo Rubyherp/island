@@ -410,6 +410,10 @@ final class IslandState: ObservableObject {
     @Published var shelfSelection = Set<URL>()
     var shelfAnchor: URL?
     var onShelfPreview: (([URL]) -> Void)?
+    /// One image from the clipboard history, opened in the same preview window the
+    /// Shelf and Downloads use. Kept apart from `onShelfPreview` so the window title
+    /// can say what is being looked at without changing the Shelf's call.
+    var onPreviewImage: ((URL) -> Void)?
     var onShelfFocus: (() -> Void)?
     var onTextInputFocus: (() -> Void)?
     @Published var notice = ""

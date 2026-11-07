@@ -918,6 +918,7 @@ struct IslandView: View {
                          tint: tint,
                          onToggle: { model.toggleClipboardHistory() },
                          onSelect: { model.selectClipboardEntry($0) },
+                         onPreview: { model.onPreviewImage?($0) },
                          onFocusInput: { model.onTextInputFocus?() },
                          focusRevision: model.searchFocusRevision)
     }
@@ -1093,6 +1094,7 @@ struct ClipboardTabView: View {
     let tint: Color
     let onToggle: () -> Void
     var onSelect: ((ClipboardEntry) -> Void)? = nil
+    var onPreview: ((URL) -> Void)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
 
@@ -1211,10 +1213,11 @@ struct ClipboardTabView: View {
     private func row(_ entry: ClipboardEntry) -> some View {
         let hexSwatch = entry.isImage ? nil : ClipboardRules.detectedHexColor(in: entry.text)
         let webURL = entry.isImage ? nil : ClipboardRules.detectedURL(in: entry.text)
+        let imageURL = store.imageURL(for: entry)
         return HStack(spacing: 7) {
             HStack(spacing: 6) {
-                if let url = store.imageURL(for: entry) {
-                    ClipboardThumb(url: url)
+                if let imageURL {
+                    ClipboardThumb(url: imageURL)
                 } else if let swatch = hexSwatch {
                     RoundedRectangle(cornerRadius: 3.5)
                         .fill(Color(red: swatch.r, green: swatch.g, blue: swatch.b))
@@ -1245,6 +1248,21 @@ struct ClipboardTabView: View {
             } else {
                 Text(stamp(entry.date)).font(.system(size: 8.5)).foregroundStyle(.gray)
                     .fixedSize()
+            }
+
+            if let imageURL {
+                Button {
+                    onPreview?(imageURL)
+                } label: {
+                    Image(systemName: "eye")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.gray)
+                .help("Quick Look \(entry.preview)")
+                .accessibilityLabel("Quick Look \(entry.preview)")
             }
 
             if let webURL {
@@ -1288,6 +1306,7 @@ struct ClipboardTabView: View {
             if inside { selectedID = entry.id }
             else if selectedID == entry.id { selectedID = nil }
         }
+        .modifier(ClipboardImageDrag(url: imageURL))
     }
 
     /// Copying shows a tick in place of the age for a moment: the pasteboard
@@ -1310,6 +1329,21 @@ struct ClipboardTabView: View {
         if seconds < 3600 { return "\(Int(seconds / 60))m ago" }
         if seconds < 86_400 { return "\(Int(seconds / 3600))h ago" }
         return "\(Int(seconds / 86_400))d ago"
+    }
+}
+
+/// Only a picture row is draggable. A text row dragged out hands the receiver nothing,
+/// and a provider built from a URL that is no longer on disk drags an empty file, so
+/// text stays click-to-copy and the drag is attached only when there is a file.
+struct ClipboardImageDrag: ViewModifier {
+    let url: URL?
+
+    func body(content: Content) -> some View {
+        if let url {
+            content.onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+        } else {
+            content
+        }
     }
 }
 

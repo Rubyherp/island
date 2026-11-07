@@ -39,12 +39,12 @@ final class ShelfPreviewController: NSObject, ObservableObject, NSWindowDelegate
     @Published var urls: [URL] = []
     @Published var index = 0
     private(set) var window: NSWindow?
-    func show(_ urls: [URL]) {
+    func show(_ urls: [URL], title: String = "Shelf Preview") {
         close()
         guard !urls.isEmpty else { return }
         self.urls = urls; index = 0
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.title = "Shelf Preview"; window.delegate = self
+        window.isReleasedWhenClosed = false; window.title = title; window.delegate = self
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = NSHostingView(rootView: ShelfPreviewView(controller: self))
         window.minSize = NSSize(width: 360, height: 260)
