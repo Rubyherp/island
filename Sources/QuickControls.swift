@@ -183,12 +183,14 @@ extension IslandView {
                         Text(model.volumeAvailable ? "\(Int(model.volume))%" : "Fixed").font(.system(size: 9)).monospacedDigit().foregroundStyle(.gray).frame(width: 30)
                     }.frame(minWidth: 110, maxWidth: .infinity)
                 case .output:
-                    AudioOutputPicker(outputs: model.audioOutputs, model: model).frame(width: 100, height: 24)
+                    AudioOutputStripButton(outputs: model.audioOutputs, model: model, tint: tint)
+                        .frame(width: 100, height: 24)
                 case .focus:
                     iconButton("timer", title: "Open focus timer", color: model.session.hasActivity ? tint : .gray) { model.openTab(0) }
                 case .awake:
                     Button {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                            model.showingOutputMenu = false
                             model.showingAwakeMenu.toggle()
                         }
                         model.feedback(.control)
@@ -352,6 +354,158 @@ struct KeepAwakeDropdown: View {
         .onHover { inside in
             if inside { hoveredID = duration.id }
             else if hoveredID == duration.id { hoveredID = nil }
+        }
+    }
+}
+
+struct AudioOutputStripButton: View {
+    @ObservedObject var outputs: AudioOutputs
+    @ObservedObject var model: IslandState
+    let tint: Color
+
+    var body: some View {
+        let current = outputs.selected
+        Button {
+            outputs.refresh()
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                model.showingAwakeMenu = false
+                model.showingOutputMenu.toggle()
+            }
+            model.feedback(.control)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: current?.symbol ?? "airplay.audio")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(model.showingOutputMenu ? tint : .gray)
+                Text(current?.name ?? "Output")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(model.showingOutputMenu ? .white : .gray)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(model.showingOutputMenu ? tint.opacity(0.16) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sound output: \(current?.name ?? "Choose a device")")
+        .accessibilityLabel("Sound output: \(current?.name ?? "Choose a device")")
+    }
+}
+
+struct AudioOutputDropdown: View {
+    @ObservedObject var outputs: AudioOutputs
+    @ObservedObject var model: IslandState
+    let tint: Color
+    @State private var hoveredID: UInt32?
+    @State private var hoveredSettings = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(systemName: "airplay.audio")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text("SOUND OUTPUT")
+                    .font(.system(size: 8, weight: .bold))
+                    .tracking(1.4)
+                    .foregroundStyle(.gray)
+                Spacer(minLength: 4)
+                Button {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/PreferencePanes/Sound.prefPane"))
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                        model.showingOutputMenu = false
+                    }
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(hoveredSettings ? .white : .gray)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open Sound Settings…")
+                .accessibilityLabel("Open Sound Settings")
+                .onHover { hoveredSettings = $0 }
+            }
+            .padding(.horizontal, 3)
+
+            if outputs.devices.isEmpty {
+                Text("No connected audio outputs")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.gray)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 4)
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(Array(outputs.devices.prefix(4))) { device in
+                        deviceRow(device)
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .frame(width: 196)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color(white: 0.06).opacity(0.98))
+                .shadow(color: .black.opacity(0.65), radius: 16, x: 0, y: 8)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    private func deviceRow(_ device: AudioOutput) -> some View {
+        let isSelected = device.id == outputs.selectedID
+        let isHovered = hoveredID == device.id
+        return Button {
+            if outputs.select(device) {
+                model.feedback(.control)
+                model.showGestureHint(device.name)
+            } else {
+                model.showGestureHint(outputs.error)
+            }
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                model.showingOutputMenu = false
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: device.symbol)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(isSelected ? tint : (isHovered ? .white : .gray))
+                    .frame(width: 14)
+                Text(device.name)
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .white : (isHovered ? .white : .white.opacity(0.82)))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if isSelected {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(
+                isSelected ? tint.opacity(0.20) : (isHovered ? .white.opacity(0.09) : .white.opacity(0.04)),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(isSelected ? tint.opacity(0.55) : .white.opacity(isHovered ? 0.14 : 0.05), lineWidth: 0.75)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hoveredID = device.id }
+            else if hoveredID == device.id { hoveredID = nil }
         }
     }
 }

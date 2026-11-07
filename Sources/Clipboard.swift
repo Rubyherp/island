@@ -158,6 +158,38 @@ enum ClipboardRules {
         let next = min(entries.count - 1, max(0, index + delta))
         return entries[next].id
     }
+
+    /// Returns a web URL when the entry is a single http/https URL string.
+    static func detectedURL(in text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
+    }
+
+    /// Parses `#RGB` or `#RRGGBB` hex color strings into normalized RGB components (`0...1`) and uppercase `#RRGGBB`.
+    static func detectedHexColor(in text: String) -> (r: Double, g: Double, b: Double, hex: String)? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("#") else { return nil }
+        let raw = String(trimmed.dropFirst())
+        let expanded: String
+        if raw.count == 3 {
+            expanded = raw.map { "\($0)\($0)" }.joined()
+        } else if raw.count == 6 {
+            expanded = raw
+        } else {
+            return nil
+        }
+        guard let value = UInt32(expanded, radix: 16) else { return nil }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        return (r: r, g: g, b: b, hex: "#" + expanded.uppercased())
+    }
 }
 
 /// Watches the pasteboard while the user has history switched on.

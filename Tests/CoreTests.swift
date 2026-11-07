@@ -621,6 +621,13 @@ struct CoreTests {
         assert(ShelfRules.summaryText(files: [f1, f2], selected: [f1], sizeOf: { _ in 1_048_576 }).hasPrefix("1 selected · "))
         assert(ShelfRules.archiveDestination(for: [f1], exists: { $0.path == "/tmp/doc1.zip" })?.lastPathComponent == "doc1 2.zip")
         assert(ShelfRules.archiveDestination(for: [f1, f2], exists: { _ in false })?.lastPathComponent == "Shelf Archive.zip")
+        // 8. Artwork palette extraction picks vibrant samples and rejects grayscale/dark covers.
+        assert(ArtworkPalette.vibrantRGB(samples: [(0.1, 0.1, 0.1), (0.5, 0.5, 0.5), (0.95, 0.95, 0.95)]) == nil,
+               "Grayscale samples leave the theme accent in charge")
+        let vibrant = ArtworkPalette.vibrantRGB(samples: [(0.12, 0.12, 0.14), (0.85, 0.22, 0.45)])
+        assert(vibrant != nil && (vibrant?.r ?? 0) > (vibrant?.g ?? 1),
+               "Vibrant sample is selected and boosted for dark backgrounds")
+        print("PASS: artwork palette extraction")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

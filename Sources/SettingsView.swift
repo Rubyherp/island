@@ -290,6 +290,8 @@ struct SettingsView: View {
             card("VISUALIZER") {
                 toggle("Beat-reactive audio", detail: "Analyze only the selected music player. Requires macOS audio-recording permission.", value: $prefs.beatReactive)
                 Divider()
+                toggle("Album-reactive color", detail: "Tint the audio visualizer with the current album artwork’s palette.", value: $prefs.artworkAdaptiveTint)
+                Divider()
                 row("Visualizer style", detail: "Responds to live frequency levels. Silence stays still; Reduce Motion is respected.") {
                     Picker("Visualizer style", selection: $prefs.visualizerStyle) {
                         ForEach(["Bars", "Wave", "Dots", "Off"], id: \.self) { Text($0) }
@@ -483,6 +485,8 @@ struct SettingsView: View {
                 if prefs.launchAtLogin && !LoginItem.isEnabled {
                     Text("The login item could not be written. Island still opens when you launch it.").font(.system(size: 10)).foregroundStyle(.orange)
                 }
+                Divider()
+                toggle("Show icon in menu bar", detail: "Keep the Island icon visible in the macOS status bar.", value: $prefs.showMenuBarIcon)
             }
             card("ACTIVITY CARDS") {
                 toggle("Brief activity cards", detail: "Charging when Island HUDs are off, sound output changes, completed focus sessions, and meetings. Cards dismiss after four seconds; hover to keep one visible.", value: $prefs.activityCards)

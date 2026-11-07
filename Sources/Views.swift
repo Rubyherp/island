@@ -167,6 +167,7 @@ struct IslandView: View {
     @State private var shimmerOn = false
     @Namespace private var tabNamespace
     var tint: Color { prefs.color }
+    var musicTint: Color { (prefs.artworkAdaptiveTint ? model.artworkTint : nil) ?? tint }
     var body: some View {
         let stage = CGSize(width: CornerLayout.stageWidth(islandWidth: prefs.fullWidth),
                            height: model.topInset + 240)
@@ -362,7 +363,7 @@ struct IslandView: View {
         } else if model.playing {
             PlaybackVisualizer(style: "Bars", playing: model.playing, visible: !model.expanded,
                                reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                               color: tint, spectrum: model.spectrum).frame(width: 25, height: 20)
+                               color: musicTint, spectrum: model.spectrum).frame(width: 25, height: 20)
         } else if model.showsCalendarActivity {
             Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).frame(width: 25)
@@ -428,7 +429,7 @@ struct IslandView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if model.showingAwakeMenu && !model.showingSections {
+            if (model.showingAwakeMenu || model.showingOutputMenu) && !model.showingSections {
                 ZStack(alignment: .bottomTrailing) {
                     Color.white.opacity(0.001)
                         .padding(.bottom, 28)
@@ -436,10 +437,16 @@ struct IslandView: View {
                         .onTapGesture {
                             withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
                                 model.showingAwakeMenu = false
+                                model.showingOutputMenu = false
                             }
                         }
-                    KeepAwakeDropdown(model: model, tint: tint)
-                        .padding(.bottom, 30)
+                    if model.showingAwakeMenu {
+                        KeepAwakeDropdown(model: model, tint: tint)
+                            .padding(.bottom, 30)
+                    } else if model.showingOutputMenu {
+                        AudioOutputDropdown(outputs: model.audioOutputs, model: model, tint: tint)
+                            .padding(.bottom, 30)
+                    }
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottomTrailing)))
             }
@@ -645,7 +652,7 @@ struct IslandView: View {
                     PlaybackVisualizer(style: prefs.visualizerStyle, playing: model.playing,
                         visible: model.presentation == .full && model.contentVisible && model.tab == 1,
                         reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                        color: tint, spectrum: model.spectrum).frame(width: 44, height: 44)
+                        color: musicTint, spectrum: model.spectrum).frame(width: 44, height: 44)
                 }
             }.frame(height: 70)
             MusicTimeline(model: model).frame(height: 19)
@@ -1202,10 +1209,21 @@ struct ClipboardTabView: View {
     }
 
     private func row(_ entry: ClipboardEntry) -> some View {
-        HStack(spacing: 7) {
+        let hexSwatch = entry.isImage ? nil : ClipboardRules.detectedHexColor(in: entry.text)
+        let webURL = entry.isImage ? nil : ClipboardRules.detectedURL(in: entry.text)
+        return HStack(spacing: 7) {
             HStack(spacing: 6) {
                 if let url = store.imageURL(for: entry) {
                     ClipboardThumb(url: url)
+                } else if let swatch = hexSwatch {
+                    RoundedRectangle(cornerRadius: 3.5)
+                        .fill(Color(red: swatch.r, green: swatch.g, blue: swatch.b))
+                        .frame(width: 12, height: 12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 3.5)
+                                .strokeBorder(.white.opacity(0.25), lineWidth: 0.75)
+                        )
+                        .help(swatch.hex)
                 }
                 Text(entry.preview)
                     .font(.system(size: 10.5))
@@ -1227,6 +1245,21 @@ struct ClipboardTabView: View {
             } else {
                 Text(stamp(entry.date)).font(.system(size: 8.5)).foregroundStyle(.gray)
                     .fixedSize()
+            }
+
+            if let webURL {
+                Button {
+                    NSWorkspace.shared.open(webURL)
+                } label: {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(tint)
+                .help("Open \(webURL.host ?? "link")")
+                .accessibilityLabel("Open link")
             }
 
             Button { store.togglePin(entry) } label: {
