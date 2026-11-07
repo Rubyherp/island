@@ -741,16 +741,17 @@ enum ReminderPlanner {
         return overdue > 0 ? "\(overdue) OVERDUE" : "UP NEXT"
     }
 
-    static func dueLabel(for reminder: ReminderSnapshot, now: Date) -> String {
+    static func dueLabel(for reminder: ReminderSnapshot, now: Date, calendar: Calendar = .current) -> String {
         guard let due = reminder.due else { return "Anytime" }
         if due < now { return "Overdue" }
-        if Calendar.current.isDateInToday(due) {
-            return reminder.hasTime ? "Today \(timeText(due))" : "Today"
-        }
-        if Calendar.current.isDateInTomorrow(due) { return "Tomorrow" }
-        let start = Calendar.current.startOfDay(for: now)
-        let end = Calendar.current.startOfDay(for: due)
-        let days = Calendar.current.dateComponents([.day], from: start, to: end).day ?? 99
+        // Day boundaries are counted from the `now` the caller passed, not from the clock:
+        // `Calendar.isDateInToday` consults the real date, so a label built for a passed-in
+        // time would flip to "Today" at midnight while the caller still means yesterday.
+        let start = calendar.startOfDay(for: now)
+        let dueStart = calendar.startOfDay(for: due)
+        let days = calendar.dateComponents([.day], from: start, to: dueStart).day ?? 99
+        if days == 0 { return reminder.hasTime ? "Today \(timeText(due))" : "Today" }
+        if days == 1 { return "Tomorrow" }
         if days < 7 { return weekday(due) }
         return shortDate(due)
     }
@@ -776,6 +777,134 @@ enum ReminderPlanner {
         guard trimmed.count > undoTitleLimit else { return trimmed }
         let cut = String(trimmed.prefix(undoTitleLimit - 1)).trimmingCharacters(in: .whitespaces)
         return cut + "…"
+    }
+
+    /// A quick-added reminder split into the part the user meant as a name and the part
+    /// they meant as a date. `due` is nil when they typed no date at all.
+    struct Draft: Equatable {
+        let title: String
+        let due: DateComponents?
+    }
+
+    private enum DayWord {
+        case today, tomorrow, tonight
+    }
+
+    /// Reads trailing date and time words out of a quick-add line: "Send report tomorrow
+    /// 3pm" is a reminder called "Send report" due tomorrow at 15:00. Only the tail is
+    /// read, so a title containing "today" in the middle is left alone, and a token that
+    /// does not parse ("25:00", a bare "2") stays part of the title rather than becoming
+    /// a wrong date.
+    static func parseDraft(_ raw: String, now: Date, calendar: Calendar = .current) -> Draft? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var words = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+
+        // "5 pm" is one time written with a space; fold it before scanning the tail.
+        if words.count >= 2, let hour = Int(words[words.count - 2]), hour >= 1, hour <= 12 {
+            let meridiem = words[words.count - 1].lowercased()
+            if meridiem == "am" || meridiem == "pm" {
+                words[words.count - 2] += meridiem
+                words.removeLast()
+            }
+        }
+
+        var day: DayWord?
+        var clock: (hour: Int, minute: Int)?
+
+        // Either order: "tomorrow 3pm" and "3pm tomorrow" both mean the same thing.
+        for _ in 0..<2 {
+            if clock == nil, let last = words.last, let parsed = clockTime(last) {
+                clock = parsed
+                words.removeLast()
+            }
+            if day == nil, let last = words.last, let parsed = dayWord(last) {
+                day = parsed
+                words.removeLast()
+            }
+        }
+
+        guard day != nil || clock != nil else {
+            guard let title = normalizedTitle(trimmed) else { return nil }
+            return Draft(title: title, due: nil)
+        }
+
+        let title = words.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:·—-"))
+        guard let normalized = normalizedTitle(title) else { return nil }
+
+        // A day word alone is a date with no time; `hasTime` on the snapshot reads
+        // `hour != nil`, so "tomorrow" must not arrive as midnight.
+        var components = calendar.dateComponents([.year, .month, .day], from: now)
+        switch day {
+        case .tomorrow:
+            guard let next = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
+            let parts = calendar.dateComponents([.year, .month, .day], from: next)
+            components.year = parts.year; components.month = parts.month; components.day = parts.day
+        case .today, .tonight, .none:
+            break
+        }
+
+        if let clock {
+            if day == nil {
+                // A time on its own means the next one: 5pm typed at 11pm is tomorrow.
+                var todayParts = calendar.dateComponents([.year, .month, .day], from: now)
+                todayParts.hour = clock.hour; todayParts.minute = clock.minute
+                guard let candidate = calendar.date(from: todayParts) else { return nil }
+                let target = candidate > now ? candidate : (calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate)
+                let parts = calendar.dateComponents([.year, .month, .day], from: target)
+                components.year = parts.year; components.month = parts.month; components.day = parts.day
+            }
+            components.hour = clock.hour
+            components.minute = clock.minute
+        } else if day == .tonight {
+            components.hour = 20
+            components.minute = 0
+        }
+
+        return Draft(title: normalized, due: components)
+    }
+
+    /// The badge beside the input, in the same words the row will use once it is saved.
+    static func draftLabel(_ draft: Draft, now: Date, calendar: Calendar = .current) -> String? {
+        guard let due = draft.due, let date = calendar.date(from: due) else { return nil }
+        let snapshot = ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: due.hour != nil)
+        return dueLabel(for: snapshot, now: now, calendar: calendar)
+    }
+
+    private static func dayWord(_ token: String) -> DayWord? {
+        switch token.lowercased() {
+        case "today": return .today
+        case "tomorrow", "tmrw", "tmr": return .tomorrow
+        case "tonight": return .tonight
+        default: return nil
+        }
+    }
+
+    /// Only a token that carries a colon or a meridiem is read as a time, so "Buy 2
+    /// apples" keeps its number. A bare hour reaches here only after the space was folded.
+    private static func clockTime(_ token: String) -> (hour: Int, minute: Int)? {
+        var text = token.lowercased()
+        var meridiem: String?
+        if text.hasSuffix("am") || text.hasSuffix("pm") {
+            meridiem = String(text.suffix(2))
+            text = String(text.dropLast(2))
+        }
+        guard text.contains(":") || meridiem != nil else { return nil }
+        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let hourText = parts.first, let hourValue = Int(hourText) else { return nil }
+        var minute = 0
+        if parts.count == 2 {
+            guard let value = Int(parts[1]), value >= 0, value <= 59 else { return nil }
+            minute = value
+        }
+        var hour = hourValue
+        if let meridiem {
+            guard hour >= 1, hour <= 12 else { return nil }
+            hour = meridiem == "pm" ? (hour % 12) + 12 : hour % 12
+        }
+        guard hour >= 0, hour <= 23 else { return nil }
+        return (hour, minute)
     }
 
     private static let shortTime: DateFormatter = {

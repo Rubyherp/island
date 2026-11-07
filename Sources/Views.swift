@@ -934,7 +934,7 @@ struct IslandView: View {
                          onOpenReminders: { model.openReminders() },
                          onComplete: { model.completeReminder($0) },
                          onUndo: { model.undoCompleteReminder($0) },
-                         onAdd: { model.addReminder($0) },
+                         onAdd: { model.addReminder($0, due: $1) },
                          onFocusInput: { model.onTextInputFocus?() },
                          focusRevision: model.searchFocusRevision)
     }
