@@ -880,6 +880,8 @@ struct IslandView: View {
                                     tint: tint,
                                     inShelf: model.files.contains(finished.url),
                                     onPreview: { model.onShelfPreview?([finished.url]) },
+                                    onOpen: { model.openFile(finished.url) },
+                                    onAirDrop: { model.airDropFiles([finished.url]) },
                                     onAddToShelf: { model.addFiles([finished.url]) },
                                     onReveal: { NSWorkspace.shared.activateFileViewerSelecting([finished.url]) },
                                     onRemove: { model.removeCompletedDownload(finished.id) }
@@ -988,6 +990,8 @@ struct CompletedDownloadRow: View {
     let tint: Color
     let inShelf: Bool
     let onPreview: () -> Void
+    let onOpen: () -> Void
+    let onAirDrop: () -> Void
     let onAddToShelf: () -> Void
     let onReveal: () -> Void
     let onRemove: () -> Void
@@ -1012,6 +1016,28 @@ struct CompletedDownloadRow: View {
             }
             .buttonStyle(.plain)
             .help("Click to Quick Look preview · Drag to move")
+
+            Button(action: onOpen) {
+                Image(systemName: "arrow.up.forward.square")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.gray)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open \(item.name)")
+            .accessibilityLabel("Open \(item.name)")
+
+            Button(action: onAirDrop) {
+                Image(systemName: "airdrop")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.gray)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Send \(item.name) with AirDrop")
+            .accessibilityLabel("Send \(item.name) with AirDrop")
 
             Button(action: onAddToShelf) {
                 Image(systemName: inShelf ? "checkmark.rectangle.stack.fill" : "plus.rectangle.on.folder")
