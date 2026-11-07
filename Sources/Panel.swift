@@ -6,6 +6,11 @@ final class IslandPanel: NSPanel {
     /// Screen-coordinate hit rect so the transparent stage around the compact/preview
     /// island passes clicks and scrolls straight through to apps below.
     var hitTestScreenRect: (() -> NSRect)?
+    /// Exact screen-coordinate rect of the black island pill so gaps/slits between
+    /// rows or tiles inside the pill never return nil and leak scroll events to the underlay.
+    var pillScreenRect: (() -> NSRect)?
+    /// True when the full expanded island content is visible and interactive.
+    var isFullContentVisible: (() -> Bool)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -17,10 +22,17 @@ final class IslandPanel: NSPanel {
 
 final class IslandHostingView: NSHostingView<IslandView> {
     override func hitTest(_ point: NSPoint) -> NSView? {
+        let mouse = NSEvent.mouseLocation
         if let panel = window as? IslandPanel, let screenRect = panel.hitTestScreenRect?() {
-            if !screenRect.contains(NSEvent.mouseLocation) { return nil }
+            if !screenRect.contains(mouse) { return nil }
         }
-        return super.hitTest(point)
+        if let hit = super.hitTest(point) {
+            return hit
+        }
+        if let panel = window as? IslandPanel, let pillRect = panel.pillScreenRect?(), pillRect.contains(mouse) {
+            return self
+        }
+        return nil
     }
 }
 

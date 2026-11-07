@@ -25,25 +25,51 @@ struct MixerRow: View {
     }
 
     private var adjusted: Bool { percent < 99.5 }
+    private var isMuted: Bool { percent < 0.5 }
 
     var body: some View {
         HStack(spacing: 8) {
-            Group {
-                if let icon = app.icon {
-                    Image(nsImage: icon).resizable().scaledToFit()
-                } else {
-                    Image(systemName: "app.dashed").font(.system(size: 13)).foregroundStyle(.gray)
+            Button {
+                mixer.toggleMute(for: app.id)
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    Group {
+                        if let icon = app.icon {
+                            Image(nsImage: icon).resizable().scaledToFit()
+                        } else {
+                            Image(systemName: "app.dashed").font(.system(size: 13)).foregroundStyle(.gray)
+                        }
+                    }
+                    .frame(width: 20, height: 20)
+                    .opacity(isMuted ? 0.45 : (adjusted ? 1 : 0.9))
+                    if isMuted {
+                        Image(systemName: "speaker.slash.fill")
+                            .font(.system(size: 7.5, weight: .bold))
+                            .foregroundStyle(.orange)
+                            .padding(1.5)
+                            .background(.black.opacity(0.85), in: Circle())
+                            .offset(x: 2, y: 2)
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .frame(width: 20, height: 20)
-            .opacity(adjusted ? 1 : 0.9)
+            .buttonStyle(.plain)
+            .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
+            .accessibilityLabel(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
 
-            Text(app.name)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(adjusted ? .white.opacity(0.92) : .white.opacity(0.7))
-                .lineLimit(1).truncationMode(.tail)
-                .frame(width: 84, alignment: .leading)
-                .help(app.name)
+            Button {
+                mixer.activateApp(app)
+            } label: {
+                Text(app.name)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(isMuted ? .gray : (adjusted ? .white.opacity(0.92) : .white.opacity(0.7)))
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(width: 84, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open \(app.name)")
+            .accessibilityLabel("Open \(app.name)")
 
             LevelBar(
                 percent: Binding(get: { percent }, set: { value in
@@ -226,8 +252,8 @@ struct IslandView: View {
             }
         }
         .frame(width: width, height: height, alignment: .top)
+        .contentShape(shape)
         .clipShape(shape)
-        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
@@ -401,6 +427,23 @@ struct IslandView: View {
                 controlStrip.frame(height: 24)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if model.showingAwakeMenu && !model.showingSections {
+                ZStack(alignment: .bottomTrailing) {
+                    Color.white.opacity(0.001)
+                        .padding(.bottom, 28)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                                model.showingAwakeMenu = false
+                            }
+                        }
+                    KeepAwakeDropdown(model: model, tint: tint)
+                        .padding(.bottom, 30)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottomTrailing)))
+            }
+        }
     }
     var header: some View {
         HStack(spacing: 12) {
@@ -501,17 +544,54 @@ struct IslandView: View {
                     .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.session.progress)
                 VStack(spacing: 6) {
                     Text(model.clock).font(.system(size: 25, weight: .light, design: .rounded)).monospacedDigit().contentTransition(.numericText())
-                    Text(model.session.running ? "IN THE FLOW" : "YOUR TIME").font(.system(size: 8, weight: .semibold)).tracking(1.6).foregroundStyle(.gray)
+                    Text(model.session.isBreak ? "ON A BREAK" : (model.session.running ? "IN THE FLOW" : "YOUR TIME"))
+                        .font(.system(size: 8, weight: .semibold)).tracking(1.6)
+                        .foregroundStyle(model.session.isBreak ? tint : .gray)
                 }
             }.frame(width: 100, height: 100)
-            VStack(alignment: .leading, spacing: 7) {
-                Text(model.session.remaining == 0 ? "Nicely done." : "A little more focus.").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(model.session.remaining == 0 ? "Take a breath." : "Make room for one thing.").font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(model.session.remaining == 0 ? "Nicely done." : (model.session.isBreak ? "Recharge a moment." : "A little more focus."))
+                    .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                if let activeTask = model.activeFocusReminder, !model.session.isBreak {
+                    HStack(spacing: 5) {
+                        Button { model.completeReminder(activeTask) } label: {
+                            Image(systemName: "circle")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(tint)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Mark “\(activeTask.displayTitle)” complete")
+                        Button { model.cycleFocusTask() } label: {
+                            Text(activeTask.displayTitle)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .lineLimit(1)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Click to cycle focus task")
+                    }
+                } else {
+                    Text(model.session.remaining == 0 ? "Take a breath." : (model.session.isBreak ? "Step away from the screen." : "Make room for one thing."))
+                        .font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                }
+                HStack(spacing: 8) {
                     Button { model.toggleTimer() } label: {
                         Label(model.session.running ? "Pause" : "Start", systemImage: model.session.running ? "pause.fill" : "play.fill")
-                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 20).padding(.vertical, 9).background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
+                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 18).padding(.vertical, 8).background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
                     }.buttonStyle(.plain)
+                    if model.session.remaining == 0 && !model.session.isBreak {
+                        Button { model.startBreak(5) } label: {
+                            Label("5m Break", systemImage: "cup.and.saucer.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .background(tint.opacity(0.16), in: Capsule())
+                                .foregroundStyle(tint)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Start a 5-minute break")
+                    }
                     iconButton("arrow.counterclockwise", title: "Reset timer") { model.resetTimer() }
                 }
                 Text("\(model.completed) sessions done").font(.system(size: 9)).foregroundStyle(.gray)
@@ -598,59 +678,130 @@ struct IslandView: View {
             .accessibilityLabel(model.artwork == nil ? "Music player icon" : "Album artwork for \(model.album)")
     }
     var shelfView: some View {
-        VStack(spacing: 9) {
-            if model.files.isEmpty {
-                Button { model.chooseFiles() } label: {
-                    VStack(spacing: 9) {
-                        Image(systemName: "tray.and.arrow.down").font(.system(size: 26)).foregroundStyle(tint)
-                        Text("Keep it within reach.").font(.system(size: 15, weight: .medium))
-                        Text("Drop files here or click to browse.").font(.system(size: 11)).foregroundStyle(.gray)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(model.files, id: \.self) { url in
-                            HStack(spacing: 9) {
-                                HStack(spacing: 9) {
-                                    ShelfThumbnailView(url: url)
-                                    Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                    if model.shelfSelection.contains(url) { Image(systemName: "checkmark.circle.fill").foregroundStyle(tint) }
-                                }.contentShape(Rectangle())
-                                    .onTapGesture(count: 2) {
-                                        model.selectFile(url, modifiers: [])
-                                        model.openFile(url)
-                                    }
-                                    .onTapGesture { model.selectFile(url) }
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel(url.lastPathComponent)
-                                    .accessibilityAddTraits(.isButton)
-                                    .accessibilityAction { model.selectFile(url) }
-                                    .accessibilityAction(named: Text("Open")) { model.openFile(url) }
-                                    .help("Click to select · Double-click to open · Command-click to add · Shift-click for a range · Space to preview")
-                                iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
-                                iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                                iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
-                            }.padding(4).background(model.shelfSelection.contains(url) ? tint.opacity(0.13) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-                        }
+        ZStack {
+            VStack(spacing: 9) {
+                if model.files.isEmpty && !model.dropTarget && !model.airDropTarget {
+                    HStack(spacing: 10) {
+                        Button { model.chooseFiles() } label: {
+                            VStack(spacing: 7) {
+                                Image(systemName: "tray.and.arrow.down").font(.system(size: 22)).foregroundStyle(tint)
+                                Text("Keep it within reach.").font(.system(size: 13, weight: .medium))
+                                Text("Drop files here or click to browse.").font(.system(size: 10)).foregroundStyle(.gray)
+                            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        airDropZone(compact: true)
                     }
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 5) {
+                            ForEach(model.files, id: \.self) { url in
+                                HStack(spacing: 9) {
+                                    HStack(spacing: 9) {
+                                        ShelfThumbnailView(url: url)
+                                        Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                        if model.shelfSelection.contains(url) { Image(systemName: "checkmark.circle.fill").foregroundStyle(tint) }
+                                    }.contentShape(Rectangle())
+                                        .onTapGesture(count: 2) {
+                                            model.selectFile(url, modifiers: [])
+                                            model.openFile(url)
+                                        }
+                                        .onTapGesture { model.selectFile(url) }
+                                        .accessibilityElement(children: .ignore)
+                                        .accessibilityLabel(url.lastPathComponent)
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityAction { model.selectFile(url) }
+                                        .accessibilityAction(named: Text("Open")) { model.openFile(url) }
+                                        .help("Click to select · Double-click to open · Command-click to add · Shift-click for a range · Space to preview")
+                                    iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
+                                    iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                    iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
+                                }.padding(4).background(model.shelfSelection.contains(url) ? tint.opacity(0.13) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                                .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .background(Color.white.opacity(0.001))
+                        .contentShape(Rectangle())
+                    }
+                    .contentShape(Rectangle())
+                    HStack(spacing: 8) {
+                        Text(model.notice.isEmpty ? model.shelfSummaryText : model.notice)
+                            .font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Button("Preview") { model.previewSelection() }.disabled(model.files.isEmpty).help("Space to preview selected files")
+                        Button("Copy") { model.copySelectionToPasteboard() }.disabled(model.files.isEmpty).help("Copy files to clipboard (⌘C)")
+                        Button("Zip") { model.archiveSelection() }.disabled(model.files.isEmpty).help("Create a .zip archive in Finder")
+                        ShelfAirDropButton(model: model).frame(width: 73, height: 22)
+                        Button("Remove") { model.removeSelection() }.disabled(model.shelfSelection.isEmpty)
+                        Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
+                    }.buttonStyle(.plain).font(.system(size: 10))
                 }
-                HStack {
-                    Text(model.notice.isEmpty ? "\(model.shelfSelection.count) selected" : model.notice).font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
-                    Spacer(minLength: 2)
-                    Button("Preview") { model.previewSelection() }.disabled(model.files.isEmpty).help("Space to preview selected files")
-                    ShelfAirDropButton(model: model).frame(width: 73, height: 22)
-                    Button("Remove") { model.removeSelection() }.disabled(model.shelfSelection.isEmpty)
-                    Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
-                }.buttonStyle(.plain).font(.system(size: 10))
+            }
+            if model.dropTarget || model.airDropTarget {
+                HStack(spacing: 10) {
+                    VStack(spacing: 6) {
+                        Image(systemName: "tray.and.arrow.down.fill")
+                            .font(.system(size: 22, weight: .semibold)).foregroundStyle(tint)
+                        Text("Drop to Shelf").font(.system(size: 12, weight: .semibold))
+                        Text("Keep files handy in the notch").font(.system(size: 9.5)).foregroundStyle(.gray)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(tint.opacity(model.dropTarget && !model.airDropTarget ? 0.18 : 0.08),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(tint.opacity(0.65), lineWidth: 1.5))
+                    airDropZone(compact: false)
+                }
+                .padding(2)
+                .background(.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
         }
     }
+
+    private func airDropZone(compact: Bool) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: "airdrop")
+                .font(.system(size: compact ? 20 : 22, weight: .semibold))
+                .foregroundStyle(model.airDropTarget ? .white : tint)
+            Text("AirDrop").font(.system(size: compact ? 11.5 : 12, weight: .semibold))
+            Text("Drop to share")
+                .font(.system(size: 9.5))
+                .foregroundStyle(model.airDropTarget ? .white.opacity(0.85) : .gray)
+        }
+        .frame(width: compact ? 118 : 150)
+        .frame(maxHeight: .infinity)
+        .background(model.airDropTarget ? tint.opacity(0.32) : .white.opacity(0.05),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(model.airDropTarget ? tint : .white.opacity(0.12),
+                          lineWidth: model.airDropTarget ? 1.5 : 1))
+        .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.airDropTarget) { providers in
+            let lock = NSLock()
+            var dropped: [URL] = []
+            let group = DispatchGroup()
+            for provider in providers {
+                group.enter()
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url {
+                        lock.lock(); dropped.append(url); lock.unlock()
+                    }
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) {
+                if !dropped.isEmpty { model.airDropFiles(dropped) }
+            }
+            return !providers.isEmpty
+        }
+        .accessibilityLabel("Drop files to send via AirDrop")
+    }
     var calendarView: some View {
         CalendarTabView(access: model.calendarAccess,
-                        events: model.upcomingEvents,
+                        events: model.visibleCalendarEvents.isEmpty ? model.upcomingEvents : model.visibleCalendarEvents,
                         hasSelectedCalendars: model.hasVisibleCalendar,
+                        scope: $model.calendarScope,
                         tint: tint,
                         onRequest: { model.requestCalendarAccess() },
                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.calendars) },
@@ -664,7 +815,8 @@ struct IslandView: View {
                        unit: WeatherUnit(rawValue: prefs.weatherUnit) ?? .celsius,
                        tint: tint,
                        onSettings: { model.settingsSection = "Weather"; model.onSettings?() },
-                       onRefresh: { model.refreshWeather(force: true) })
+                       onRefresh: { model.refreshWeather(force: true) },
+                       onToggleUnit: { model.toggleWeatherUnit() })
     }
     var mixerView: some View {
         Group {
@@ -689,28 +841,66 @@ struct IslandView: View {
                                 else if model.hoveredMixerApp == app.id { model.hoveredMixerApp = nil }
                             }
                         }
-                    }.padding(.vertical, 1)
+                    }
+                    .padding(.vertical, 1)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.white.opacity(0.001))
+                    .contentShape(Rectangle())
                 }
+                .contentShape(Rectangle())
             }
         }
     }
-    /// Transfers in flight. A browser renames the file when it lands, so this
-    /// list empties itself — there is nothing to dismiss and nothing to clear.
+    /// Transfers in flight and recently landed downloads.
     var downloadsView: some View {
         Group {
-            if model.downloads.isEmpty {
+            if model.downloads.isEmpty && model.completedDownloads.isEmpty {
                 VStack(spacing: 7) {
                     Image(systemName: "arrow.down.circle").font(.system(size: 18)).foregroundStyle(.gray)
                     Text("Nothing downloading").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                     Text("Start a download in any browser; it shows up here.").font(.system(size: 9)).foregroundStyle(.gray)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 4) {
-                        ForEach(model.downloads) { item in
-                            DownloadRow(item: item, tint: tint)
+                VStack(spacing: 5) {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 4) {
+                            ForEach(model.downloads) { item in
+                                DownloadRow(item: item, tint: tint)
+                            }
+                            ForEach(model.completedDownloads) { finished in
+                                CompletedDownloadRow(
+                                    item: finished,
+                                    tint: tint,
+                                    inShelf: model.files.contains(finished.url),
+                                    onPreview: { model.onShelfPreview?([finished.url]) },
+                                    onAddToShelf: { model.addFiles([finished.url]) },
+                                    onReveal: { NSWorkspace.shared.activateFileViewerSelecting([finished.url]) },
+                                    onRemove: { model.removeCompletedDownload(finished.id) }
+                                )
+                            }
                         }
-                    }.padding(.vertical, 1)
+                        .padding(.vertical, 1)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.white.opacity(0.001))
+                        .contentShape(Rectangle())
+                    }
+                    .contentShape(Rectangle())
+                    if !model.completedDownloads.isEmpty {
+                        HStack(spacing: 8) {
+                            Text("\(model.completedDownloads.count) finished")
+                                .font(.system(size: 9)).foregroundStyle(.gray)
+                            Spacer(minLength: 2)
+                            Toggle("Auto-shelf", isOn: $prefs.downloadsAutoShelf)
+                                .toggleStyle(.checkbox)
+                                .controlSize(.mini)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.gray)
+                            Button("Clear finished") { model.clearCompletedDownloads() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(tint)
+                        }
+                    }
                 }
             }
         }
@@ -720,7 +910,9 @@ struct IslandView: View {
                          recording: model.prefs.clipboardHistory,
                          tint: tint,
                          onToggle: { model.toggleClipboardHistory() },
-                         onSelect: { model.selectClipboardEntry($0) })
+                         onSelect: { model.selectClipboardEntry($0) },
+                         onFocusInput: { model.onTextInputFocus?() },
+                         focusRevision: model.searchFocusRevision)
     }
     var remindersView: some View {
         RemindersTabView(access: model.reminderAccess,
@@ -730,7 +922,10 @@ struct IslandView: View {
                          onRequest: { model.requestReminderAccess() },
                          onOpenSettings: { model.openPrivacyPane(PrivacyPane.reminders) },
                          onOpenReminders: { model.openReminders() },
-                         onComplete: { model.completeReminder($0) })
+                         onComplete: { model.completeReminder($0) },
+                         onAdd: { model.addReminder($0) },
+                         onFocusInput: { model.onTextInputFocus?() },
+                         focusRevision: model.searchFocusRevision)
     }
 }
 
@@ -781,6 +976,77 @@ struct DownloadRow: View {
     }
 }
 
+struct CompletedDownloadRow: View {
+    let item: CompletedDownload
+    let tint: Color
+    let inShelf: Bool
+    let onPreview: () -> Void
+    let onAddToShelf: () -> Void
+    let onReveal: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onPreview) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13)).foregroundStyle(tint).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(1).truncationMode(.middle)
+                        Text("\(DownloadRules.bytesText(item.bytes)) · Completed")
+                            .font(.system(size: 8.5)).monospacedDigit().foregroundStyle(.gray)
+                    }
+                    Spacer(minLength: 2)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Click to Quick Look preview · Drag to move")
+
+            Button(action: onAddToShelf) {
+                Image(systemName: inShelf ? "checkmark.rectangle.stack.fill" : "plus.rectangle.on.folder")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(inShelf ? tint : .gray)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(inShelf)
+            .help(inShelf ? "Already in Shelf" : "Add \(item.name) to Shelf")
+            .accessibilityLabel(inShelf ? "Already in Shelf" : "Add \(item.name) to Shelf")
+
+            Button(action: onReveal) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.gray)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Reveal \(item.name) in Finder")
+            .accessibilityLabel("Reveal \(item.name) in Finder")
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.gray)
+                    .frame(width: 18, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss \(item.name)")
+            .accessibilityLabel("Dismiss \(item.name)")
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 29)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+    }
+}
+
 /// The track. With a known total it fills; without one it carries a short
 /// travelling segment, because a 0% bar that never moves reads as stalled.
 struct DownloadBar: View {
@@ -820,13 +1086,19 @@ struct ClipboardTabView: View {
     let tint: Color
     let onToggle: () -> Void
     var onSelect: ((ClipboardEntry) -> Void)? = nil
+    var onFocusInput: (() -> Void)? = nil
+    var focusRevision: Int = 0
 
     @State private var copied: UUID?
+    @State private var query = ""
+    @State private var selectedID: UUID?
+    @FocusState private var filterFocused: Bool
 
     private var entries: [ClipboardEntry] { store.entries }
+    private var visibleEntries: [ClipboardEntry] { ClipboardRules.filtered(entries, query: query) }
 
     var body: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 6) {
             if !recording {
                 VStack(spacing: 9) {
                     Image(systemName: "doc.on.clipboard").font(.system(size: 26)).foregroundStyle(tint)
@@ -843,24 +1115,89 @@ struct ClipboardTabView: View {
                     Text("Recording. Anything you copy appears here.").font(.system(size: 9)).foregroundStyle(.gray)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // Ticked so "4m ago" ages while the panel is open instead of
-                // freezing at whatever it said when the list was drawn.
-                TimelineView(.periodic(from: .now, by: 20)) { _ in
-                    ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(entries) { entry in
-                                row(entry)
+                filterBar
+                if visibleEntries.isEmpty {
+                    VStack(spacing: 4) {
+                        Text("No matches for “\(query)”").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        Text("Try a shorter keyword.").font(.system(size: 9)).foregroundStyle(.gray)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    // Ticked so "4m ago" ages while the panel is open instead of
+                    // freezing at whatever it said when the list was drawn.
+                    TimelineView(.periodic(from: .now, by: 20)) { _ in
+                        ScrollView {
+                            LazyVStack(spacing: 4) {
+                                ForEach(visibleEntries) { entry in
+                                    row(entry)
+                                }
                             }
+                            .frame(maxWidth: .infinity)
+                            .background(Color.white.opacity(0.001))
+                            .contentShape(Rectangle())
                         }
+                        .contentShape(Rectangle())
                     }
                 }
                 HStack(spacing: 6) {
-                    Text("\(entries.count) kept").font(.system(size: 9)).foregroundStyle(.gray)
+                    Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                         ? "\(entries.count) kept"
+                         : "\(visibleEntries.count) of \(entries.count)")
+                        .font(.system(size: 9)).foregroundStyle(.gray)
                     Spacer(minLength: 2)
                     Button("Clear", action: store.clear).font(.system(size: 10))
                     Button("Off", action: onToggle).font(.system(size: 10)).foregroundStyle(.gray)
                 }.buttonStyle(.plain)
             }
+        }
+        .onKeyPress(.downArrow) {
+            guard recording, !visibleEntries.isEmpty else { return .ignored }
+            selectedID = ClipboardRules.movedSelection(current: selectedID, in: visibleEntries, delta: 1)
+            return .handled
+        }
+        .onKeyPress(.upArrow) {
+            guard recording, !visibleEntries.isEmpty else { return .ignored }
+            selectedID = ClipboardRules.movedSelection(current: selectedID, in: visibleEntries, delta: -1)
+            return .handled
+        }
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.gray)
+            TextField("Filter clipboard…", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 10.5))
+                .focused($filterFocused)
+                .onSubmit {
+                    if let chosen = visibleEntries.first(where: { $0.id == selectedID }) ?? visibleEntries.first {
+                        copy(chosen)
+                    }
+                }
+                .simultaneousGesture(TapGesture().onEnded { onFocusInput?() })
+                .accessibilityLabel("Filter clipboard")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    selectedID = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.gray)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear filter")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 21)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+        .onChange(of: query) { _, _ in
+            selectedID = visibleEntries.first?.id
+        }
+        .onChange(of: focusRevision) { _, _ in
+            filterFocused = true
         }
     }
 
@@ -913,7 +1250,11 @@ struct ClipboardTabView: View {
         }
         .padding(.horizontal, 6)
         .frame(height: 26)
-        .background(entry.pinned ? tint.opacity(0.10) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+        .background(selectedID == entry.id ? tint.opacity(0.16) : (entry.pinned ? tint.opacity(0.10) : .white.opacity(0.05)), in: RoundedRectangle(cornerRadius: 7))
+        .onHover { inside in
+            if inside { selectedID = entry.id }
+            else if selectedID == entry.id { selectedID = nil }
+        }
     }
 
     /// Copying shows a tick in place of the age for a moment: the pasteboard

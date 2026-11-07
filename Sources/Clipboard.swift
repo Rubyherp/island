@@ -138,6 +138,26 @@ enum ClipboardRules {
     static func shouldPaste(pasteOnClick: Bool, trusted: Bool, optionHeld: Bool) -> Bool {
         pasteOnClick && trusted && !optionHeld
     }
+
+    /// Filters clipboard history by query (case- and diacritic-insensitive) while
+    /// preserving pinned-first ordering. Empty or whitespace queries return the full list.
+    static func filtered(_ entries: [ClipboardEntry], query: String) -> [ClipboardEntry] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return entries }
+        return entries.filter {
+            $0.text.localizedStandardContains(trimmed) || $0.preview.localizedStandardContains(trimmed)
+        }
+    }
+
+    /// Moves the highlighted entry up (`delta < 0`) or down (`delta > 0`) inside the visible list.
+    static func movedSelection(current: UUID?, in entries: [ClipboardEntry], delta: Int) -> UUID? {
+        guard !entries.isEmpty else { return nil }
+        guard let current, let index = entries.firstIndex(where: { $0.id == current }) else {
+            return delta < 0 ? entries.last?.id : entries.first?.id
+        }
+        let next = min(entries.count - 1, max(0, index + delta))
+        return entries[next].id
+    }
 }
 
 /// Watches the pasteboard while the user has history switched on.

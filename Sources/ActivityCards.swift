@@ -3,7 +3,7 @@ import SwiftUI
 import QuartzCore
 
 struct ActivityCard: Identifiable {
-    enum Kind { case power, output, timer, calendar }
+    enum Kind { case power, output, timer, calendar, download }
     let id = UUID()
     let kind: Kind
     let title: String
@@ -17,6 +17,7 @@ struct ActivityCard: Identifiable {
         case .output: return "airplay.audio"
         case .timer: return "checkmark.circle.fill"
         case .calendar: return "calendar.badge.clock"
+        case .download: return "arrow.down.circle.fill"
         }
     }
 }

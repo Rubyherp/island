@@ -459,13 +459,17 @@ struct PanelLayoutTests {
         prefs.systemHUD = false
         model.syncBluetoothMonitoring()
         assert(!model.bluetooth.isRunning, "Turning off System HUDs stops Bluetooth monitoring")
-        assert(!prefs.clipboardPaste && prefs.globalShortcut == GlobalShortcutSpec.off.rawValue)
+        assert(!prefs.clipboardPaste && !prefs.downloadsAutoShelf && prefs.globalShortcut == GlobalShortcutSpec.off.rawValue)
         prefs.clipboardPaste = true
+        prefs.downloadsAutoShelf = true
         prefs.globalShortcut = GlobalShortcutSpec.optionSpace.rawValue
         let reloadedShortcutPrefs = Preferences(store: prefs.store)
-        assert(reloadedShortcutPrefs.clipboardPaste && reloadedShortcutPrefs.globalShortcut == GlobalShortcutSpec.optionSpace.rawValue,
-               "Clipboard paste-on-click and global shortcut persist")
+        assert(reloadedShortcutPrefs.clipboardPaste && reloadedShortcutPrefs.downloadsAutoShelf
+               && reloadedShortcutPrefs.globalShortcut == GlobalShortcutSpec.optionSpace.rawValue,
+               "Clipboard paste-on-click, downloads auto-shelf, and global shortcut persist")
+        assert(ActivityCard(kind: .download, title: "Download complete", detail: "Archive.zip").symbol == "arrow.down.circle.fill")
         prefs.clipboardPaste = false
+        prefs.downloadsAutoShelf = false
         prefs.globalShortcut = GlobalShortcutSpec.off.rawValue
         print("PASS: corner controls default on, gallery lists every section regardless of strip visibility, closes on collapse and selection, resets to the default section, toggle persists")
         print("PASS: a section shortcut toggles back to the section you came from")

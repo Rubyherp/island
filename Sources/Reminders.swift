@@ -107,6 +107,33 @@ final class ReminderStore: ObservableObject {
         }
     }
 
+    /// Creates a new incomplete reminder in the user's default Reminders list.
+    @discardableResult
+    func add(_ rawTitle: String) -> Bool {
+        guard access == .granted, let title = ReminderPlanner.normalizedTitle(rawTitle) else { return false }
+        guard let calendar = store.defaultCalendarForNewReminders() ?? store.calendars(for: .reminder).first else {
+            error = "No Reminders list available."
+            onChange?()
+            return false
+        }
+        let item = EKReminder(eventStore: store)
+        item.calendar = calendar
+        item.title = title
+        do {
+            try store.save(item, commit: true)
+            let snap = Self.snapshot(item)
+            objects[snap.id] = item
+            reminders.insert(snap, at: 0)
+            error = ""
+            onChange?()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            onChange?()
+            return false
+        }
+    }
+
     func stop() {
         if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
     }
@@ -146,9 +173,15 @@ struct RemindersTabView: View {
     let onOpenSettings: () -> Void
     let onOpenReminders: () -> Void
     let onComplete: (ReminderSnapshot) -> Void
+    var onAdd: ((String) -> Bool)? = nil
+    var onFocusInput: (() -> Void)? = nil
+    var focusRevision: Int = 0
+
+    @State private var draftTitle = ""
+    @FocusState private var inputFocused: Bool
 
     var body: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 5) {
             HStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     let overdue = ReminderPlanner.overdueCount(reminders, now: context.date)
@@ -172,13 +205,17 @@ struct RemindersTabView: View {
                 }.buttonStyle(.plain).help("Open Reminders").accessibilityLabel("Open Reminders")
             }.frame(height: 14)
 
+            if access == .granted, onAdd != nil {
+                quickAddBar
+            }
+
             Group {
                 switch access {
                 case .granted:
                     grantedBody
                 case .notDetermined:
                     permissionBody(title: "Your reminders, at a glance.",
-                                   detail: "Island shows incomplete reminders and lets you tick them off. It never edits titles or due dates.",
+                                   detail: "Island shows incomplete reminders and lets you tick them off or add new ones.",
                                    button: "Connect Reminders", action: onRequest)
                 case .denied:
                     permissionBody(title: "Reminders access is off.",
@@ -187,6 +224,40 @@ struct RemindersTabView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var quickAddBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+            TextField("New reminder…", text: $draftTitle)
+                .textFieldStyle(.plain)
+                .font(.system(size: 10.5))
+                .focused($inputFocused)
+                .onSubmit(submitDraft)
+                .simultaneousGesture(TapGesture().onEnded { onFocusInput?() })
+                .accessibilityLabel("New reminder")
+            if ReminderPlanner.normalizedTitle(draftTitle) != nil {
+                Button("Add", action: submitDraft)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+        .onChange(of: focusRevision) { _, _ in
+            inputFocused = true
+        }
+    }
+
+    private func submitDraft() {
+        guard let title = ReminderPlanner.normalizedTitle(draftTitle) else { return }
+        if onAdd?(title) == true {
+            draftTitle = ""
+        }
     }
 
     @ViewBuilder private var grantedBody: some View {
@@ -203,7 +274,11 @@ struct RemindersTabView: View {
                         }
                     }
                     .padding(.trailing, 2)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.white.opacity(0.001))
+                    .contentShape(Rectangle())
                 }
+                .contentShape(Rectangle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -305,7 +380,7 @@ extension SettingsView {
                         .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
                 }
                 Divider()
-                info("checkmark.circle", "Tick one off", "Completing a reminder in the tab marks it complete in Reminders. Island never edits titles, due dates, or lists.")
+                info("checkmark.circle", "Add or tick one off", "Quickly add a new reminder to your default list or mark an existing one complete. Island never edits or deletes existing reminders.")
             }
             card("WHAT IT READS") {
                 info("checklist", "Incomplete reminders", reminderSummary)

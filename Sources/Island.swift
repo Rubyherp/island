@@ -63,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var pointerWork: DispatchWorkItem?
     var pointerMonitor: Any?
+    var dragMonitor: Any?
+    var dragPasteboardChange = -1
+    var dragCarriesFiles = false
     let globalHotKey = GlobalHotKey()
     var monitor: Any?
     var intent = HoverIntent()
@@ -93,6 +96,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return .zero }
             return self.visibleFrame(presentation: self.model.presentation).insetBy(dx: -6, dy: -6)
         }
+        panel.pillScreenRect = { [weak self] in
+            guard let self else { return .zero }
+            return self.pillFrame(presentation: self.model.presentation)
+        }
+        panel.isFullContentVisible = { [weak self] in
+            guard let self else { return false }
+            return self.model.contentVisible && self.model.presentation == .full
+                && !self.model.dropTarget && !self.model.airDropTarget
+        }
         globalHotKey.onTrigger = { [weak self] in self?.toggleViaShortcut() }
         syncGlobalHotKey()
         model.onActivity = { [weak self] card in
@@ -109,9 +121,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let url = card.url { self.model.openMeeting(url) }
                 else if let url = card.calendarURL { NSWorkspace.shared.open(url) }
                 else { self.model.openTab(IslandTab.calendar.rawValue) }
+            case .download:
+                if self.prefs.downloadsAutoShelf {
+                    self.model.openTab(IslandTab.shelf.rawValue)
+                } else {
+                    self.model.openTab(IslandTab.downloads.rawValue)
+                }
             }
         }
         model.onShelfFocus = { [weak self] in self?.panel.makeKey(); self?.panel.makeFirstResponder(self?.panel.contentView) }
+        model.onTextInputFocus = { [weak self] in self?.panel.makeKey() }
         model.onShelfPreview = { [weak self] urls in self?.shelfPreview.show(urls) }
         // A click on the notch or the preview puts the pointer at the panel, so it
         // must not be held for a fixed two seconds: the closing delay decides.
@@ -204,12 +223,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
             if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
-            if let self, event.window === self.panel, self.model.presentation == .full, self.model.tab == 2,
-               !(self.panel.firstResponder is NSTextView) {
-                if event.keyCode == 49 { self.model.previewSelection(); return nil }
-                if event.keyCode == 0, event.modifierFlags.contains(.command) { self.model.shelfSelection = Set(self.model.files); return nil }
+            if let self, event.window === self.panel, self.model.presentation == .full {
+                let editing = self.panel.firstResponder is NSTextView
+                let command = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+                if let nav = KeyboardNavigation.action(characters: event.charactersIgnoringModifiers,
+                                                       command: command,
+                                                       editingText: editing,
+                                                       currentTab: self.model.tab,
+                                                       displayTabs: self.model.displayTabs) {
+                    switch nav {
+                    case .selectTab(let target), .cycleTab(let target):
+                        self.model.selectTab(target)
+                    case .toggleSectionsGallery:
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            self.model.showingSections.toggle()
+                        }
+                    case .focusSearch:
+                        self.model.focusActiveTabInput()
+                    }
+                    return nil
+                }
+                if self.model.tab == 2, !editing {
+                    if event.keyCode == 49 { self.model.previewSelection(); return nil }
+                    if event.keyCode == 0, event.modifierFlags.contains(.command) { self.model.shelfSelection = Set(self.model.files); return nil }
+                    if event.keyCode == 8, event.modifierFlags.contains(.command) { self.model.copySelectionToPasteboard(); return nil }
+                }
             }
             if event.keyCode == 53, event.window === self?.panel {
+                if self?.model.showingAwakeMenu == true { self?.model.showingAwakeMenu = false; return nil }
                 if self?.model.showingSections == true { self?.model.showingSections = false; return nil }
                 self?.collapse(); return nil
             }
@@ -219,6 +260,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if targeted { self?.model.tab = 2; self?.show() }
             else { self?.trackPointer() }
         }.store(in: &subscriptions)
+        model.$airDropTarget.removeDuplicates().sink { [weak self] targeted in
+            if targeted { self?.model.tab = 2; self?.show() }
+            else { self?.trackPointer() }
+        }.store(in: &subscriptions)
+        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            self?.handleGlobalDrag(event)
+        }
         model.$interacting.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.trackPointer() }
             .store(in: &subscriptions)
@@ -276,6 +324,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let size = CompactBounce.size(restingWidth: model.compactWidth, topInset: model.topInset, bounced: bounced)
         return NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
     }
+    /// The exact screen rect of the black island pill (excluding outer corner-button gutters).
+    func pillFrame(presentation: IslandPresentation) -> NSRect {
+        guard let screen else { return .zero }
+        switch presentation {
+        case .compact:
+            return compactPillFrame(bounced: model.compactBounced)
+        case .preview:
+            let w = prefs.previewWidth
+            let h = model.topInset + 116
+            return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
+        case .full:
+            let w = prefs.fullWidth
+            let h = model.topInset + bodyHeight
+            return NSRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
+        }
+    }
     /// The visible island rect for hit-testing and positioning HUD/activity cards below the panel.
     func visibleFrame(presentation: IslandPresentation) -> NSRect {
         guard let screen else { return .zero }
@@ -313,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.hoveredTab = nil; model.tabHoverWork?.cancel()
         // The hover preview stays silent; only the full panel opening or closing taps back.
         if ExpansionFeedback.taps(previous: previous, next: presentation) { model.feedback(.expansion) }
-        if presentation != .full { panel.makeFirstResponder(nil); panel.resignKey() }
+        if presentation != .full { model.showingAwakeMenu = false; panel.makeFirstResponder(nil); panel.resignKey() }
         let targetVisible = visibleFrame(presentation: presentation)
         if duration == 0 {
             model.transitioning = false
@@ -386,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hitRect = model.expanded ? visibleFrame(presentation: model.presentation).insetBy(dx: -7, dy: -7) : compactPillFrame(bounced: model.compactBounced)
         let inside = hitRect.contains(point)
         let editing = panel.isKeyWindow && panel.firstResponder is NSTextView
-        let held = model.pinned || model.interacting || model.dropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
+        let held = model.pinned || model.interacting || model.dropTarget || model.airDropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
         let opensOnHover = CompactBounce.opensOnHover(hoverEnabled: prefs.hoverEnabled, hoverBounce: prefs.hoverBounce)
         if let action = intent.action(inside: inside, expanded: model.expanded, held: held, hoverEnabled: opensOnHover, now: now, openDelay: openDelay, closeDelay: closeDelay) {
             setPresentation(action ? (prefs.hoverPreview ? .preview : .full) : .compact)
@@ -437,6 +501,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if !needed, let monitor = pointerMonitor {
             NSEvent.removeMonitor(monitor)
             pointerMonitor = nil
+        }
+    }
+    func handleGlobalDrag(_ event: NSEvent) {
+        if event.type == .leftMouseUp {
+            dragCarriesFiles = false
+            trackPointer()
+            return
+        }
+        let pb = NSPasteboard(name: .drag)
+        if pb.changeCount != dragPasteboardChange {
+            dragPasteboardChange = pb.changeCount
+            dragCarriesFiles = pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        }
+        guard dragCarriesFiles else { return }
+        if DragDropRules.isApproachingNotch(point: NSEvent.mouseLocation, notchRect: compactPillFrame(bounced: false)) {
+            if model.tab != IslandTab.shelf.rawValue { model.selectTab(IslandTab.shelf.rawValue) }
+            showUntil = Date().addingTimeInterval(0.6)
+            if model.presentation != .full {
+                setPresentation(.full)
+                panel.orderFrontRegardless()
+            }
         }
     }
     func setCompactBounce(_ bounced: Bool) {
@@ -544,7 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// does not, and the configured closing delay should be what you feel.
     func presentPanel(grace: Bool) {
         showUntil = Date().addingTimeInterval(PanelHold.afterShow(grace: grace, motion: prefs.motionDuration))
-        setPresentation(.full); panel.orderFrontRegardless(); trackPointer()
+        setPresentation(.full); panel.orderFrontRegardless(); panel.makeKey(); trackPointer()
     }
     @objc func showPreview() {
         showUntil = Date().addingTimeInterval(1)
@@ -606,5 +691,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.reminderStore.refreshAccess()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
-    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); globalHotKey.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerWork?.cancel(); if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; if let monitor { NSEvent.removeMonitor(monitor) } }
+    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); globalHotKey.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerWork?.cancel(); if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }; if let monitor { NSEvent.removeMonitor(monitor) } }
 }

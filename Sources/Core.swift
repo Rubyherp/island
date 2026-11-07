@@ -252,9 +252,26 @@ struct DownloadItem: Identifiable, Equatable {
     let modified: Date
 }
 
+/// A download that was watched in flight and landed as a finished file in `~/Downloads`.
+struct CompletedDownload: Identifiable, Equatable {
+    let id: String
+    let url: URL
+    let name: String
+    let bytes: Int64
+    let completedAt: Date
+}
+
 /// What a download row says and how it is read, free of the filesystem so the
 /// numbers can be asserted without one.
 enum DownloadRules {
+    static let completedLimit = 8
+
+    static func insertingCompleted(_ item: CompletedDownload, into list: [CompletedDownload],
+                                   limit: Int = completedLimit) -> [CompletedDownload] {
+        var filtered = list.filter { $0.id != item.id }
+        filtered.insert(item, at: 0)
+        return Array(filtered.prefix(max(1, limit)))
+    }
     /// The suffixes browsers write while a transfer is open. Anything else in
     /// the folder is a finished file and does not belong in the list.
     static let partialSuffixes = [".download", ".crdownload", ".part", ".opdownload", ".partial"]
@@ -461,6 +478,20 @@ struct CalendarInfo: Identifiable, Equatable {
     }
 }
 
+enum CalendarAgendaScope: String, CaseIterable, Equatable {
+    case upcoming
+    case today
+    case tomorrow
+
+    var title: String {
+        switch self {
+        case .upcoming: return "Next"
+        case .today: return "Today"
+        case .tomorrow: return "Tomorrow"
+        }
+    }
+}
+
 enum CalendarPlanner {
     /// The notch and preview only speak up when an event is close enough to act on.
     static let focusWindow: TimeInterval = 60 * 60
@@ -475,6 +506,31 @@ enum CalendarPlanner {
             return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
         }
         return Array(live.prefix(limit))
+    }
+
+    static func events(for scope: CalendarAgendaScope, in events: [CalendarEventSnapshot], now: Date) -> [CalendarEventSnapshot] {
+        let allLive = upcoming(events, now: now, limit: max(1, events.count))
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: now)
+        guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday),
+              let endOfTomorrow = calendar.date(byAdding: .day, value: 2, to: startOfToday) else {
+            return allLive
+        }
+        switch scope {
+        case .upcoming:
+            return allLive
+        case .today:
+            return allLive.filter { $0.start < startOfTomorrow && $0.end > now }
+        case .tomorrow:
+            return allLive.filter { $0.start >= startOfTomorrow && $0.start < endOfTomorrow }
+        }
+    }
+
+    static func runningProgress(for event: CalendarEventSnapshot, now: Date) -> Double? {
+        guard !event.allDay, event.isRunning(at: now) else { return nil }
+        let duration = event.end.timeIntervalSince(event.start)
+        guard duration > 0 else { return nil }
+        return min(1, max(0, now.timeIntervalSince(event.start) / duration))
     }
 
     /// The same meeting can arrive twice when an invite hits two calendars. Keep one, preferring
@@ -701,6 +757,12 @@ enum ReminderPlanner {
 
     static func overdueCount(_ reminders: [ReminderSnapshot], now: Date) -> Int {
         reminders.filter { !$0.completed && ($0.due.map { $0 < now } ?? false) }.count
+    }
+
+    static func normalizedTitle(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(160))
     }
 
     private static let shortTime: DateFormatter = {
@@ -948,18 +1010,56 @@ enum CompactBounce {
     }
 }
 
+/// Detects when a file drag is approaching the top notch so the Shelf + AirDrop drop zone
+/// can open before the pointer reaches the narrow compact bar.
+enum DragDropRules {
+    static let horizontalMargin: CGFloat = 110
+    static let verticalMargin: CGFloat = 68
+
+    static func isApproachingNotch(point: CGPoint, notchRect: CGRect) -> Bool {
+        guard !notchRect.isEmpty else { return false }
+        let zone = notchRect.insetBy(dx: -horizontalMargin, dy: -verticalMargin)
+        return zone.contains(point)
+    }
+}
+
 struct FocusSession: Codable {
     var duration: Int = 25 * 60
     var remaining: Int = 25 * 60
     var deadline: Date?
+    var isBreak: Bool = false
     var running: Bool { deadline != nil }
     var hasActivity: Bool { running || (remaining > 0 && remaining < duration) }
     var progress: Double { min(1, max(0, Double(remaining) / Double(max(1, duration)))) }
 
-    mutating func reset(minutes: Int) {
+    init(duration: Int = 25 * 60, remaining: Int = 25 * 60, deadline: Date? = nil, isBreak: Bool = false) {
+        self.duration = duration
+        self.remaining = remaining
+        self.deadline = deadline
+        self.isBreak = isBreak
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case duration, remaining, deadline, isBreak
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        duration = try container.decodeIfPresent(Int.self, forKey: .duration) ?? 25 * 60
+        remaining = try container.decodeIfPresent(Int.self, forKey: .remaining) ?? duration
+        deadline = try container.decodeIfPresent(Date.self, forKey: .deadline)
+        isBreak = try container.decodeIfPresent(Bool.self, forKey: .isBreak) ?? false
+    }
+
+    mutating func reset(minutes: Int, isBreak: Bool = false) {
         duration = max(1, minutes) * 60
         remaining = duration
         deadline = nil
+        self.isBreak = isBreak
+    }
+    mutating func startBreak(minutes: Int = 5, now: Date) {
+        reset(minutes: minutes, isBreak: true)
+        deadline = now.addingTimeInterval(Double(remaining))
     }
     mutating func toggle(now: Date) {
         if deadline != nil { _ = tick(now: now); deadline = nil }
@@ -970,6 +1070,80 @@ struct FocusSession: Codable {
         remaining = max(0, Int(ceil(end.timeIntervalSince(now))))
         if remaining == 0 { deadline = nil; return true }
         return false
+    }
+}
+
+enum FocusTaskPlanner {
+    /// Returns the pinned task if it is still incomplete, otherwise the top upcoming incomplete reminder.
+    static func resolvedTask(pinnedID: String?, reminders: [ReminderSnapshot], now: Date) -> ReminderSnapshot? {
+        let ordered = ReminderPlanner.upcoming(reminders, now: now, limit: max(1, reminders.count))
+        if let pinnedID, let pinned = ordered.first(where: { $0.id == pinnedID }) {
+            return pinned
+        }
+        return ordered.first
+    }
+
+    /// Cycles to the next incomplete task in priority order, or clears the pin when wrapping past the end.
+    static func cycledTaskID(currentID: String?, reminders: [ReminderSnapshot], now: Date) -> String? {
+        let ordered = ReminderPlanner.upcoming(reminders, now: now, limit: max(1, reminders.count))
+        guard !ordered.isEmpty else { return nil }
+        guard let currentID, let idx = ordered.firstIndex(where: { $0.id == currentID }) else {
+            return ordered.first?.id
+        }
+        let next = idx + 1
+        return next < ordered.count ? ordered[next].id : ordered.first?.id
+    }
+}
+
+enum PanelKeyAction: Equatable {
+    case selectTab(Int)
+    case cycleTab(Int)
+    case toggleSectionsGallery
+    case focusSearch
+}
+
+enum KeyboardNavigation {
+    static func tabForDigit(_ digit: Int, displayTabs: [Int]) -> Int? {
+        guard digit >= 1, digit <= 9 else { return nil }
+        let index = digit - 1
+        guard displayTabs.indices.contains(index) else { return nil }
+        return displayTabs[index]
+    }
+
+    static func cycledTab(current: Int, displayTabs: [Int], delta: Int) -> Int? {
+        guard !displayTabs.isEmpty, delta != 0 else { return nil }
+        guard let idx = displayTabs.firstIndex(of: current) else { return displayTabs.first }
+        let count = displayTabs.count
+        let next = ((idx + delta) % count + count) % count
+        return displayTabs[next]
+    }
+
+    static func action(characters: String?, command: Bool, editingText: Bool,
+                       currentTab: Int, displayTabs: [Int]) -> PanelKeyAction? {
+        guard let raw = characters?.lowercased(), !raw.isEmpty else { return nil }
+        if command {
+            if let digit = Int(raw), let target = tabForDigit(digit, displayTabs: displayTabs) {
+                return .selectTab(target)
+            }
+            if raw == "[" {
+                if let target = cycledTab(current: currentTab, displayTabs: displayTabs, delta: -1) {
+                    return .cycleTab(target)
+                }
+            }
+            if raw == "]" {
+                if let target = cycledTab(current: currentTab, displayTabs: displayTabs, delta: 1) {
+                    return .cycleTab(target)
+                }
+            }
+            if raw == "g" {
+                return .toggleSectionsGallery
+            }
+            return nil
+        }
+        if !editingText && raw == "/" && (currentTab == IslandTab.clipboard.rawValue || currentTab == IslandTab.reminders.rawValue) {
+            return .focusSearch
+        }
+        return nil
     }
 }
 
@@ -1201,6 +1375,7 @@ struct WeatherSnapshot: Codable, Equatable {
 enum WeatherUnit: String, CaseIterable, Codable {
     case celsius, fahrenheit
     var label: String { self == .celsius ? "°C" : "°F" }
+    var toggled: WeatherUnit { self == .celsius ? .fahrenheit : .celsius }
     func value(_ celsius: Double) -> Double {
         self == .celsius ? celsius : celsius * 9 / 5 + 32
     }
@@ -1253,6 +1428,17 @@ enum WeatherPlanner {
         "\(Int(unit.value(celsius).rounded()))°"
     }
 
+    static func windText(_ kmh: Double, unit: WeatherUnit) -> String {
+        if unit == .fahrenheit {
+            return "\(Int((max(0, kmh) * 0.621371).rounded())) mph"
+        }
+        return "\(Int(max(0, kmh).rounded())) km/h"
+    }
+
+    static func humidityText(_ percent: Int) -> String {
+        "\(min(100, max(0, percent)))%"
+    }
+
     static func highLow(_ day: WeatherSnapshot.Day, unit: WeatherUnit) -> String {
         "\(temperature(day.high, unit: unit)) / \(temperature(day.low, unit: unit))"
     }
@@ -1277,5 +1463,54 @@ enum WeatherPlanner {
         guard let day = formatter.date(from: date) else { return date }
         formatter.dateFormat = "EEE"
         return formatter.string(from: day)
+    }
+}
+
+enum PeekKind: Equatable {
+    case music
+    case download
+    case focus
+    case calendar
+}
+
+enum PeekPlanner {
+    static func kind(playing: Bool, hasPlayer: Bool, hasDownloads: Bool,
+                     hasFocusActivity: Bool, hasCalendarPeek: Bool) -> PeekKind {
+        if playing { return .music }
+        if hasDownloads { return .download }
+        if hasFocusActivity { return .focus }
+        if !hasPlayer && hasCalendarPeek { return .calendar }
+        return .music
+    }
+}
+
+enum AwakeDuration: Int, CaseIterable, Identifiable {
+    case fifteen = 15
+    case thirty = 30
+    case sixty = 60
+    case twoHours = 120
+    case indefinite = 0
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .fifteen: return "15 minutes"
+        case .thirty: return "30 minutes"
+        case .sixty: return "1 hour"
+        case .twoHours: return "2 hours"
+        case .indefinite: return "Indefinitely"
+        }
+    }
+
+    static func badgeText(minutes: Int, indefinite: Bool) -> String {
+        if indefinite { return "∞" }
+        guard minutes > 0 else { return "" }
+        if minutes >= 60 {
+            let h = minutes / 60
+            let m = minutes % 60
+            return m == 0 ? "\(h)h" : "\(h)h\(m)m"
+        }
+        return "\(minutes)m"
     }
 }

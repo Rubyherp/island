@@ -54,4 +54,30 @@ enum ShelfRules {
     static func urls(from paths: [String]) -> [URL] {
         paths.map { URL(fileURLWithPath: $0) }
     }
+
+    static func summaryText(files: [URL], selected: Set<URL>, sizeOf: (URL) -> Int64?) -> String {
+        let targets = selected.isEmpty ? files : files.filter { selected.contains($0) }
+        let countLabel = selected.isEmpty ? "\(files.count) item\(files.count == 1 ? "" : "s")" : "\(selected.count) selected"
+        let total = targets.compactMap(sizeOf).reduce(Int64(0), +)
+        guard total > 0 else { return countLabel }
+        return "\(countLabel) · \(DownloadRules.bytesText(total))"
+    }
+
+    static func archiveDestination(for urls: [URL], exists: (URL) -> Bool) -> URL? {
+        guard let first = urls.first else { return nil }
+        let folder = first.deletingLastPathComponent()
+        let baseName: String
+        if urls.count == 1 {
+            baseName = first.deletingPathExtension().lastPathComponent
+        } else {
+            baseName = "Shelf Archive"
+        }
+        let initial = folder.appendingPathComponent("\(baseName).zip")
+        if !exists(initial) { return initial }
+        for index in 2...99 {
+            let candidate = folder.appendingPathComponent("\(baseName) \(index).zip")
+            if !exists(candidate) { return candidate }
+        }
+        return initial
+    }
 }

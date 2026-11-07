@@ -163,6 +163,7 @@ struct CalendarTabView: View {
     let access: CalendarAccess
     let events: [CalendarEventSnapshot]
     let hasSelectedCalendars: Bool
+    @Binding var scope: CalendarAgendaScope
     let tint: Color
     let onRequest: () -> Void
     let onOpenSettings: () -> Void
@@ -171,11 +172,43 @@ struct CalendarTabView: View {
     let onJoin: (URL) -> Void
 
     var body: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 6) {
             HStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    Text(events.first?.isRunning(at: context.date) == true ? "NOW" : "UP NEXT")
+                    let filtered = CalendarPlanner.events(for: scope, in: events, now: context.date)
+                    let running = filtered.first?.isRunning(at: context.date) == true
+                    let headerText: String = {
+                        if running { return "NOW" }
+                        switch scope {
+                        case .upcoming: return "UP NEXT"
+                        case .today: return "TODAY · \(filtered.count)"
+                        case .tomorrow: return "TOMORROW · \(filtered.count)"
+                        }
+                    }()
+                    Text(headerText)
                         .font(.system(size: 8, weight: .semibold)).tracking(1.8).foregroundStyle(.gray)
+                }
+                if access == .granted, hasSelectedCalendars {
+                    HStack(spacing: 3) {
+                        ForEach(CalendarAgendaScope.allCases, id: \.rawValue) { item in
+                            Button {
+                                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                                    scope = item
+                                }
+                            } label: {
+                                Text(item.title)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 18)
+                                    .foregroundStyle(scope == item ? .white : .white.opacity(0.65))
+                                    .background(scope == item ? tint.opacity(0.32) : .white.opacity(0.04), in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(1.5)
+                    .background(.white.opacity(0.05), in: Capsule())
                 }
                 Spacer()
                 Button(action: onOpenCalendar) {
@@ -184,7 +217,7 @@ struct CalendarTabView: View {
                         Image(systemName: "arrow.up.right").font(.system(size: 7))
                     }.font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
                 }.buttonStyle(.plain).help("Open Calendar").accessibilityLabel("Open Calendar")
-            }.frame(height: 14)
+            }.frame(height: 20)
             Group {
                 switch access {
                 case .granted:
@@ -205,15 +238,27 @@ struct CalendarTabView: View {
     @ViewBuilder private var grantedBody: some View {
         if !hasSelectedCalendars {
             emptyState("No calendars selected.", "Turn one on in Settings → Calendar.")
-        } else if events.isEmpty {
-            emptyState("Nothing left today.", "The next event appears here and beside the notch.")
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                VStack(spacing: 3) {
-                    ForEach(events.prefix(3)) { event in
-                        CalendarEventRow(event: event, now: context.date, tint: tint,
-                                         onOpenEvent: onOpenEvent, onJoin: onJoin)
+                let filtered = CalendarPlanner.events(for: scope, in: events, now: context.date)
+                if filtered.isEmpty {
+                    emptyState(scope == .tomorrow ? "Nothing scheduled tomorrow." : "Nothing left today.",
+                               scope == .tomorrow ? "Switch to Next to see later events." : "The next event appears here and beside the notch.")
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 3) {
+                            ForEach(filtered) { event in
+                                CalendarEventRow(event: event, now: context.date, tint: tint,
+                                                 onOpenEvent: onOpenEvent, onJoin: onJoin)
+                            }
+                        }
+                        .padding(.trailing, 2)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.white.opacity(0.001))
+                        .contentShape(Rectangle())
                     }
+                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -289,6 +334,17 @@ struct CalendarEventRow: View {
             .padding(.horizontal, 7).frame(height: 27)
             .background(.white.opacity(event.isRunning(at: now) ? 0.075 : 0.045),
                         in: RoundedRectangle(cornerRadius: 7))
+            .overlay(alignment: .bottomLeading) {
+                if let progress = CalendarPlanner.runningProgress(for: event, now: now) {
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(tint.opacity(0.75))
+                            .frame(width: max(6, geo.size.width * progress), height: 2)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+            }
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .help(joinURL == nil ? "Open event in Calendar" : "Join meeting")

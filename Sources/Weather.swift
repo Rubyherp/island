@@ -93,6 +93,7 @@ struct WeatherTabView: View {
     let tint: Color
     let onSettings: () -> Void
     let onRefresh: () -> Void
+    var onToggleUnit: (() -> Void)? = nil
 
     var body: some View {
         Group {
@@ -119,30 +120,49 @@ struct WeatherTabView: View {
                     .font(.system(size: 30, weight: .light)).foregroundStyle(tint).frame(width: 36)
                     .accessibilityLabel(WeatherCode.condition(snapshot.current.code))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(WeatherPlanner.temperature(snapshot.current.temperature, unit: unit))
-                        .font(.system(size: 27, weight: .light, design: .rounded)).monospacedDigit()
-                        .foregroundStyle(.white)
-                    Text(WeatherCode.condition(snapshot.current.code))
-                        .font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                    Button {
+                        onToggleUnit?()
+                    } label: {
+                        Text(WeatherPlanner.temperature(snapshot.current.temperature, unit: unit))
+                            .font(.system(size: 27, weight: .light, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Click to switch between °C and °F")
+                    Text("\(WeatherCode.condition(snapshot.current.code)) · \(WeatherPlanner.humidityText(snapshot.current.humidity)) · \(WeatherPlanner.windText(snapshot.current.wind, unit: unit))")
+                        .font(.system(size: 9.5)).foregroundStyle(.gray).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(snapshot.city).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                    Button(action: onSettings) {
+                        Text(snapshot.city).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Change weather city in Settings")
                     if let first {
                         Text("H \(WeatherPlanner.temperature(first.high, unit: unit))  L \(WeatherPlanner.temperature(first.low, unit: unit))")
                             .font(.system(size: 9)).foregroundStyle(.gray).monospacedDigit()
                     }
-                    if status.isFailed {
-                        Text("Offline").font(.system(size: 8, weight: .medium)).foregroundStyle(.orange)
-                    } else if status.isLoading {
-                        Text("Updating…").font(.system(size: 8)).foregroundStyle(.gray)
-                    } else {
-                        Text("Feels \(WeatherPlanner.temperature(snapshot.current.apparent, unit: unit))")
-                            .font(.system(size: 8)).foregroundStyle(.gray).monospacedDigit()
+                    Button(action: onRefresh) {
+                        Group {
+                            if status.isFailed {
+                                Text("Offline").font(.system(size: 8, weight: .medium)).foregroundStyle(.orange)
+                            } else if status.isLoading {
+                                Text("Updating…").font(.system(size: 8)).foregroundStyle(.gray)
+                            } else {
+                                Text("Feels \(WeatherPlanner.temperature(snapshot.current.apparent, unit: unit))")
+                                    .font(.system(size: 8)).foregroundStyle(.gray).monospacedDigit()
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(status.isLoading)
+                    .help("Click to refresh forecast")
                 }
             }.frame(height: 48)
-                .help("Humidity \(snapshot.current.humidity)% · Wind \(Int(snapshot.current.wind.rounded())) km/h")
 
             HStack(spacing: 0) {
                 ForEach(hours) { hour in

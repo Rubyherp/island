@@ -11,6 +11,9 @@ import Combine
 final class DownloadsWatcher: ObservableObject {
     /// Newest activity first, ready to draw.
     @Published private(set) var items: [DownloadItem] = []
+    /// Downloads that were tracked in flight and landed as finished files in `~/Downloads`.
+    @Published private(set) var completed: [CompletedDownload] = []
+    var onComplete: ((CompletedDownload) -> Void)?
 
     private let folder: URL?
     private let queue = DispatchQueue(label: "local.island.downloads", qos: .utility)
@@ -18,6 +21,7 @@ final class DownloadsWatcher: ObservableObject {
     private var source: DispatchSourceFileSystemObject?
     /// bytes, when the sample was taken, smoothed speed — per partial path.
     private var samples: [String: (bytes: Int64, at: Date, speed: Double)] = [:]
+    private var trackedCompleted: [CompletedDownload] = []
     private var reading = false
     private var running = false
     private(set) var progressTimerActive = false
@@ -56,7 +60,28 @@ final class DownloadsWatcher: ObservableObject {
         progressTimerActive = false
         source?.cancel(); source = nil
         samples = [:]
-        DispatchQueue.main.async { self.items = [] }
+        trackedCompleted = []
+        DispatchQueue.main.async {
+            self.items = []
+            self.completed = []
+        }
+    }
+
+    func clearCompleted() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.trackedCompleted = []
+            DispatchQueue.main.async { self.completed = [] }
+        }
+    }
+
+    func removeCompleted(_ id: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.trackedCompleted.removeAll { $0.id == id }
+            let snapshot = self.trackedCompleted
+            DispatchQueue.main.async { self.completed = snapshot }
+        }
     }
 
     /// Test seam: one sample, synchronously, from a folder given at init.
@@ -111,13 +136,36 @@ final class DownloadsWatcher: ObservableObject {
         // Forget the samples of files that finished, so a re-download starts
         // with a fresh speed rather than inheriting an old one.
         let live = Set(found.map(\.id))
+        var newlyCompleted: [CompletedDownload] = []
+        for (partialPath, lastSample) in samples where !live.contains(partialPath) {
+            let partialName = (partialPath as NSString).lastPathComponent
+            let targetName = DownloadRules.displayName(partialName)
+            guard !targetName.isEmpty, targetName != partialName else { continue }
+            let targetURL = folder.appendingPathComponent(targetName)
+            guard let targetValues = try? targetURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  targetValues.isRegularFile == true else { continue }
+            let finalBytes = max(lastSample.bytes, Int64(targetValues.fileSize ?? 0))
+            let finished = CompletedDownload(id: targetURL.path,
+                                             url: targetURL,
+                                             name: targetName,
+                                             bytes: finalBytes,
+                                             completedAt: now)
+            trackedCompleted = DownloadRules.insertingCompleted(finished, into: trackedCompleted)
+            newlyCompleted.append(finished)
+        }
+        trackedCompleted = trackedCompleted.filter { FileManager.default.fileExists(atPath: $0.url.path) }
         samples = samples.filter { live.contains($0.key) }
         setProgressTimer(active: source == nil || !found.isEmpty)
 
         let list = Array(DownloadRules.sorted(found).prefix(maximumItems))
+        let completedList = trackedCompleted
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.items != list else { return }
-            self.items = list
+            guard let self else { return }
+            if self.items != list { self.items = list }
+            if self.completed != completedList { self.completed = completedList }
+            for item in newlyCompleted {
+                self.onComplete?(item)
+            }
         }
     }
 

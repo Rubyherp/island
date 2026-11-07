@@ -91,12 +91,15 @@ struct DownloadTests {
         }
 
         let watcher = DownloadsWatcher(folder: folder)
+        var finishedEvents: [CompletedDownload] = []
+        watcher.onComplete = { finishedEvents.append($0) }
         assert(!watcher.progressTimerActive, "A fresh watcher does not tick a progress timer")
         watcher.start()
         watcher.scanNow()
         // The published list is handed over on the main queue.
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         assert(watcher.progressTimerActive, "Active partial downloads start the 1s progress timer")
+        assert(watcher.completed.isEmpty, "Pre-existing finished files are not reported as newly completed")
 
         let items = watcher.items
         assert(items.count == 2, "Only the two partials are listed")
@@ -112,18 +115,28 @@ struct DownloadTests {
         assert(movie.bytes == 512 && movie.total == 4_096, "The package reports its payload and promised size")
         assert(DownloadRules.percentText(bytes: movie.bytes, total: movie.total) == "13%")
 
-        // Finishing the transfer renames the file; the row goes with it.
+        // Finishing the transfer renames the file; the row leaves in-flight items and enters completed.
         try? FileManager.default.moveItem(at: partial, to: folder.appendingPathComponent("Big.iso"))
         watcher.scanNow()
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         assert(watcher.items.count == 1 && watcher.items.first?.name == "Movie.mov",
-               "A renamed file leaves the list on the next scan")
+               "A renamed file leaves the active in-flight list on the next scan")
+        assert(watcher.completed.count == 1 && watcher.completed.first?.name == "Big.iso",
+               "A finished transfer is recorded in completed downloads")
+        assert(finishedEvents.count == 1 && finishedEvents.first?.name == "Big.iso",
+               "onComplete fires once when a watched partial lands on disk")
         assert(DownloadRules.isPartial("Big.iso") == false, "…and none of it is left behind as a partial")
+        // Removing a partial without a finished file on disk is a cancellation, not a completion.
         try? FileManager.default.removeItem(at: package)
         watcher.scanNow()
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         assert(watcher.items.isEmpty && !watcher.progressTimerActive,
                "When the last partial finishes, the 1s progress timer stops")
+        assert(watcher.completed.count == 1 && finishedEvents.count == 1,
+               "A cancelled partial does not count as completed")
+        watcher.clearCompleted()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        assert(watcher.completed.isEmpty, "Clearing completed downloads empties the completed list")
         watcher.stop()
 
         try? FileManager.default.removeItem(at: folder)

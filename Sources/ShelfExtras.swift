@@ -153,4 +153,68 @@ extension IslandState {
         for url in selected { fileIcons.removeValue(forKey: url) }
         shelfSelection = []; shelfAnchor = nil; saveShelf()
     }
+    var shelfSummaryText: String {
+        ShelfRules.summaryText(files: files, selected: shelfSelection) { url in
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey]) else { return nil }
+            if let size = values.fileSize { return Int64(size) }
+            if let allocated = values.totalFileAllocatedSize { return Int64(allocated) }
+            return nil
+        }
+    }
+    func copySelectionToPasteboard() {
+        let targets = shelfSelection.isEmpty ? files : selectedFiles
+        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        guard !available.isEmpty else {
+            notice = "No available files to copy."
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects(available as [NSURL])
+        feedback(.control)
+        notice = "Copied \(available.count) file\(available.count == 1 ? "" : "s")"
+    }
+    func archiveSelection() {
+        let targets = shelfSelection.isEmpty ? files : selectedFiles
+        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        guard !available.isEmpty,
+              let destination = ShelfRules.archiveDestination(for: available, exists: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            notice = "Couldn’t prepare archive."
+            return
+        }
+        notice = "Archiving…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("island-zip-\(UUID().uuidString)")
+            var ok = false
+            do {
+                try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                for url in available {
+                    let link = tempDir.appendingPathComponent(url.lastPathComponent)
+                    try? FileManager.default.removeItem(at: link)
+                    try FileManager.default.copyItem(at: url, to: link)
+                }
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                proc.arguments = ["-c", "-k", "--sequesterRsrc", tempDir.path, destination.path]
+                try proc.run()
+                proc.waitUntilExit()
+                ok = (proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: destination.path))
+            } catch {
+                ok = false
+            }
+            try? FileManager.default.removeItem(at: tempDir)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if ok {
+                    self.addFiles([destination])
+                    self.shelfSelection = [destination]
+                    self.shelfAnchor = destination
+                    self.feedback(.control)
+                    self.notice = "Saved \(destination.lastPathComponent)"
+                } else {
+                    self.notice = "Couldn’t create archive."
+                }
+            }
+        }
+    }
 }

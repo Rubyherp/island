@@ -560,6 +560,69 @@ struct CoreTests {
         assert(GlobalShortcutSpec.resolve("Option-Space") == .optionSpace && GlobalShortcutSpec.optionSpace.binding?.keyCode == 49)
         assert(GlobalShortcutSpec.shouldExpand(from: .compact) && GlobalShortcutSpec.shouldExpand(from: .preview))
         assert(!GlobalShortcutSpec.shouldExpand(from: .full))
+        // Quick-add reminder normalization and drag-to-notch proximity detection.
+        assert(ReminderPlanner.normalizedTitle("   ") == nil)
+        assert(ReminderPlanner.normalizedTitle("  Buy milk \n") == "Buy milk")
+        let notchRect = CGRect(x: 600, y: 968, width: 185, height: 32)
+        assert(DragDropRules.isApproachingNotch(point: CGPoint(x: 680, y: 930), notchRect: notchRect),
+               "A file drag approaching within the proximity margin triggers the Shelf drop zone")
+        assert(!DragDropRules.isApproachingNotch(point: CGPoint(x: 200, y: 400), notchRect: notchRect),
+               "A drag far away from the notch leaves the panel alone")
+        // 1. Keyboard navigation: ⌘1–⌘9, ⌘[/⌘], ⌘G, and / to focus search.
+        let tabs = [0, 1, 7, 8, 6]
+        assert(KeyboardNavigation.action(characters: "1", command: true, editingText: false, currentTab: 0, displayTabs: tabs) == .selectTab(0))
+        assert(KeyboardNavigation.action(characters: "4", command: true, editingText: false, currentTab: 0, displayTabs: tabs) == .selectTab(8))
+        assert(KeyboardNavigation.action(characters: "9", command: true, editingText: false, currentTab: 0, displayTabs: tabs) == nil)
+        assert(KeyboardNavigation.action(characters: "[", command: true, editingText: false, currentTab: 0, displayTabs: tabs) == .cycleTab(6))
+        assert(KeyboardNavigation.action(characters: "]", command: true, editingText: false, currentTab: 6, displayTabs: tabs) == .cycleTab(0))
+        assert(KeyboardNavigation.action(characters: "g", command: true, editingText: false, currentTab: 0, displayTabs: tabs) == .toggleSectionsGallery)
+        assert(KeyboardNavigation.action(characters: "/", command: false, editingText: false, currentTab: 8, displayTabs: tabs) == .focusSearch)
+        assert(KeyboardNavigation.action(characters: "/", command: false, editingText: true, currentTab: 8, displayTabs: tabs) == nil,
+               "Typing / inside an active text field must not hijack input")
+        // 2. Calendar agenda scope filtering (Next, Today, Tomorrow) and running progress.
+        let agendaNow = Calendar.current.startOfDay(for: Date()).addingTimeInterval(10 * 3600)
+        let runningEv = CalendarEventSnapshot(id: "run", title: "Standup", start: agendaNow.addingTimeInterval(-900), end: agendaNow.addingTimeInterval(900))
+        let tomorrowEv = CalendarEventSnapshot(id: "tmw", title: "Planning", start: agendaNow.addingTimeInterval(24 * 3600), end: agendaNow.addingTimeInterval(25 * 3600))
+        assert(CalendarPlanner.events(for: .today, in: [runningEv, tomorrowEv], now: agendaNow).map(\.id) == ["run"])
+        assert(CalendarPlanner.events(for: .tomorrow, in: [runningEv, tomorrowEv], now: agendaNow).map(\.id) == ["tmw"])
+        assert(CalendarPlanner.events(for: .upcoming, in: [runningEv, tomorrowEv], now: agendaNow).map(\.id) == ["run", "tmw"])
+        let runProgress = CalendarPlanner.runningProgress(for: runningEv, now: agendaNow)
+        assert(runProgress != nil && abs((runProgress ?? 0) - 0.5) < 0.01)
+        assert(CalendarPlanner.runningProgress(for: tomorrowEv, now: agendaNow) == nil)
+        // 3. Focus break mode and task binding.
+        var breakSession = FocusSession()
+        breakSession.startBreak(minutes: 5, now: agendaNow)
+        assert(breakSession.isBreak && breakSession.running && breakSession.duration == 300)
+        let focusTasks = [
+            ReminderSnapshot(id: "t1", title: "First task", due: agendaNow.addingTimeInterval(600), hasTime: true),
+            ReminderSnapshot(id: "t2", title: "Second task", due: agendaNow.addingTimeInterval(1200), hasTime: true),
+        ]
+        assert(FocusTaskPlanner.resolvedTask(pinnedID: nil, reminders: focusTasks, now: agendaNow)?.id == "t1")
+        assert(FocusTaskPlanner.resolvedTask(pinnedID: "t2", reminders: focusTasks, now: agendaNow)?.id == "t2")
+        assert(FocusTaskPlanner.cycledTaskID(currentID: "t1", reminders: focusTasks, now: agendaNow) == "t2")
+        assert(FocusTaskPlanner.cycledTaskID(currentID: "t2", reminders: focusTasks, now: agendaNow) == "t1")
+        // 4. Interactive weather unit toggle & wind/humidity formatting.
+        assert(WeatherUnit.celsius.toggled == .fahrenheit && WeatherUnit.fahrenheit.toggled == .celsius)
+        assert(WeatherPlanner.windText(20, unit: .celsius) == "20 km/h")
+        assert(WeatherPlanner.windText(20, unit: .fahrenheit) == "12 mph")
+        assert(WeatherPlanner.humidityText(72) == "72%")
+        // 5. Smart hover preview priority (music playing -> download -> focus -> calendar -> music).
+        assert(PeekPlanner.kind(playing: true, hasPlayer: true, hasDownloads: true, hasFocusActivity: true, hasCalendarPeek: true) == .music)
+        assert(PeekPlanner.kind(playing: false, hasPlayer: true, hasDownloads: true, hasFocusActivity: true, hasCalendarPeek: true) == .download)
+        assert(PeekPlanner.kind(playing: false, hasPlayer: true, hasDownloads: false, hasFocusActivity: true, hasCalendarPeek: true) == .focus)
+        assert(PeekPlanner.kind(playing: false, hasPlayer: false, hasDownloads: false, hasFocusActivity: false, hasCalendarPeek: true) == .calendar)
+        // 6. Keep Awake duration badges.
+        assert(AwakeDuration.badgeText(minutes: 30, indefinite: false) == "30m")
+        assert(AwakeDuration.badgeText(minutes: 90, indefinite: false) == "1h30m")
+        assert(AwakeDuration.badgeText(minutes: 0, indefinite: true) == "∞")
+        // 7. Shelf batch summary and archive destination collision avoidance.
+        let f1 = URL(fileURLWithPath: "/tmp/doc1.pdf")
+        let f2 = URL(fileURLWithPath: "/tmp/doc2.pdf")
+        assert(ShelfRules.summaryText(files: [f1, f2], selected: [f1], sizeOf: { _ in 1_048_576 }).hasPrefix("1 selected · "))
+        assert(ShelfRules.archiveDestination(for: [f1], exists: { $0.path == "/tmp/doc1.zip" })?.lastPathComponent == "doc1 2.zip")
+        assert(ShelfRules.archiveDestination(for: [f1, f2], exists: { _ in false })?.lastPathComponent == "Shelf Archive.zip")
+        print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
+        print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
         print("PASS: a click-opened panel honours the closing delay; only the menu path keeps a hold")
         print("PASS: reminder ordering, overdue count, due labels and completed filtering")

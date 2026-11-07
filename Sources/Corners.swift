@@ -155,7 +155,11 @@ struct SectionsGallery: View {
                 settingsTile
             }
             .padding(.bottom, 2)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(0.001))
+            .contentShape(Rectangle())
         }
+        .contentShape(Rectangle())
         .scrollIndicators(.automatic)
     }
 

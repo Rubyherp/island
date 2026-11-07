@@ -8,6 +8,7 @@ import Foundation
 /// what macOS would play, and there is no stored 100 to drift out of date.
 struct MixerLevels: Equatable {
     private(set) var values: [String: Double] = [:]
+    private(set) var preMuteValues: [String: Double] = [:]
 
     init() {}
 
@@ -26,6 +27,10 @@ struct MixerLevels: Equatable {
         values[bundleID] ?? 100
     }
 
+    func isMuted(_ bundleID: String) -> Bool {
+        level(for: bundleID) < 0.5
+    }
+
     /// Stores a level and reports whether anything actually changed. At or above
     /// 99.5 the entry is dropped instead — the same threshold `wantsTap` uses,
     /// so storage and engine can never disagree about what "full" means. Loops
@@ -35,12 +40,30 @@ struct MixerLevels: Equatable {
     mutating func set(_ percent: Double, for bundleID: String) -> Bool {
         let finite = percent.isFinite ? percent : 100
         let clamped = min(100, max(0, finite))
+        if clamped >= 0.5 {
+            preMuteValues.removeValue(forKey: bundleID)
+        }
         if clamped >= 99.5 {
             return values.removeValue(forKey: bundleID) != nil
         }
         guard abs(level(for: bundleID) - clamped) > 0.01 else { return false }
         values[bundleID] = clamped
         return true
+    }
+
+    /// Mutes an audible channel (saving its previous level) or restores the level it had before mute.
+    @discardableResult
+    mutating func toggleMute(for bundleID: String) -> Double {
+        let current = level(for: bundleID)
+        if current < 0.5 {
+            let restored = max(10, min(100, preMuteValues.removeValue(forKey: bundleID) ?? 100))
+            _ = set(restored, for: bundleID)
+            return restored
+        } else {
+            preMuteValues[bundleID] = current
+            _ = set(0, for: bundleID)
+            return 0
+        }
     }
 
     func encode() -> Data? {

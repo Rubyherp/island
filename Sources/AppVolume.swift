@@ -94,6 +94,31 @@ final class AppVolumeMixer: ObservableObject {
         }
     }
 
+    func toggleMute(for bundleID: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let wasTapped = MixerVolume.wantsTap(percent: self.levels.level(for: bundleID))
+            let next = self.levels.toggleMute(for: bundleID)
+            self.persist()
+            if wasTapped != MixerVolume.wantsTap(percent: next) {
+                self.scan()
+            } else if let index = self.order.firstIndex(of: bundleID), index < self.gainCapacity {
+                self.gains[index] = Float(MixerVolume.amplitude(percent: next))
+                self.publish()
+            } else {
+                self.publish()
+            }
+        }
+    }
+
+    func activateApp(_ app: MixerApp) {
+        if let running = NSRunningApplication(processIdentifier: app.pid) {
+            running.activate(options: [])
+        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
     // MARK: - Scanning
 
     private func scan() {

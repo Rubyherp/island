@@ -164,6 +164,24 @@ struct ClipboardTests {
         assert(!ClipboardRules.shouldPaste(pasteOnClick: true, trusted: false, optionHeld: false))
         assert(!ClipboardRules.shouldPaste(pasteOnClick: true, trusted: true, optionHeld: true),
                "Holding Option forces copy-only")
+        let filterSamples = [
+            ClipboardEntry(text: "SwiftUI Animation"),
+            ClipboardEntry(text: "git commit -m"),
+            ClipboardEntry(text: "https://developer.apple.com")
+        ]
+        assert(ClipboardRules.filtered(filterSamples, query: "   ") == filterSamples,
+               "Blank query returns all entries")
+        assert(ClipboardRules.filtered(filterSamples, query: "swift").map(\.text) == ["SwiftUI Animation"],
+               "Filter matches case-insensitively")
+        let firstID = filterSamples[0].id
+        let secondID = filterSamples[1].id
+        let thirdID = filterSamples[2].id
+        assert(ClipboardRules.movedSelection(current: nil, in: filterSamples, delta: 1) == firstID)
+        assert(ClipboardRules.movedSelection(current: firstID, in: filterSamples, delta: 1) == secondID)
+        assert(ClipboardRules.movedSelection(current: thirdID, in: filterSamples, delta: 1) == thirdID,
+               "Moving past the bottom clamps at the last item")
+        assert(ClipboardRules.movedSelection(current: firstID, in: filterSamples, delta: -1) == firstID,
+               "Moving past the top clamps at the first item")
         print("PASS: capture honours the switch, excludes sensitive pasteboards, and copying back never duplicates")
     }
 }

@@ -88,6 +88,10 @@ struct MixerTests {
                "A hand-written blob still reads")
         assert(MixerLevels().encode().map { MixerLevels(data: $0).isEmpty } ?? false,
                "Nothing set encodes to a blob that decodes to nothing")
+        var muteLevels = MixerLevels()
+        _ = muteLevels.set(65, for: "com.spotify.client")
+        assert(muteLevels.toggleMute(for: "com.spotify.client") == 0 && muteLevels.isMuted("com.spotify.client"))
+        assert(abs(muteLevels.toggleMute(for: "com.spotify.client") - 65) < 0.01 && !muteLevels.isMuted("com.spotify.client"))
         print("PASS: levels persist through a JSON blob, fractional values included, and bad data is ignored")
     }
 

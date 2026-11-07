@@ -22,10 +22,20 @@ extension IslandView {
         }.foregroundStyle(.gray).padding(.horizontal, 12).frame(height: model.topInset)
     }
     var peekView: some View {
-        VStack(spacing: 10) {
-            if model.player.isEmpty, prefs.calendarCompact, let event = model.peekEvent {
-                calendarPeek(event)
-            } else {
+        let kind = PeekPlanner.kind(playing: model.playing,
+                                    hasPlayer: !model.player.isEmpty,
+                                    hasDownloads: !model.downloads.isEmpty,
+                                    hasFocusActivity: model.session.hasActivity,
+                                    hasCalendarPeek: prefs.calendarCompact && model.peekEvent != nil)
+        return VStack(spacing: 10) {
+            switch kind {
+            case .download:
+                if let item = model.downloads.first { downloadPeek(item) } else { musicPeek }
+            case .focus:
+                focusPeek
+            case .calendar:
+                if let event = model.peekEvent { calendarPeek(event) } else { musicPeek }
+            case .music:
                 musicPeek
             }
             HStack(spacing: 7) {
@@ -44,6 +54,62 @@ extension IslandView {
                 iconButton("chevron.up", title: "Collapse Island") { model.onCollapse?() }
             }.frame(height: 28)
         }.frame(maxWidth: .infinity)
+    }
+    func downloadPeek(_ item: DownloadItem) -> some View {
+        let fraction = DownloadRules.fraction(bytes: item.bytes, total: item.total)
+        let percent = DownloadRules.percentText(bytes: item.bytes, total: item.total) ?? DownloadRules.bytesText(item.bytes)
+        let speed = DownloadRules.speedText(item.speed)
+        let eta = DownloadRules.etaText(bytes: item.bytes, total: item.total, speed: item.speed)
+        let detail = [percent, speed, eta].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 10) {
+            Button { model.openTab(IslandTab.downloads.rawValue) } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11).fill(tint.opacity(0.14))
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 19, weight: .medium)).foregroundStyle(tint)
+                    }.frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                        DownloadBar(fraction: fraction, tint: tint).frame(height: 4)
+                        Text(detail).font(.system(size: 9)).foregroundStyle(.gray).monospacedDigit().lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.openTab(IslandTab.downloads.rawValue) }
+                .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .onHover { model.hoverExpand(inside: $0) }
+        }.frame(height: 46)
+    }
+    var focusPeek: some View {
+        HStack(spacing: 10) {
+            Button { model.openTab(IslandTab.focus.rawValue) } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11).fill(tint.opacity(0.14))
+                        Image(systemName: model.session.isBreak ? "cup.and.saucer.fill" : "timer")
+                            .font(.system(size: 19, weight: .medium)).foregroundStyle(tint)
+                    }.frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.clock)
+                            .font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Text(model.session.isBreak ? "Break in progress" : (model.activeFocusReminder?.displayTitle ?? (model.session.running ? "Focus session running" : "Focus paused")))
+                            .font(.system(size: 9.5)).foregroundStyle(.gray).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button { model.toggleTimer() } label: {
+                Image(systemName: model.session.running ? "pause.fill" : "play.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 24, height: 24)
+                    .background(tint.opacity(0.16), in: Circle())
+                    .contentShape(Circle())
+            }.buttonStyle(.plain).help(model.session.running ? "Pause timer" : "Resume timer")
+            iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.openTab(IslandTab.focus.rawValue) }
+                .background(model.hoveredExpand ? tint.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .onHover { model.hoverExpand(inside: $0) }
+        }.frame(height: 46)
     }
     var musicPeek: some View {
         HStack(spacing: 10) {
@@ -121,16 +187,171 @@ extension IslandView {
                 case .focus:
                     iconButton("timer", title: "Open focus timer", color: model.session.hasActivity ? tint : .gray) { model.openTab(0) }
                 case .awake:
-                    iconButton("cup.and.saucer.fill", title: model.awakeUntil == nil ? "Keep Awake for 30 minutes" : "Stop Keep Awake", color: model.awakeUntil != nil ? tint : .gray) {
-                        if model.awakeUntil == nil { model.startAwake(30) } else { model.stopAwake() }
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                            model.showingAwakeMenu.toggle()
+                        }
                         model.feedback(.control)
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "cup.and.saucer.fill")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(model.awakeUntil != nil || model.showingAwakeMenu ? tint : .gray)
+                                .frame(width: 23, height: 23)
+                            if model.awakeUntil != nil {
+                                Circle()
+                                    .fill(tint)
+                                    .frame(width: 4.5, height: 4.5)
+                                    .offset(x: -2, y: 3)
+                            }
+                        }
+                        .background(model.showingAwakeMenu ? tint.opacity(0.16) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .help(model.awakeUntil == nil ? "Keep Awake" : "Keep Awake (\(AwakeDuration.badgeText(minutes: model.awakeMinutes, indefinite: model.awakeIndefinite)) left)")
+                    .accessibilityLabel("Keep Awake")
                 case .shortcuts:
                     iconButton("square.stack.3d.up.fill", title: prefs.shortcutName.isEmpty ? "Choose an Apple Shortcut" : "Run \(prefs.shortcutName)") { model.runShortcut() }
                 }
             }
             if !prefs.controls.contains(.volume) { Spacer(minLength: 0) }
             iconButton("slider.horizontal.3", title: "Customize quick controls") { model.settingsSection = "Layout"; model.onSettings?() }
+        }
+    }
+}
+
+struct KeepAwakeDropdown: View {
+    @ObservedObject var model: IslandState
+    let tint: Color
+    @State private var hoveredID: Int?
+
+    private var activeBadge: String {
+        AwakeDuration.badgeText(minutes: model.awakeMinutes, indefinite: model.awakeIndefinite)
+    }
+
+    private let gridColumns = [
+        GridItem(.flexible(minimum: 56), spacing: 5),
+        GridItem(.flexible(minimum: 56), spacing: 5)
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text("KEEP AWAKE")
+                    .font(.system(size: 8, weight: .bold))
+                    .tracking(1.4)
+                    .foregroundStyle(.gray)
+                Spacer(minLength: 4)
+                if model.awakeUntil != nil && !activeBadge.isEmpty {
+                    Text(model.awakeIndefinite ? "∞" : "\(activeBadge) left")
+                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
+                }
+            }
+            .padding(.horizontal, 3)
+
+            LazyVGrid(columns: gridColumns, spacing: 5) {
+                ForEach([AwakeDuration.fifteen, .thirty, .sixty, .twoHours]) { duration in
+                    pillTile(duration, title: shortTitle(duration))
+                }
+            }
+
+            HStack(spacing: 5) {
+                pillTile(.indefinite, title: "Indefinitely · ∞")
+                if model.awakeUntil != nil {
+                    Button {
+                        model.stopAwake()
+                        model.feedback(.control)
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                            model.showingAwakeMenu = false
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                            Text("Off")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(.orange.opacity(hoveredID == -99 ? 0.20 : 0.10),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(.orange.opacity(0.35), lineWidth: 0.75)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside { hoveredID = -99 }
+                        else if hoveredID == -99 { hoveredID = nil }
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .frame(width: 176)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color(white: 0.06).opacity(0.98))
+                .shadow(color: .black.opacity(0.65), radius: 16, x: 0, y: 8)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    private func shortTitle(_ duration: AwakeDuration) -> String {
+        switch duration {
+        case .fifteen: return "15 min"
+        case .thirty: return "30 min"
+        case .sixty: return "1 hour"
+        case .twoHours: return "2 hours"
+        case .indefinite: return "Indefinitely"
+        }
+    }
+
+    private func pillTile(_ duration: AwakeDuration, title: String) -> some View {
+        let isSelected = model.awakeUntil != nil && model.awakeTargetMinutes == duration.rawValue
+        let isHovered = hoveredID == duration.id
+        return Button {
+            model.startAwake(duration.rawValue)
+            model.feedback(.control)
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                model.showingAwakeMenu = false
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 9.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    .foregroundStyle(isSelected ? .white : (isHovered ? .white : .white.opacity(0.80)))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 24)
+            .background(
+                isSelected ? tint.opacity(0.24) : (isHovered ? .white.opacity(0.10) : .white.opacity(0.045)),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(isSelected ? tint.opacity(0.65) : .white.opacity(isHovered ? 0.16 : 0.06), lineWidth: 0.75)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hoveredID = duration.id }
+            else if hoveredID == duration.id { hoveredID = nil }
         }
     }
 }

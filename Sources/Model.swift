@@ -28,6 +28,7 @@ final class Preferences: ObservableObject {
     /// pasteboard is often the most private text on the Mac.
     @Published var clipboardHistory: Bool { didSet { save() } }
     @Published var clipboardPaste: Bool { didSet { save() } }
+    @Published var downloadsAutoShelf: Bool { didSet { save() } }
     @Published var globalShortcut: String { didSet { save() } }
     @Published var showBattery: Bool { didSet { save() } }
     @Published var preferredPlayer: String { didSet { save() } }
@@ -137,7 +138,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -169,6 +170,7 @@ final class Preferences: ObservableObject {
         rememberFiles = store.bool(forKey: "rememberFiles")
         clipboardHistory = store.bool(forKey: "clipboardHistory")
         clipboardPaste = store.bool(forKey: "clipboardPaste")
+        downloadsAutoShelf = store.bool(forKey: "downloadsAutoShelf")
         let savedShortcut = store.string(forKey: "globalShortcut") ?? GlobalShortcutSpec.off.rawValue
         globalShortcut = GlobalShortcutSpec(rawValue: savedShortcut)?.rawValue ?? GlobalShortcutSpec.off.rawValue
         showBattery = store.bool(forKey: "showBattery")
@@ -199,6 +201,7 @@ final class Preferences: ObservableObject {
         store.set(hoverPreview, forKey: "hoverPreview")
         store.set(hoverBounce, forKey: "hoverBounce")
         store.set(clipboardPaste, forKey: "clipboardPaste")
+        store.set(downloadsAutoShelf, forKey: "downloadsAutoShelf")
         store.set(globalShortcut, forKey: "globalShortcut")
         store.set(cornerControls, forKey: "cornerControls")
         store.set(previewWidth, forKey: "previewWidth"); store.set(fullWidth, forKey: "fullWidth")
@@ -245,6 +248,7 @@ final class IslandState: ObservableObject {
     @Published var pinned = false
     @Published var interacting = false
     @Published var dropTarget = false
+    @Published var airDropTarget = false
     @Published var compactWidth: CGFloat = 192
     @Published var nativeNotchWidth: CGFloat = 192
     var showsCalendarActivity: Bool { prefs.calendarCompact && nextEvent != nil && !calendarBadge.isEmpty }
@@ -321,6 +325,7 @@ final class IslandState: ObservableObject {
     func resetToDefaultTab() {
         showingSections = false
         hoveredMixerApp = nil
+        showingAwakeMenu = false
         tabBeforeShortcut = nil
         if tab != defaultTab { tab = defaultTab }
     }
@@ -346,7 +351,9 @@ final class IslandState: ObservableObject {
     /// Files browsers are still writing into ~/Downloads.
     private let transfers = DownloadsWatcher()
     @Published var downloads: [DownloadItem] = []
+    @Published var completedDownloads: [CompletedDownload] = []
     private var transferSink: AnyCancellable?
+    private var completedTransferSink: AnyCancellable?
     @Published var hoveredTab: Int?
     /// The mixer row under the pointer. The wheel trims that row; with the
     /// pointer between rows it scrolls the list instead.
@@ -372,7 +379,9 @@ final class IslandState: ObservableObject {
     @Published var session = FocusSession()
     @Published var calendarEvents: [CalendarEventSnapshot] = []
     @Published var calendarInfo: [CalendarInfo] = []
+    @Published var visibleCalendarEvents: [CalendarEventSnapshot] = []
     @Published var upcomingEvents: [CalendarEventSnapshot] = []
+    @Published var calendarScope: CalendarAgendaScope = .upcoming
     @Published var calendarAccess: CalendarAccess = .notDetermined
     @Published var nextEvent: CalendarEventSnapshot?
     @Published var peekEvent: CalendarEventSnapshot?
@@ -389,12 +398,15 @@ final class IslandState: ObservableObject {
     @Published var reminders: [ReminderSnapshot] = []
     @Published var reminderAccess: ReminderAccess = .notDetermined
     @Published var reminderError = ""
+    @Published var pinnedFocusReminderID: String?
+    @Published var searchFocusRevision = 0
     let reminderStore = ReminderStore()
     @Published var files: [URL] = []
     @Published var shelfSelection = Set<URL>()
     var shelfAnchor: URL?
     var onShelfPreview: (([URL]) -> Void)?
     var onShelfFocus: (() -> Void)?
+    var onTextInputFocus: (() -> Void)?
     @Published var notice = ""
     @Published var player = ""
     @Published var track = "Ready when you are"
@@ -414,6 +426,9 @@ final class IslandState: ObservableObject {
     @Published var mediaError = false
     @Published var awakeUntil: Date?
     @Published var awakeMinutes = 0
+    @Published var awakeIndefinite = false
+    @Published var awakeTargetMinutes: Int?
+    @Published var showingAwakeMenu = false
     @Published var completed = 0
     var timer: Timer?
     var onActivity: ((ActivityCard) -> Void)?
@@ -448,6 +463,20 @@ final class IslandState: ObservableObject {
         transferSink = transfers.$items.receive(on: RunLoop.main).sink { [weak self] list in
             guard let self, self.downloads != list else { return }
             self.downloads = list
+        }
+        completedTransferSink = transfers.$completed.receive(on: RunLoop.main).sink { [weak self] list in
+            guard let self, self.completedDownloads != list else { return }
+            self.completedDownloads = list
+        }
+        transfers.onComplete = { [weak self] finished in
+            guard let self else { return }
+            if self.prefs.downloadsAutoShelf {
+                self.addFiles([finished.url])
+            }
+            self.emitActivity(ActivityCard(kind: .download,
+                                           title: "Download complete",
+                                           detail: "\(finished.name) · \(DownloadRules.bytesText(finished.bytes))",
+                                           url: finished.url))
         }
         audioOutputs.onChange = { [weak self] in
             guard let self else { return }
@@ -514,6 +543,7 @@ final class IslandState: ObservableObject {
         reminders = reminderStore.reminders
         reminderAccess = reminderStore.access
         reminderError = reminderStore.error
+        pinnedFocusReminderID = prefs.store.string(forKey: "pinnedFocusReminderID")
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
         if prefs.rememberFiles { files = ShelfRules.urls(from: prefs.store.stringArray(forKey: "shelf") ?? []) }
@@ -557,15 +587,21 @@ final class IslandState: ObservableObject {
         if player == "Firefox" { syncAudio() }
         if session.running {
             if session.tick(now: now) {
-                completed += 1
-                prefs.store.set(completed, forKey: "completed")
-                if prefs.sound { NSSound.beep() }
-                notice = "Session complete. Time for a break."
-                emitActivity(ActivityCard(kind: .timer, title: "Focus complete", detail: "Take a break · Click to open your timer"))
+                if session.isBreak {
+                    if prefs.sound { NSSound.beep() }
+                    notice = "Break complete. Ready to focus."
+                    emitActivity(ActivityCard(kind: .timer, title: "Break complete", detail: "Ready for another focus session"))
+                } else {
+                    completed += 1
+                    prefs.store.set(completed, forKey: "completed")
+                    if prefs.sound { NSSound.beep() }
+                    notice = "Session complete. Time for a break."
+                    emitActivity(ActivityCard(kind: .timer, title: "Focus complete", detail: "Take a break · Click to open your timer"))
+                }
             }
             persistTimer()
         }
-        if let end = awakeUntil {
+        if let end = awakeUntil, !awakeIndefinite {
             awakeMinutes = max(0, Int(ceil(end.timeIntervalSinceNow / 60)))
             if now >= end { stopAwake() }
         }
@@ -595,6 +631,7 @@ final class IslandState: ObservableObject {
         let hidden = Set(prefs.hiddenCalendarIDs)
         // Hide calendars the user turned off, then collapse the same invite arriving twice.
         let visible = CalendarPlanner.deduplicated(calendarEvents.filter { !hidden.contains($0.calendarID) })
+        if visible != visibleCalendarEvents { visibleCalendarEvents = visible }
         let upcoming = CalendarPlanner.upcoming(visible, now: now)
         if upcoming != upcomingEvents { upcomingEvents = upcoming }
         let next = CalendarPlanner.focused(upcoming, now: now)
@@ -620,7 +657,36 @@ final class IslandState: ObservableObject {
     }
     func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
     func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }
-    func resetTimer(_ minutes: Int? = nil) { feedback(.control); session.reset(minutes: minutes ?? prefs.focusMinutes); notice = ""; persistTimer() }
+    func resetTimer(_ minutes: Int? = nil) {
+        feedback(.control)
+        let targetMinutes = minutes ?? prefs.focusMinutes
+        let isBreakPreset = prefs.focusPresets.first(where: { $0.id == "break" })?.minutes == targetMinutes && minutes != nil
+        session.reset(minutes: targetMinutes, isBreak: isBreakPreset)
+        notice = ""
+        persistTimer()
+    }
+    func startBreak(_ minutes: Int = 5) {
+        feedback(.control)
+        session.startBreak(minutes: minutes, now: Date())
+        notice = ""
+        persistTimer()
+    }
+    var activeFocusReminder: ReminderSnapshot? {
+        FocusTaskPlanner.resolvedTask(pinnedID: pinnedFocusReminderID, reminders: reminders, now: Date())
+    }
+    func cycleFocusTask() {
+        let nextID = FocusTaskPlanner.cycledTaskID(currentID: activeFocusReminder?.id, reminders: reminders, now: Date())
+        pinnedFocusReminderID = nextID
+        if let nextID {
+            prefs.store.set(nextID, forKey: "pinnedFocusReminderID")
+        } else {
+            prefs.store.removeObject(forKey: "pinnedFocusReminderID")
+        }
+    }
+    func focusActiveTabInput() {
+        searchFocusRevision &+= 1
+        onTextInputFocus?()
+    }
     func emitActivity(_ card: ActivityCard) { if prefs.activityCards { onActivity?(card) } }
     func showHUD(_ kind: HUDKind) { onHUD?(kind) }
     /// Applies one volume step the way the system would have, and reports it to the overlay.
@@ -874,6 +940,7 @@ final class IslandState: ObservableObject {
         if tab != index { feedback(.control) }
         if tab != index { tabBeforeShortcut = tab }
         hoveredMixerApp = nil
+        showingAwakeMenu = false
         if prefs.motionDuration > 0 {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                 showingSections = false
@@ -918,7 +985,34 @@ final class IslandState: ObservableObject {
         case .granted: reminderStore.refresh(force: true)
         }
     }
-    func completeReminder(_ reminder: ReminderSnapshot) { _ = reminderStore.complete(reminder) }
+    func completeReminder(_ reminder: ReminderSnapshot) {
+        if reminderStore.complete(reminder) { feedback(.control) }
+    }
+    @discardableResult
+    func addReminder(_ title: String) -> Bool {
+        let added = reminderStore.add(title)
+        if added { feedback(.control) }
+        return added
+    }
+    func clearCompletedDownloads() {
+        transfers.clearCompleted()
+        feedback(.control)
+    }
+    func removeCompletedDownload(_ id: String) {
+        transfers.removeCompleted(id)
+    }
+    func airDropFiles(_ urls: [URL]) {
+        let available = ShelfRules.available(urls) { FileManager.default.fileExists(atPath: $0.path) }.available
+        guard !available.isEmpty else { return }
+        feedback(.control)
+        if let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: available) {
+            service.perform(withItems: available)
+        } else {
+            addFiles(available)
+            shelfSelection = Set(available)
+            notice = "AirDrop sheet ready in Shelf"
+        }
+    }
     func openReminders() { ReminderStore.openReminders() }
     func openMeeting(_ url: URL) {
         let scheme = url.scheme?.lowercased() ?? ""
@@ -1005,10 +1099,28 @@ final class IslandState: ObservableObject {
         }
     }
     func startAwake(_ minutes: Int) {
-        if awakeService.start() { awakeUntil = Date().addingTimeInterval(Double(minutes * 60)); awakeMinutes = minutes }
-        else { notice = "Couldn’t enable Keep Awake." }
+        if awakeUntil != nil { awakeService.stop() }
+        if awakeService.start() {
+            awakeTargetMinutes = minutes
+            if minutes <= 0 {
+                awakeIndefinite = true
+                awakeUntil = .distantFuture
+                awakeMinutes = 0
+            } else {
+                awakeIndefinite = false
+                awakeUntil = Date().addingTimeInterval(Double(minutes * 60))
+                awakeMinutes = minutes
+            }
+        } else {
+            notice = "Couldn’t enable Keep Awake."
+        }
     }
-    func stopAwake() { awakeService.stop(); awakeUntil = nil; awakeMinutes = 0 }
+    func stopAwake() { awakeService.stop(); awakeUntil = nil; awakeMinutes = 0; awakeIndefinite = false; awakeTargetMinutes = nil }
+    func toggleWeatherUnit() {
+        let current = WeatherUnit(rawValue: prefs.weatherUnit) ?? .celsius
+        prefs.weatherUnit = current.toggled.rawValue
+        feedback(.control)
+    }
     var weatherStatusText: String {
         switch weatherStatus {
         case .idle: return "Weather has not loaded yet."

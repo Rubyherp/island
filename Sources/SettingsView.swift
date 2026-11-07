@@ -78,7 +78,11 @@ struct SettingsView: View {
             }.padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 27)
             Text("PREFERENCES").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(.tertiary).padding(.horizontal, 22).padding(.bottom, 9)
             ForEach(sections, id: \.0) { title, icon, color in
-                Button { model.settingsSection = title } label: {
+                Button {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        model.settingsSection = title
+                    }
+                } label: {
                     HStack(spacing: 11) {
                         Image(systemName: icon).font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(model.settingsSection == title ? .white : color)
@@ -86,6 +90,13 @@ struct SettingsView: View {
                             .background(model.settingsSection == title ? AnyShapeStyle(color.gradient) : AnyShapeStyle(color.opacity(0.12)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         Text(title).font(.system(size: 12, weight: model.settingsSection == title ? .semibold : .regular))
                         Spacer()
+                        if let badge = sidebarBadge(for: title), model.settingsSection != title {
+                            Text(badge)
+                                .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(.white.opacity(0.06), in: Capsule())
+                        }
                         if model.settingsSection == title {
                             Circle().fill(prefs.color).frame(width: 5, height: 5).shadow(color: prefs.color, radius: 3)
                         }
@@ -113,8 +124,17 @@ struct SettingsView: View {
         case "Reminders": return "What's due, without opening Reminders."
         case "Gestures": return "A swipe, a scroll, and you're in control."
         case "Haptics": return "Subtle feedback you can feel."
-        case "Focus & Shelf": return "Keep your time and your files close."
+        case "Focus & Shelf": return "Keep your time, files, and downloads close."
         default: return "Fine-tune how Island fits into your day."
+        }
+    }
+    func sidebarBadge(for section: String) -> String? {
+        switch section {
+        case "Calendar": return model.calendarAccess == .granted ? "On" : nil
+        case "Reminders": return model.reminderAccess == .granted ? "On" : nil
+        case "Weather": return model.weather.map { _ in prefs.weatherCity.name }
+        case "Focus & Shelf": return model.files.isEmpty ? nil : "\(model.files.count)"
+        default: return nil
         }
     }
     /// Prompts for Accessibility once, then opens the exact pane so the toggle is one click away.
@@ -394,17 +414,30 @@ struct SettingsView: View {
                 Divider()
                 toggle("Completion sound", detail: "Play a sound when your session finishes.", value: $prefs.sound)
             }
-            card("FILES & NOTES") {
+            card("FILES & CLIPBOARD") {
                 toggle("Remember the shelf", detail: "Restore file shortcuts after quitting Island.", value: $prefs.rememberFiles)
                 Divider()
-                toggle("Clipboard history", detail: "Keep what you copy in the Clipboard section. Stored on this Mac only, off by default.", value: Binding(
+                toggle("Clipboard history", detail: "Keep what you copy in the Clipboard section, with instant search and arrow-key navigation. Stored on this Mac only, off by default.", value: Binding(
                     get: { prefs.clipboardHistory },
                     set: { wanted in if wanted != prefs.clipboardHistory { model.toggleClipboardHistory() } }))
                 Divider()
                 toggle("Paste on click", detail: "Paste the clicked entry into the active app (requires Accessibility). Hold Option to copy only.", value: $prefs.clipboardPaste)
                     .disabled(!prefs.clipboardHistory)
                 Divider()
-                info("lock.fill", "Saved on this Mac", "Notes, settings, and timer state stay local. Removing a shelf shortcut never deletes the original file.")
+                info("airdrop", "Drop to Shelf or AirDrop", "Drag any file toward the top notch to reveal the split Shelf and AirDrop drop zones.")
+                Divider()
+                info("lock.fill", "Saved on this Mac", "Settings, clipboard, and timer state stay local. Removing a shelf shortcut never deletes the original file.")
+            }
+            card("DOWNLOADS") {
+                toggle("Add finished downloads to Shelf", detail: "Automatically place newly completed browser downloads from ~/Downloads onto your Shelf.", value: $prefs.downloadsAutoShelf)
+                Divider()
+                row("Recent downloads", detail: "\(model.downloads.count) in progress · \(model.completedDownloads.count) recently finished in the Downloads tab.") {
+                    Button("Clear finished") { model.clearCompletedDownloads() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(prefs.color)
+                        .disabled(model.completedDownloads.isEmpty)
+                }
             }
         default:
             card("INTERACTION") {
