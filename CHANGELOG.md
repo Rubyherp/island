@@ -9,6 +9,39 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+## [1.13.1] — 2026-11-08
+
+### Added
+
+- **A task can be pushed later from its own row.** A clock on each row opens **In 2 hours**,
+  **Tonight**, **Tomorrow morning**, **Next week**, and **Clear date** once there is one. Past
+  19:30 there is no evening left, so the item reads "Tomorrow evening" and lands tomorrow at
+  20:00 rather than dropping the task into the past, and every choice writes a time, so the row
+  says when.
+
+- **Quick-add reads weekdays and real dates.** "Standup wednesday at 3pm", "Renew 12 Dec",
+  "Pay 12/12", "File 2026-12-12 3pm", "Call the 12th", "next friday" — a day and month in either
+  order, with or without a year, and a month and day already behind us means next year. What it
+  refuses is the point: a bare number, "Version 1.2.3", "Section 3-4" and a lone month all stay
+  in the title instead of becoming a wrong date.
+
+- **The collapsed notch's wings come from one table.** Every section's rank in the leading and
+  trailing wing is a row in `CompactWings`, so adding a section is one row rather than four edits
+  across three helpers. The spoken name is read from the same decision the click obeys, which
+  fixes a Mixer or Downloads wing announcing "Open Island" to VoiceOver while it showed a level
+  or a transfer.
+
+### Fixed
+
+- **"Tonight" meant two different things.** Typed into quick-add at nine in the evening it made a
+  reminder that was due an hour earlier; picked from the reschedule menu it meant tomorrow
+  evening. Both now use the same 19:30 cutoff, and a time written beside the word still decides
+  for itself — "tonight 11pm" said at nine is tonight.
+
+- **A calendar label could disagree with the event it described.** `relativeLabel` compared
+  against the real clock instead of the time it was handed, so "Tomorrow" could flip to a
+  countdown at midnight. It now counts day boundaries from the `now` it is given.
+
 ## [1.13.0] — 2026-11-08
 
 ### Added
