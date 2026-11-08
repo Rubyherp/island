@@ -285,7 +285,7 @@ struct CalendarTabView: View {
                     Image(systemName: "calendar.badge.plus")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(tint)
-                    TextField("New event — “lunch friday 12pm”", text: $draftText)
+                    TextField("Lunch friday 12pm", text: $draftText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 10.5))
                         .focused($addFocused)
@@ -305,7 +305,11 @@ struct CalendarTabView: View {
                 .padding(.horizontal, 8)
                 .frame(height: 20)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-                .onAppear { addFocused = true }
+                .onAppear {
+                    // Focus has to be asked for after the field joins the window, or the
+                    // caret never lands in it and the row reads as a label.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { addFocused = true }
+                }
                 .transition(.opacity)
             }
             Group {
