@@ -591,10 +591,19 @@ enum CalendarAgendaScope: String, CaseIterable, Equatable {
     }
 }
 
+/// A quick-added event before EventKit sees it. `start` carries only a date when `allDay`.
+struct CalendarDraft: Equatable {
+    let title: String
+    let start: DateComponents
+    let allDay: Bool
+}
+
 enum CalendarPlanner {
     /// The notch and preview only speak up when an event is close enough to act on.
     static let focusWindow: TimeInterval = 60 * 60
     static let alertLead: TimeInterval = 10 * 60
+    /// How long a quick-added event runs when a time was written but not an end.
+    static let defaultEventMinutes: Double = 60
 
     static func upcoming(_ events: [CalendarEventSnapshot], now: Date, limit: Int = 3) -> [CalendarEventSnapshot] {
         guard limit > 0 else { return [] }
@@ -669,6 +678,29 @@ enum CalendarPlanner {
         let minutes = max(1, Int((remaining / 60).rounded(.up)))
         if minutes <= 59 { return "\(minutes)m" }
         return "\(max(1, Int((Double(minutes) / 60).rounded())))h"
+    }
+
+    /// A typed line becomes an event: a day with no time is an all-day event, a time makes a
+    /// one-hour meeting, and a line with no date at all lands on the next full hour — jotting
+    /// "Coffee with Wei" should still put something on the calendar.
+    static func draft(from text: String, now: Date, calendar: Calendar = .current) -> CalendarDraft? {
+        guard let parsed = ReminderPlanner.parseDraft(text, now: now, calendar: calendar) else { return nil }
+        guard let due = parsed.due else {
+            let target = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
+            var parts = calendar.dateComponents([.year, .month, .day, .hour], from: target)
+            parts.minute = 0
+            parts.second = 0
+            return CalendarDraft(title: parsed.title, start: parts, allDay: false)
+        }
+        return CalendarDraft(title: parsed.title, start: due, allDay: due.hour == nil)
+    }
+
+    /// The badge beside the event field, in the words the row will use once it exists.
+    static func draftLabel(_ draft: CalendarDraft, now: Date, calendar: Calendar = .current) -> String {
+        guard let date = calendar.date(from: draft.start) else { return "" }
+        let parts = ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: !draft.allDay)
+        let label = ReminderPlanner.dueLabel(for: parts, now: now, calendar: calendar)
+        return draft.allDay ? "\(label) · all day" : label
     }
 
     /// Human wording for the panel and activity card; "Tomorrow" beats "in 18h" for a 9am event.

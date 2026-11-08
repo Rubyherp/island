@@ -39,6 +39,37 @@ final class CalendarStore: ObservableObject {
     deinit { stop() }
 
 
+    /// Creates the event a quick-add line described, in the calendar EventKit would use for a
+    /// new event. Returns false when there is no writable calendar or the save failed.
+    @discardableResult
+    func addEvent(_ draft: CalendarDraft) -> Bool {
+        guard access == .granted else { return false }
+        guard let start = Calendar.current.date(from: draft.start) else { return false }
+        guard let calendar = store.defaultCalendarForNewEvents ?? store.calendars(for: .event).first else {
+            error = "No calendar to add to."
+            onChange?()
+            return false
+        }
+        let event = EKEvent(eventStore: store)
+        event.calendar = calendar
+        event.title = draft.title
+        event.isAllDay = draft.allDay
+        event.startDate = start
+        event.endDate = draft.allDay
+            ? (Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start)
+            : start.addingTimeInterval(CalendarPlanner.defaultEventMinutes * 60)
+        do {
+            try store.save(event, span: .thisEvent, commit: true)
+            error = ""
+            refresh(force: true)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            onChange?()
+            return false
+        }
+    }
+
     /// The user can change the grant in System Settings while Island is running.
     func refreshAccess() {
         let current = AccessRules.state(for: EKEventStore.authorizationStatus(for: .event))
@@ -170,6 +201,22 @@ struct CalendarTabView: View {
     let onOpenCalendar: () -> Void
     let onOpenEvent: (CalendarEventSnapshot) -> Void
     let onJoin: (URL) -> Void
+    var onAddEvent: ((String) -> Bool)? = nil
+
+    @State private var adding = false
+    @State private var draftText = ""
+    @FocusState private var addFocused: Bool
+
+    /// What the field currently means, so the badge and Return agree.
+    private var eventDraft: CalendarDraft? {
+        CalendarPlanner.draft(from: draftText, now: Date())
+    }
+
+    private func submitEvent() {
+        guard onAddEvent?(draftText) == true else { return }
+        draftText = ""
+        withAnimation(.easeOut(duration: 0.16)) { adding = false }
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -211,6 +258,21 @@ struct CalendarTabView: View {
                     .background(.white.opacity(0.05), in: Capsule())
                 }
                 Spacer()
+                if onAddEvent != nil, access == .granted, hasSelectedCalendars {
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) { adding.toggle() }
+                        if !adding { draftText = "" }
+                    } label: {
+                        Image(systemName: adding ? "xmark" : "plus")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(adding ? .gray : tint)
+                    .help(adding ? "Cancel new event" : "New event")
+                    .accessibilityLabel(adding ? "Cancel new event" : "New event")
+                }
                 Button(action: onOpenCalendar) {
                     HStack(spacing: 3) {
                         Text("Open Calendar")
@@ -218,6 +280,34 @@ struct CalendarTabView: View {
                     }.font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
                 }.buttonStyle(.plain).help("Open Calendar").accessibilityLabel("Open Calendar")
             }.frame(height: 20)
+            if adding {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tint)
+                    TextField("New event — “lunch friday 12pm”", text: $draftText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 10.5))
+                        .focused($addFocused)
+                        .onSubmit(submitEvent)
+                        .accessibilityLabel("New event")
+                    if let draft = eventDraft {
+                        Text(CalendarPlanner.draftLabel(draft, now: Date()))
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(tint)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 5)
+                            .frame(height: 14)
+                            .background(tint.opacity(0.16), in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                .onAppear { addFocused = true }
+                .transition(.opacity)
+            }
             Group {
                 switch access {
                 case .granted:

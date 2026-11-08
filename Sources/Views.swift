@@ -814,7 +814,8 @@ struct IslandView: View {
                         onOpenSettings: { model.openPrivacyPane(PrivacyPane.calendars) },
                         onOpenCalendar: { model.openCalendar() },
                         onOpenEvent: { model.openCalendarEvent($0) },
-                        onJoin: { model.openMeeting($0) })
+                        onJoin: { model.openMeeting($0) },
+                        onAddEvent: { model.addCalendarEvent($0) })
     }
     var weatherView: some View {
         WeatherTabView(snapshot: model.weather,

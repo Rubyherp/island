@@ -815,6 +815,31 @@ struct CoreTests {
         assert(CalendarPlanner.relativeLabel(for: tomorrowMorningEvent, now: lateNight, calendar: quickCal) == "Tomorrow",
                "A label built for a passed-in time says tomorrow, whatever the clock says")
         print("PASS: tonight is one rule in the parser and the menu")
+        // 14. A typed line becomes the event it says it is.
+        let eventNow = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 10, minute: 0))!
+        let lunch = CalendarPlanner.draft(from: "Lunch friday 12pm", now: eventNow, calendar: quickCal)
+        assert(lunch?.title == "Lunch" && lunch?.allDay == false && lunch?.start.hour == 12 && lunch?.start.day == 13,
+               "A time makes a timed event on the coming Friday")
+        assert(CalendarPlanner.defaultEventMinutes == 60)
+        let trip = CalendarPlanner.draft(from: "Trip 12 Dec", now: eventNow, calendar: quickCal)
+        assert(trip?.allDay == true && trip?.start.month == 12 && trip?.start.day == 12 && trip?.start.hour == nil,
+               "A day with no time is an all-day event")
+        let coffee = CalendarPlanner.draft(from: "Coffee with Wei", now: eventNow, calendar: quickCal)
+        assert(coffee?.title == "Coffee with Wei" && coffee?.allDay == false
+               && coffee?.start.hour == 11 && coffee?.start.minute == 0,
+               "No date at all lands on the next full hour")
+        let lateCoffeeNow = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 23, minute: 30))!
+        let lateCoffee = CalendarPlanner.draft(from: "Coffee", now: lateCoffeeNow, calendar: quickCal)
+        assert(lateCoffee?.start.day == 8 && lateCoffee?.start.hour == 0, "The next full hour can be tomorrow")
+        if let lunch {
+            assert(CalendarPlanner.draftLabel(lunch, now: eventNow, calendar: quickCal) == "Fri",
+                   "The badge says which day the event lands on")
+        }
+        if let trip {
+            assert(CalendarPlanner.draftLabel(trip, now: eventNow, calendar: quickCal).hasSuffix("· all day"),
+                   "An all-day event says so")
+        }
+        print("PASS: a typed line becomes the event it describes")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
