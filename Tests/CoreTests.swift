@@ -681,6 +681,58 @@ struct CoreTests {
                    "The badge says what the row will say")
         }
         print("PASS: quick-add date and time words")
+        // 11. The collapsed notch's wings come from one ordered table.
+        assert(CompactWings.leading.map(\.tab) == [.music, .focus],
+               "The leading wing answers what is on: playback, then the session")
+        assert(CompactWings.trailing.map(\.tab) == [.calendar, .focus, .music, .mixer, .downloads],
+               "A meeting about to start outranks everything, then the session, playback, mixer, downloads")
+        assert(CompactWings.idle.map(\.tab) == [.calendar, .weather],
+               "An idle wing points at the section with something to say")
+        for wing in [CompactWings.Wing.leading, .trailing] {
+            let wingRules = wing == .leading ? CompactWings.leading : CompactWings.trailing
+            for (earlier, later) in zip(wingRules, wingRules.dropFirst()) {
+                var wingBoth = CompactWings.Context()
+                wingBoth.set(earlier.signal)
+                wingBoth.set(later.signal)
+                assert(CompactWings.pick(for: wing, in: wingBoth).tab == earlier.tab,
+                       "\(earlier.tab.title) outranks \(later.tab.title) in the \(wing) wing")
+            }
+            for wingRule in wingRules {
+                var wingOnly = CompactWings.Context()
+                wingOnly.set(wingRule.signal)
+                let wingPick = CompactWings.pick(for: wing, in: wingOnly)
+                assert(wingPick.tab == wingRule.tab && wingPick.signal == wingRule.signal,
+                       "\(wingRule.tab.title) is reachable on its own in the \(wing) wing")
+            }
+        }
+        // Every combination of signals: a wing either names a reason that is really set, or
+        // falls back to the default section. This is the assertion a new section gets for free.
+        for bits in 0..<(1 << 7) {
+            var wingContext = CompactWings.Context()
+            wingContext.playing = bits & 1 != 0
+            wingContext.session = bits & 2 != 0
+            wingContext.urgentCalendar = bits & 4 != 0
+            wingContext.calendar = bits & 8 != 0
+            wingContext.weather = bits & 16 != 0
+            wingContext.mixer = bits & 32 != 0
+            wingContext.downloads = bits & 64 != 0
+            for wing in [CompactWings.Wing.leading, .trailing] {
+                let wingPick = CompactWings.pick(for: wing, in: wingContext)
+                if let signal = wingPick.signal {
+                    assert(wingContext.isSet(signal), "A wing's reason has to be present: \(signal)")
+                } else {
+                    assert(wingPick.tab == wingContext.fallback,
+                           "With no reason at all, a wing falls back to the default section")
+                }
+            }
+        }
+        var awakeOnly = CompactWings.Context()
+        awakeOnly.awake = true
+        assert(CompactWings.showsActivity(awakeOnly), "Keep Awake asks for the wings' room")
+        assert(CompactWings.pick(for: .leading, in: awakeOnly).signal == nil,
+               "…but it has no wing of its own")
+        assert(!CompactWings.showsActivity(CompactWings.Context()), "An idle notch shows nothing")
+        print("PASS: compact wing ordering lives in one table")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

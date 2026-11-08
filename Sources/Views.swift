@@ -319,17 +319,17 @@ struct IslandView: View {
                 HStack(spacing: 0) {
                     Button { model.openTab(model.compactPrimaryTab) } label: {
                         compactLeading.scaleEffect(itemScale).frame(width: wing, height: size.height).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
+                    }.buttonStyle(.plain).accessibilityLabel(model.compactLabel(model.compactPrimary))
                     Color.clear.frame(width: model.nativeNotchWidth).allowsHitTesting(false)
                     Button { model.openTab(model.compactSecondaryTab) } label: {
                         compactTrailing.scaleEffect(itemScale).frame(width: wing, height: size.height).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
+                    }.buttonStyle(.plain).accessibilityLabel(model.compactLabel(model.compactSecondary))
                 }
             } else if !model.hasNotch {
                 HStack {
-                    Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.scaleEffect(itemScale).frame(width: 32, height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.playing ? "Open music activity" : (model.session.hasActivity ? "Open focus activity" : (model.showsCalendarActivity ? "Open calendar activity" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island"))))
+                    Button { model.openTab(model.compactPrimaryTab) } label: { compactLeading.scaleEffect(itemScale).frame(width: 32, height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.compactLabel(model.compactPrimary))
                     Spacer(minLength: 0)
-                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.scaleEffect(itemScale).frame(minWidth: 36).frame(height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.calendarUrgent ? "Open calendar, next event \(model.calendarBadge)" : (model.session.hasActivity ? "Open focus activity, \(model.clock)" : (model.playing ? "Open music activity" : (model.showsCalendarActivity ? "Open calendar, next event \(model.calendarBadge)" : (model.showsWeatherActivity ? "Open weather, \(model.weatherTemperatureText)" : "Open Island")))))
+                    Button { model.openTab(model.compactSecondaryTab) } label: { compactTrailing.scaleEffect(itemScale).frame(minWidth: 36).frame(height: size.height).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(model.compactLabel(model.compactSecondary))
                 }.padding(.horizontal, 10)
             }
         }
