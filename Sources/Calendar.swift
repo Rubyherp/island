@@ -60,6 +60,9 @@ final class CalendarStore: ObservableObject {
                ?? Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start)
             : (draft.end.flatMap { Calendar.current.date(from: $0) }
                ?? start.addingTimeInterval(CalendarPlanner.defaultEventMinutes * 60))
+        if let repeats = draft.repeats {
+            event.addRecurrenceRule(repeats.rule)
+        }
         do {
             try store.save(event, span: .thisEvent, commit: true)
             error = ""
@@ -447,5 +450,26 @@ struct CalendarEventRow: View {
             .accessibilityLabel(joinURL == nil
                                 ? "\(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: now))"
                                 : "Join \(event.displayTitle)")
+    }
+}
+
+/// EventKit speaks in rules; the parser speaks in days. One conversion, in the one file that
+/// already owns the store, so `Core.swift` stays free of EventKit and stays testable.
+extension ReminderPlanner.Repeat {
+    var rule: EKRecurrenceRule {
+        switch self {
+        case .daily(let every):
+            return EKRecurrenceRule(recurrenceWith: .daily, interval: every, end: nil)
+        case .weekly(let every, let weekdays):
+            let days = weekdays.compactMap { EKWeekday(rawValue: $0) }
+                .map { EKRecurrenceDayOfWeek($0) }
+            // Weekly is the one frequency that names its days, so it needs the long initialiser.
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: every,
+                                    daysOfTheWeek: days.isEmpty ? nil : days,
+                                    daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil,
+                                    daysOfTheYear: nil, setPositions: nil, end: nil)
+        case .monthly(let every):
+            return EKRecurrenceRule(recurrenceWith: .monthly, interval: every, end: nil)
+        }
     }
 }

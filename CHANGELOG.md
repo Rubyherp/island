@@ -9,6 +9,31 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+### Added
+
+- **Quick-add understands how people actually say a date.** "this friday", "this weekend",
+  "next weekend", "end of month", "in a week", "12th of December", "3.30pm", "0930", "eod",
+  and a bare hour beside "at" or a day — "lunch at 3", "lunch tomorrow 3". A length of time
+  sets the end too: "lunch 13:00 for 2 hours", "1pm for an hour".
+
+- **A line can ask for a repeat.** "standup every monday" (or "weekdays", "every weekday",
+  "every day", "every 2 weeks", "every month", "every monday to friday") writes an
+  `EKRecurrenceRule` on the event or task, and the badge says it back — "Every weekday ·
+  Mon 9:00 AM" — before Return. The first occurrence lands on a day the repeat names, so
+  "weekdays 9am" said on a Saturday starts on Monday.
+
+### Fixed
+
+- **A date word could be left behind in the title.** "lunch this friday" made a reminder
+  called "Lunch this", "standup every monday" one called "Standup every", and "this
+  afternoon" one called "Lunch this". The words that described the date leave the title whole.
+- **A list of days was half-read.** "lunch monday, wednesday and friday" titled itself
+  "Lunch monday, wednesday and" and landed on Friday; with no "every" in front it is refused
+  whole, and with one it repeats.
+- **A date with no time read as overdue the moment the clock passed midnight.** An all-day
+  item due today now says "Today" and stops counting as overdue until the day ends, which is
+  what Reminders does.
+
 ## [1.13.2] — 2026-11-08
 
 ### Added

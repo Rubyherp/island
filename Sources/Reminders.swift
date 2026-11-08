@@ -159,7 +159,8 @@ final class ReminderStore: ObservableObject {
     /// A date the user typed reaches EventKit as `dueDateComponents`; a day without a
     /// time leaves `hour` unset so the row says "Tomorrow" rather than midnight.
     @discardableResult
-    func add(_ rawTitle: String, due: DateComponents? = nil) -> Bool {
+    func add(_ rawTitle: String, due: DateComponents? = nil,
+             repeats: ReminderPlanner.Repeat? = nil) -> Bool {
         guard access == .granted, let title = ReminderPlanner.normalizedTitle(rawTitle) else { return false }
         guard let calendar = store.defaultCalendarForNewReminders() ?? store.calendars(for: .reminder).first else {
             error = "No Reminders list available."
@@ -170,6 +171,9 @@ final class ReminderStore: ObservableObject {
         item.calendar = calendar
         item.title = title
         item.dueDateComponents = due
+        if let repeats {
+            item.addRecurrenceRule(repeats.rule)
+        }
         do {
             try store.save(item, commit: true)
             let snap = Self.snapshot(item)
@@ -234,7 +238,7 @@ struct RemindersTabView: View {
     var onUndo: ((String) -> Void)? = nil
     var onSnooze: ((ReminderSnapshot, ReminderPlanner.Snooze?) -> Void)? = nil
     var onHold: ((Bool) -> Void)? = nil
-    var onAdd: ((String, DateComponents?) -> Bool)? = nil
+    var onAdd: ((String, DateComponents?, ReminderPlanner.Repeat?) -> Bool)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
 
@@ -338,7 +342,7 @@ struct RemindersTabView: View {
 
     private func submitDraft() {
         guard let draft = ReminderPlanner.parseDraft(draftTitle, now: Date()) else { return }
-        if onAdd?(draft.title, draft.due) == true {
+        if onAdd?(draft.title, draft.due, draft.repeats) == true {
             draftTitle = ""
         }
     }
