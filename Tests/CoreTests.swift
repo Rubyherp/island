@@ -807,6 +807,19 @@ struct CoreTests {
         let stillTonight = ReminderPlanner.parseDraft("Wash up tonight 11pm", now: lateEvening, calendar: quickCal)
         assert(stillTonight?.due?.day == 7 && stillTonight?.due?.hour == 23,
                "A time written with tonight decides for itself")
+        // The cutoff is the hour "tonight" points at, not half an hour before it: at 19:31 the
+        // evening is still ahead, and pushing the task to tomorrow loses it.
+        let earlyEvening = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 19, minute: 31))!
+        let earlyTonight = ReminderPlanner.parseDraft("Wash up tonight", now: earlyEvening, calendar: quickCal)
+        let earlyPick = ReminderPlanner.Snooze.tonight.due(now: earlyEvening, calendar: quickCal)
+        assert(earlyTonight?.due?.day == 7 && earlyTonight?.due?.hour == 20,
+               "At 19:31 tonight is still tonight")
+        assert(earlyPick.day == 7 && earlyPick.hour == 20,
+               "And the menu offers the same evening it names")
+        let justPast = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 20, minute: 10))!
+        let goneTonight = ReminderPlanner.parseDraft("Wash up tonight", now: justPast, calendar: quickCal)
+        assert(goneTonight?.due?.day == 8 && goneTonight?.due?.hour == 20,
+               "Once 20:00 has gone, tonight is tomorrow's evening")
         let tomorrowMorningEvent = CalendarEventSnapshot(
             id: "tomorrow", title: "Standup",
             start: quickCal.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 9, minute: 0))!,
@@ -815,6 +828,99 @@ struct CoreTests {
         assert(CalendarPlanner.relativeLabel(for: tomorrowMorningEvent, now: lateNight, calendar: quickCal) == "Tomorrow",
                "A label built for a passed-in time says tomorrow, whatever the clock says")
         print("PASS: tonight is one rule in the parser and the menu")
+        // 14. A typed line becomes the event it says it is.
+        let eventNow = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 10, minute: 0))!
+        let lunch = CalendarPlanner.draft(from: "Lunch friday 12pm", now: eventNow, calendar: quickCal)
+        assert(lunch?.title == "Lunch" && lunch?.allDay == false && lunch?.start.hour == 12 && lunch?.start.day == 13,
+               "A time makes a timed event on the coming Friday")
+        assert(CalendarPlanner.defaultEventMinutes == 60)
+        let trip = CalendarPlanner.draft(from: "Trip 12 Dec", now: eventNow, calendar: quickCal)
+        assert(trip?.allDay == true && trip?.start.month == 12 && trip?.start.day == 12 && trip?.start.hour == nil,
+               "A day with no time is an all-day event")
+        let coffee = CalendarPlanner.draft(from: "Coffee with Wei", now: eventNow, calendar: quickCal)
+        assert(coffee?.title == "Coffee with Wei" && coffee?.allDay == false
+               && coffee?.start.hour == 11 && coffee?.start.minute == 0,
+               "No date at all lands on the next full hour")
+        let lateCoffeeNow = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 23, minute: 30))!
+        let lateCoffee = CalendarPlanner.draft(from: "Coffee", now: lateCoffeeNow, calendar: quickCal)
+        assert(lateCoffee?.start.day == 8 && lateCoffee?.start.hour == 0, "The next full hour can be tomorrow")
+        if let lunch {
+            assert(CalendarPlanner.draftLabel(lunch, now: eventNow, calendar: quickCal) == "Fri",
+                   "The badge says which day the event lands on")
+        }
+        if let trip {
+            assert(CalendarPlanner.draftLabel(trip, now: eventNow, calendar: quickCal).hasSuffix("· all day"),
+                   "An all-day event says so")
+        }
+        print("PASS: a typed line becomes the event it describes")
+        // 15. A range sets both ends, in the shapes people write.
+        let range = CalendarPlanner.draft(from: "Lunch friday 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(range?.title == "Lunch" && range?.allDay == false)
+        assert(range?.start.hour == 13 && range?.start.minute == 0 && range?.start.day == 13)
+        assert(range?.end?.hour == 15 && range?.end?.minute == 0 && range?.end?.day == 13)
+        let dashed = CalendarPlanner.draft(from: "Lunch friday 1pm-3pm", now: eventNow, calendar: quickCal)
+        assert(dashed?.start.hour == 13 && dashed?.end?.hour == 15,
+               "A dash between two times is a range")
+        let fromTo = CalendarPlanner.draft(from: "Sync friday from 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(fromTo?.title == "Sync" && fromTo?.start.hour == 13 && fromTo?.end?.hour == 15,
+               "“from … to …” is the same range")
+        let overnight = CalendarPlanner.draft(from: "Party 23:00 to 01:00", now: eventNow, calendar: quickCal)
+        assert(overnight?.start.hour == 23 && overnight?.end?.hour == 1 && overnight?.end?.day == 8,
+               "A range that ends before it starts is overnight")
+        let rangeNoDay = CalendarPlanner.draft(from: "Lunch 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(rangeNoDay?.start.day == 7 && rangeNoDay?.start.hour == 13 && rangeNoDay?.end?.hour == 15,
+               "A range with no day is the next time that range starts")
+        if let range {
+            let label = CalendarPlanner.draftLabel(range, now: eventNow, calendar: quickCal)
+            assert(label.hasPrefix("Fri ") && label.contains("–"), "The badge shows the range: \(label)")
+        }
+        print("PASS: a time range sets both ends")
+        // 16. Edge cases both quick-add fields got wrong.
+        let punctuated = ReminderPlanner.parseDraft("Send report tomorrow.", now: quickNow, calendar: quickCal)
+        assert(punctuated?.title == "Send report" && punctuated?.due?.day == 8 && punctuated?.due?.hour == nil,
+               "A full stop is not part of the date")
+        assert(ReminderPlanner.parseDraft("Call 3pm.", now: quickNow, calendar: quickCal)?.due?.hour == 15,
+               "Neither is one after a time")
+        assert(ReminderPlanner.parseDraft("Call friday!", now: quickNow, calendar: quickCal)?.due?.day == 13)
+        let twoDays = ReminderPlanner.parseDraft("tomorrow friday", now: quickNow, calendar: quickCal)
+        assert(twoDays?.due == nil && twoDays?.title == "tomorrow friday",
+               "Two dates contradict each other, so the line is left alone rather than guessed at")
+        let twoTimes = ReminderPlanner.parseDraft("Send report tomorrow 3pm 5pm", now: quickNow, calendar: quickCal)
+        assert(twoTimes?.due == nil, "Two times likewise")
+        let taskRange = ReminderPlanner.parseDraft("Meeting 13:00 to 15:00", now: quickNow, calendar: quickCal)
+        assert(taskRange?.due?.hour == 13 && taskRange?.end?.hour == 15,
+               "A reminder takes a range's start and keeps the end for an event")
+        assert(ReminderPlanner.parseDraft("Call mom in 2 hours", now: quickNow, calendar: quickCal)?.due?.hour == 12)
+        assert(ReminderPlanner.parseDraft("Call mom in 30 minutes", now: quickNow, calendar: quickCal)?.due?.minute == 30)
+        assert(ReminderPlanner.parseDraft("Lunch at noon", now: quickNow, calendar: quickCal)?.due?.hour == 12)
+        assert(ReminderPlanner.parseDraft("Dinner tomorrow night", now: quickNow, calendar: quickCal)?.due?.hour == 20,
+               "A named part of the day is a time")
+        assert(ReminderPlanner.parseDraft("Renew 12th Dec", now: quickNow, calendar: quickCal)?.due?.day == 12,
+               "An ordinal works in front of a month")
+        assert(ReminderPlanner.parseDraft("Renew Dec 12th", now: quickNow, calendar: quickCal)?.due?.month == 12,
+               "…and after it, without landing in the wrong month")
+        let yearFirst = ReminderPlanner.parseDraft("Pay 2026/12/12", now: quickNow, calendar: quickCal)
+        assert(yearFirst?.due?.year == 2026 && yearFirst?.due?.month == 12 && yearFirst?.due?.day == 12)
+        assert(ReminderPlanner.parseDraft("Planning next week", now: quickNow, calendar: quickCal)?.due?.day == 14)
+        assert(ReminderPlanner.parseDraft(".", now: quickNow, calendar: quickCal) == nil,
+               "Punctuation alone is not a reminder")
+        assert(ReminderPlanner.parseDraft("tomorrow 3", now: quickNow, calendar: quickCal)?.due == nil,
+               "A bare hour after a day stays in the title")
+        let rangeFirst = CalendarPlanner.draft(from: "Lunch 13:00-15:00 tomorrow", now: eventNow, calendar: quickCal)
+        assert(rangeFirst?.start.day == 8 && rangeFirst?.start.hour == 13 && rangeFirst?.end?.hour == 15,
+               "The day can come after the range")
+        let equalRange = CalendarPlanner.draft(from: "Class 13:00 to 13:00", now: eventNow, calendar: quickCal)
+        assert(equalRange?.start.hour == 13 && equalRange?.end == nil,
+               "A range that is not a range falls back to the default hour, not 24 hours")
+        let bareEnd = CalendarPlanner.draft(from: "Meeting w/ Sam 2-3pm", now: eventNow, calendar: quickCal)
+        assert(bareEnd?.start.hour == 14 && bareEnd?.end?.hour == 15,
+               "A bare hour borrows the meridiem of the other side")
+        let punctuatedRange = CalendarPlanner.draft(from: "Lunch friday 13:00 to 15:00.", now: eventNow, calendar: quickCal)
+        assert(punctuatedRange?.start.hour == 13 && punctuatedRange?.end?.hour == 15)
+        let danglingTo = CalendarPlanner.draft(from: "Meet 13:00 to", now: eventNow, calendar: quickCal)
+        assert(danglingTo?.title == "Meet" && danglingTo?.start.hour == 13,
+               "A dangling joining word is noise, not part of the title")
+        print("PASS: edge cases in both quick-add fields")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

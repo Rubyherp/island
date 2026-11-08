@@ -1068,6 +1068,13 @@ final class IslandState: ObservableObject {
         return undone
     }
     @discardableResult
+    func addCalendarEvent(_ text: String) -> Bool {
+        guard let draft = CalendarPlanner.draft(from: text, now: Date()) else { return false }
+        let added = calendar.addEvent(draft)
+        if added { feedback(.control) }
+        return added
+    }
+    @discardableResult
     func addReminder(_ title: String, due: DateComponents? = nil) -> Bool {
         let added = reminderStore.add(title, due: due)
         if added { feedback(.control) }

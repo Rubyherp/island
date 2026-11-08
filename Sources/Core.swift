@@ -591,10 +591,68 @@ enum CalendarAgendaScope: String, CaseIterable, Equatable {
     }
 }
 
+/// An hour and minute read out of one token: "13:00", "1pm", "5:30pm", "@9am". Shared by the
+/// reminder tail and the event range, so a time is read the same way in both.
+struct ClockTime: Equatable {
+    let hour: Int
+    let minute: Int
+
+    init?(hour: Int, minute: Int) {
+        guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        self.hour = hour
+        self.minute = minute
+    }
+
+    init?(_ token: String) {
+        var text = token.lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
+        // Named hours, before the numeric grammar, because they carry no digits at all.
+        switch text {
+        case "noon", "midday": self = ClockTime(hour: 12, minute: 0)!; return
+        case "midnight": self = ClockTime(hour: 0, minute: 0)!; return
+        case "morning": self = ClockTime(hour: 9, minute: 0)!; return
+        case "afternoon": self = ClockTime(hour: 14, minute: 0)!; return
+        case "evening", "night": self = ClockTime(hour: 20, minute: 0)!; return
+        default: break
+        }
+        var meridiem: String?
+        if text.hasSuffix("am") || text.hasSuffix("pm") {
+            meridiem = String(text.suffix(2))
+            text = String(text.dropLast(2))
+        }
+        guard text.contains(":") || meridiem != nil else { return nil }
+        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let hourText = parts.first, let hourValue = Int(hourText) else { return nil }
+        var minute = 0
+        if parts.count == 2 {
+            guard let value = Int(parts[1]), value >= 0, value <= 59 else { return nil }
+            minute = value
+        }
+        var hour = hourValue
+        if let meridiem {
+            guard hour >= 1, hour <= 12 else { return nil }
+            hour = meridiem == "pm" ? (hour % 12) + 12 : hour % 12
+        }
+        guard let checked = ClockTime(hour: hour, minute: minute) else { return nil }
+        self = checked
+    }
+}
+
+/// A quick-added event before EventKit sees it. `start` carries only a date when `allDay`;
+/// `end` is only set when the line gave a range, so the store can fall back to one hour.
+struct CalendarDraft: Equatable {
+    let title: String
+    let start: DateComponents
+    let end: DateComponents?
+    let allDay: Bool
+}
+
 enum CalendarPlanner {
     /// The notch and preview only speak up when an event is close enough to act on.
     static let focusWindow: TimeInterval = 60 * 60
     static let alertLead: TimeInterval = 10 * 60
+    /// How long a quick-added event runs when a time was written but not an end.
+    static let defaultEventMinutes: Double = 60
 
     static func upcoming(_ events: [CalendarEventSnapshot], now: Date, limit: Int = 3) -> [CalendarEventSnapshot] {
         guard limit > 0 else { return [] }
@@ -669,6 +727,36 @@ enum CalendarPlanner {
         let minutes = max(1, Int((remaining / 60).rounded(.up)))
         if minutes <= 59 { return "\(minutes)m" }
         return "\(max(1, Int((Double(minutes) / 60).rounded())))h"
+    }
+
+    /// A typed line becomes an event. The tail grammar is the reminder parser's — one due
+    /// date and an optional time range — so "Lunch friday 13:00 to 15:00" is a timed event,
+    /// "Trip 12 Dec" is all-day, and a line with no date at all lands on the next full hour.
+    static func draft(from text: String, now: Date, calendar: Calendar = .current) -> CalendarDraft? {
+        guard let parsed = ReminderPlanner.parseDraft(text, now: now, calendar: calendar) else { return nil }
+        guard let due = parsed.due else {
+            let target = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
+            var parts = calendar.dateComponents([.year, .month, .day, .hour], from: target)
+            parts.minute = 0
+            parts.second = 0
+            return CalendarDraft(title: parsed.title, start: parts, end: nil, allDay: false)
+        }
+        return CalendarDraft(title: parsed.title, start: due, end: parsed.end, allDay: due.hour == nil)
+    }
+
+    /// The badge beside the event field, in the words the row will use once it exists.
+    static func draftLabel(_ draft: CalendarDraft, now: Date, calendar: Calendar = .current) -> String {
+        guard let date = calendar.date(from: draft.start) else { return "" }
+        if let end = draft.end, let endDate = calendar.date(from: end) {
+            // A range says the day and both ends; the start time is in the range already.
+            let day = ReminderPlanner.dueLabel(
+                for: ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: false),
+                now: now, calendar: calendar)
+            return "\(day) \(ReminderPlanner.timeText(date))–\(ReminderPlanner.timeText(endDate))"
+        }
+        let parts = ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: !draft.allDay)
+        let label = ReminderPlanner.dueLabel(for: parts, now: now, calendar: calendar)
+        return draft.allDay ? "\(label) · all day" : label
     }
 
     /// Human wording for the panel and activity card; "Tomorrow" beats "in 18h" for a 9am event.
@@ -868,9 +956,10 @@ enum ReminderPlanner {
         return String(trimmed.prefix(160))
     }
 
-    /// When the panel should stop offering "tonight": past this hour there is no evening
-    /// left to push a task into.
-    static let eveningCutoffMinutes = 19 * 60 + 30
+    /// When "tonight" stops meaning tonight: the hour it points at. Past 20:00 there is no
+    /// 20:00 left to push a task into, so the word rolls to tomorrow's evening — but at 19:31
+    /// it still means tonight, which a half-hour-early cutoff was getting wrong.
+    static let eveningCutoffMinutes = 20 * 60
 
     private static func minutesIntoDay(_ date: Date, calendar: Calendar) -> Int {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
@@ -940,11 +1029,13 @@ enum ReminderPlanner {
         return cut + "…"
     }
 
-    /// A quick-added reminder split into the part the user meant as a name and the part
-    /// they meant as a date. `due` is nil when they typed no date at all.
+    /// A quick-added reminder split into what the user meant as a name and what they meant
+    /// as a date. `due` is nil when they typed no date at all; `end` is set only when the
+    /// line wrote a time range, which a reminder ignores and an event uses as its end.
     struct Draft: Equatable {
         let title: String
         let due: DateComponents?
+        var end: DateComponents? = nil
     }
 
     // MARK: - What the tail of the line can name
@@ -961,6 +1052,8 @@ enum ReminderPlanner {
         case fixed(year: Int?, month: Int, day: Int)
         /// A day of the month on its own ("the 12th"), this month or the next.
         case ordinal(Int)
+        /// "in 2 hours": minutes from now, time included.
+        case relative(minutes: Int)
     }
 
     private static let monthNumbers: [String: Int] = [
@@ -976,47 +1069,79 @@ enum ReminderPlanner {
         "fri": 6, "friday": 6, "sat": 7, "saturday": 7,
     ]
 
+    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?)]}\"'”’…")
+    private static let leadingPunctuation = CharacterSet(charactersIn: "([{\"'“‘")
+
+    /// A token as it reads once the punctuation typed around it is set aside. "tomorrow."
+    /// and "3pm," are the same words as "tomorrow" and "3pm"; a full stop is not a time zone.
+    private static func cleaned(_ token: String) -> String {
+        var scalars = Array(token.unicodeScalars)
+        while let last = scalars.last, trailingPunctuation.contains(last) { scalars.removeLast() }
+        while let first = scalars.first, leadingPunctuation.contains(first) { scalars.removeFirst() }
+        return String(String.UnicodeScalarView(scalars))
+    }
+
     /// Words that join a date to a time. Consumed only after something has already been read
     /// off the tail, so a title that merely contains one keeps every word.
     private static func isConnector(_ token: String) -> Bool {
-        switch token.lowercased() {
-        case "at", "by", "on", "@", "the": return true
+        switch cleaned(token).lowercased() {
+        case "at", "by", "on", "@", "the", "from", "to", "until", "till", "til": return true
         default: return false
         }
     }
 
+    /// A "13:00 to 15:00" written anywhere near the end, and the words it occupies.
+    private struct WrittenRange {
+        let start: ClockTime
+        let end: ClockTime
+        let range: Range<Int>
+    }
+
     /// Reads date and time words out of the tail of a quick-add line: "Send report tomorrow
-    /// 3pm", "Standup wednesday at 9:30", "Renew 12 Dec", "Invoice 12/12 at 4pm". Only the
-    /// tail is read, so a title that contains a date word in the middle is left alone, and a
-    /// token that does not parse ("25:00", a bare "2") stays part of the title rather than
-    /// becoming a wrong date.
+    /// 3pm", "Standup wednesday at 9:30", "Renew 12 Dec", "Invoice 12/12 at 4pm",
+    /// "Call mom in 2 hours", "Review 13:00 to 15:00 tomorrow". Only the tail is read, so a
+    /// title that contains a date word in the middle is left alone, and a token that does
+    /// not parse ("25:00", a bare "2") stays part of the title rather than becoming a wrong
+    /// date. A line carrying two dates or two times is refused rather than guessed at.
     static func parseDraft(_ raw: String, now: Date, calendar: Calendar = .current) -> Draft? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // A line of punctuation is not a reminder; neither is a space with a full stop in it.
+        guard trimmed.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
         var words = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+
+        // A joining word left dangling at the end ("Meet 13:00 to") is noise, not a title.
+        while words.count > 1, let last = words.last, isConnector(last) {
+            words.removeLast()
+        }
 
         // "5 pm" is one time written with a space; fold it before scanning the tail.
         if words.count >= 2, let hour = Int(words[words.count - 2]), hour >= 1, hour <= 12 {
-            let meridiem = words[words.count - 1].lowercased()
+            let meridiem = cleaned(words[words.count - 1]).lowercased()
             if meridiem == "am" || meridiem == "pm" {
                 words[words.count - 2] += meridiem
                 words.removeLast()
             }
         }
 
-        var clock: (hour: Int, minute: Int)?
+        // A range is read first, and removed whole, so the day can sit on either side of it.
+        var range: WrittenRange?
+        if let found = writtenRange(in: words) {
+            range = found
+            words.removeSubrange(found.range)
+        }
+
+        var clock = range?.start
         var target: DayTarget?
         var consumed = false
 
-        // Walk the tail until it stops teaching anything: a time, a date, a weekday, or a
-        // joining word between them. "tomorrow at 3pm" and "wednesday at 3pm" are the shapes
-        // people type, and a connector must not end the scan.
+        // Walk the tail until it stops teaching anything: a time, a date, a weekday, a
+        // relative phrase, or a joining word between them.
         while let last = words.last {
-            if clock == nil, let parsed = clockTime(last) {
-                clock = parsed
-                words.removeLast()
-                consumed = true
-                continue
+            let token = cleaned(last)
+            if let parsed = ClockTime(token) {
+                if clock == nil { clock = parsed; words.removeLast(); consumed = true; continue }
+                break
             }
             if target == nil, let found = trailingDay(words, now: now, calendar: calendar) {
                 target = found.target
@@ -1024,15 +1149,28 @@ enum ReminderPlanner {
                 consumed = true
                 continue
             }
-            if consumed, isConnector(last) {
+            if consumed, isConnector(token) {
                 words.removeLast()
                 continue
             }
             break
         }
 
+        // A second date or time left at the end means the line contradicts itself. Picking
+        // one of the two is how "tomorrow friday" became a reminder due Friday called
+        // "tomorrow"; refusing leaves the whole line as the title, which says what happened.
+        if let last = words.last {
+            let token = cleaned(last)
+            if ClockTime(token) != nil || trailingDay([token], now: now, calendar: calendar) != nil {
+                guard let title = normalizedTitle(trimmed) else { return nil }
+                return Draft(title: title, due: nil)
+            }
+        }
+
         guard target != nil || clock != nil else {
-            guard let title = normalizedTitle(trimmed) else { return nil }
+            // No date found: the title is what is left once a dangling joining word is gone.
+            let remaining = words.isEmpty ? trimmed : words.joined(separator: " ")
+            guard let title = normalizedTitle(remaining) else { return nil }
             return Draft(title: title, due: nil)
         }
 
@@ -1046,7 +1184,33 @@ enum ReminderPlanner {
             resolved.minute = clock.minute
             resolved.second = 0
         }
-        return Draft(title: normalized, due: resolved)
+
+        // The end of a range is the same day as the start unless that leaves it before the
+        // start, in which case it crosses midnight. An end equal to the start is no range at
+        // all: the caller's default duration is more honest than a zero-length event.
+        var endComponents: DateComponents?
+        if let range, let startDate = calendar.date(from: resolved) {
+            var end = calendar.dateComponents([.year, .month, .day], from: startDate)
+            end.hour = range.end.hour
+            end.minute = range.end.minute
+            end.second = 0
+            if let endDate = calendar.date(from: end) {
+                if endDate == startDate {
+                    endComponents = nil
+                } else if endDate < startDate,
+                          let next = calendar.date(byAdding: .day, value: 1, to: endDate) {
+                    var rolled = calendar.dateComponents([.year, .month, .day], from: next)
+                    rolled.hour = range.end.hour
+                    rolled.minute = range.end.minute
+                    rolled.second = 0
+                    endComponents = rolled
+                } else {
+                    endComponents = end
+                }
+            }
+        }
+
+        return Draft(title: normalized, due: resolved, end: endComponents)
     }
 
     /// The badge beside the input, in the same words the row will use once it is saved.
@@ -1060,7 +1224,7 @@ enum ReminderPlanner {
     private static func trailingDay(_ words: [String], now: Date,
                                     calendar: Calendar) -> (target: DayTarget, tokens: Int)? {
         for count in stride(from: min(3, words.count), through: 1, by: -1) {
-            let slice = words.suffix(count).map { $0.lowercased() }
+            let slice = words.suffix(count).map { cleaned($0).lowercased() }
             if let target = matchDay(slice, now: now, calendar: calendar) { return (target, count) }
         }
         return nil
@@ -1074,6 +1238,7 @@ enum ReminderPlanner {
             case "today": return .offset(0)
             case "tonight": return .evening
             case "tomorrow", "tmrw", "tmr": return .offset(1)
+            case "yesterday": return nil
             default: break
             }
             if let weekday = weekdayNumbers[token] { return .weekday(weekday, skipThisWeek: false) }
@@ -1085,9 +1250,19 @@ enum ReminderPlanner {
             if tokens[0] == "next", let weekday = weekdayNumbers[tokens[1]] {
                 return .weekday(weekday, skipThisWeek: true)
             }
+            if tokens[0] == "next", tokens[1] == "week" { return .offset(7) }
             if let pair = dayMonth(tokens[0], tokens[1]) { return pair }
             return nil
         case 3:
+            if tokens[0] == "in", let amount = Int(tokens[1]), amount > 0 {
+                switch tokens[2] {
+                case "minute", "minutes", "min", "mins": return .relative(minutes: amount)
+                case "hour", "hours", "hr", "hrs": return .relative(minutes: amount * 60)
+                case "day", "days": return .relative(minutes: amount * 24 * 60)
+                case "week", "weeks": return .relative(minutes: amount * 7 * 24 * 60)
+                default: return nil
+                }
+            }
             guard let year = Int(tokens[2]), (2000...2100).contains(year),
                   let pair = dayMonth(tokens[0], tokens[1]) else { return nil }
             switch pair {
@@ -1099,20 +1274,25 @@ enum ReminderPlanner {
         }
     }
 
-    /// "12 dec" and "dec 12" mean the same thing.
+    /// "12 dec", "dec 12", "12th dec" and "dec 12th" all mean the same day.
     private static func dayMonth(_ first: String, _ second: String) -> DayTarget? {
-        if let day = Int(first), let month = monthNumbers[second] {
+        if let day = dayNumber(first), let month = monthNumbers[second] {
             return .fixed(year: nil, month: month, day: day)
         }
-        if let month = monthNumbers[first], let day = Int(second) {
+        if let month = monthNumbers[first], let day = dayNumber(second) {
             return .fixed(year: nil, month: month, day: day)
         }
         return nil
     }
 
-    /// "12/12", "12/12/2026", "2026-12-12". Day first, as written in Singapore; an ambiguous
-    /// "3/4" is read as 3 April. A dot is never a separator and a bare "12-12" is not a date:
-    /// both shapes are far more common in titles ("Version 1.2.3", "Section 3-4") than in dates.
+    private static func dayNumber(_ token: String) -> Int? {
+        if let value = Int(token) { return (1...31).contains(value) ? value : nil }
+        return ordinalDay(token)
+    }
+
+    /// "12/12", "12/12/2026", "2026/12/12", "2026-12-12". Day first, as written in Singapore;
+    /// an ambiguous "3/4" is read as 3 April. A dot is never a separator and a bare "12-12"
+    /// is not a date: both shapes are far more common in titles than in dates.
     private static func compactDate(_ token: String) -> DayTarget? {
         let isoSplit = token.split(separator: "-").map(String.init)
         if isoSplit.count == 3, let year = Int(isoSplit[0]), (2000...2100).contains(year),
@@ -1121,8 +1301,13 @@ enum ReminderPlanner {
         }
         guard token.contains("/") else { return nil }
         let parts = token.split(separator: "/").map(String.init)
-        guard parts.count == 2 || parts.count == 3,
-              let day = Int(parts[0]), let month = Int(parts[1]),
+        guard parts.count == 2 || parts.count == 3 else { return nil }
+        // 2026/12/12 is the year first, whatever order the rest is written in.
+        if parts.count == 3, let year = Int(parts[0]), (2000...2100).contains(year),
+           let month = Int(parts[1]), let day = Int(parts[2]), (1...12).contains(month) {
+            return .fixed(year: year, month: month, day: day)
+        }
+        guard let day = Int(parts[0]), let month = Int(parts[1]),
               (1...31).contains(day), (1...12).contains(month) else { return nil }
         var year: Int?
         if parts.count == 3, let written = Int(parts[2]) {
@@ -1140,7 +1325,7 @@ enum ReminderPlanner {
         return nil
     }
 
-    private static func resolve(_ target: DayTarget?, clock: (hour: Int, minute: Int)?,
+    private static func resolve(_ target: DayTarget?, clock: ClockTime?,
                                 now: Date, calendar: Calendar) -> DateComponents? {
         func ymd(_ date: Date) -> DateComponents {
             calendar.dateComponents([.year, .month, .day], from: date)
@@ -1171,6 +1356,12 @@ enum ReminderPlanner {
         case .offset(let days):
             guard let date = calendar.date(byAdding: .day, value: days, to: now) else { return nil }
             return ymd(date)
+
+        case .relative(let minutes):
+            guard let date = calendar.date(byAdding: .minute, value: minutes, to: now) else { return nil }
+            var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            parts.second = 0
+            return parts
 
         case .evening:
             // One rule for "tonight", shared with the reschedule menu: 20:00, and once the
@@ -1232,31 +1423,85 @@ enum ReminderPlanner {
         }
     }
 
-    /// Only a token that carries a colon or a meridiem is read as a time, so "Buy 2
-    /// apples" keeps its number. A bare hour reaches here only after the space was folded.
+    /// Finds "13:00 to 15:00", "1pm-3pm", "from 1 pm til 3 pm" anywhere in the last few
+    /// words, so a day written after the range ("13:00-15:00 tomorrow") still counts.
+    private static func writtenRange(in words: [String]) -> WrittenRange? {
+        let separators: Set<String> = ["to", "until", "till", "til", "-", "–", "—", "→"]
+        func bareHour(_ token: String) -> Int? {
+            guard let hour = Int(token), (1...12).contains(hour) else { return nil }
+            return hour
+        }
+        func clockText(_ tokens: [String]) -> String {
+            let parts = tokens.map { cleaned($0) }
+            guard parts.count == 2, ["am", "pm"].contains(parts[1].lowercased()) else {
+                return parts.joined()
+            }
+            return parts[0] + parts[1]
+        }
+        /// Both sides of a range. A bare hour borrows the other side's meridiem — "2-3pm" is
+        /// the afternoon — and moves back twelve hours if that would put it after the end.
+        func pair(_ left: [String], _ right: [String]) -> (ClockTime, ClockTime)? {
+            let leftText = clockText(left)
+            let rightText = clockText(right)
+            if let begin = ClockTime(leftText), let finish = ClockTime(rightText) { return (begin, finish) }
+            if let finish = ClockTime(rightText), let hour = bareHour(leftText) {
+                let afternoon = finish.hour >= 12
+                var start = afternoon ? (hour % 12) + 12 : hour % 12
+                if start > finish.hour { start -= 12 }
+                if let begin = ClockTime(hour: start, minute: 0) { return (begin, finish) }
+            }
+            if let begin = ClockTime(leftText), let hour = bareHour(rightText) {
+                let afternoon = begin.hour >= 12
+                var end = afternoon ? (hour % 12) + 12 : hour % 12
+                if end < begin.hour { end += 12 }
+                if let finish = ClockTime(hour: end, minute: 0) { return (begin, finish) }
+            }
+            return nil
+        }
+
+        var best: WrittenRange?
+        let firstIndex = max(0, words.count - 8)
+        var index = firstIndex
+        while index < words.count {
+            if separators.contains(cleaned(words[index]).lowercased()) {
+                for left in 1...2 {
+                    for right in 1...2 {
+                        let start = index - left
+                        let stop = index + right
+                        guard start >= 0, stop < words.count else { continue }
+                        var leftWords = Array(words[start..<index])
+                        if let head = leftWords.first, cleaned(head).lowercased() == "from" {
+                            leftWords.removeFirst()
+                        }
+                        guard let (begin, finish) = pair(leftWords, Array(words[(index + 1)...stop])) else { continue }
+                        var lower = start
+                        if lower > 0, cleaned(words[lower - 1]).lowercased() == "from" { lower -= 1 }
+                        best = WrittenRange(start: begin, end: finish, range: lower..<(stop + 1))
+                    }
+                }
+            }
+            index += 1
+        }
+
+        // A dash inside one token is a range too: "13:00-15:00", "1pm–3pm", "2-3pm".
+        for position in stride(from: words.count - 1, through: max(0, words.count - 4), by: -1) {
+            let token = cleaned(words[position])
+            for dash: Character in ["-", "–", "—"] where token.contains(dash) {
+                let halves = token.split(separator: dash).map(String.init)
+                guard halves.count == 2, let (begin, finish) = pair([halves[0]], [halves[1]]) else { continue }
+                let candidate = WrittenRange(start: begin, end: finish, range: position..<(position + 1))
+                if best == nil || (best?.range.lowerBound ?? -1) < position { best = candidate }
+            }
+        }
+        return best
+    }
+
+    /// Only a token that carries a colon, a meridiem, or is a named hour is read as a time,
+    /// so "Buy 2 apples" keeps its number. A bare hour reaches here only after the space
+    /// around "5 pm" was folded.
     private static func clockTime(_ token: String) -> (hour: Int, minute: Int)? {
-        var text = token.lowercased()
-        if text.hasPrefix("@") { text.removeFirst() }
-        var meridiem: String?
-        if text.hasSuffix("am") || text.hasSuffix("pm") {
-            meridiem = String(text.suffix(2))
-            text = String(text.dropLast(2))
-        }
-        guard text.contains(":") || meridiem != nil else { return nil }
-        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let hourText = parts.first, let hourValue = Int(hourText) else { return nil }
-        var minute = 0
-        if parts.count == 2 {
-            guard let value = Int(parts[1]), value >= 0, value <= 59 else { return nil }
-            minute = value
-        }
-        var hour = hourValue
-        if let meridiem {
-            guard hour >= 1, hour <= 12 else { return nil }
-            hour = meridiem == "pm" ? (hour % 12) + 12 : hour % 12
-        }
-        guard hour >= 0, hour <= 23 else { return nil }
-        return (hour, minute)
+        guard let clock = ClockTime(token) else { return nil }
+        return (clock.hour, clock.minute)
     }
 
     private static let shortTime: DateFormatter = {
