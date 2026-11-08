@@ -674,12 +674,15 @@ enum CalendarPlanner {
     }
 
     /// Human wording for the panel and activity card; "Tomorrow" beats "in 18h" for a 9am event.
-    static func relativeLabel(for event: CalendarEventSnapshot, now: Date) -> String {
+    /// Day boundaries come from the `now` it is given, not from the clock — the same rule
+    /// `dueLabel` follows, so a label always describes the time it was asked about.
+    static func relativeLabel(for event: CalendarEventSnapshot, now: Date, calendar: Calendar = .current) -> String {
         if event.allDay { return "All day" }
         if event.start <= now { return event.end > now ? "now" : "ended" }
         let minutes = max(1, Int((event.start.timeIntervalSince(now) / 60).rounded(.up)))
         if minutes <= 59 { return "in \(minutes)m" }
-        if Calendar.current.isDateInTomorrow(event.start) { return "Tomorrow" }
+        let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)).map { calendar.startOfDay(for: $0) }
+        if let tomorrowStart, calendar.startOfDay(for: event.start) == tomorrowStart { return "Tomorrow" }
         let hours = minutes / 60
         let rest = minutes % 60
         return rest == 0 ? "in \(hours)h" : "in \(hours)h \(rest)m"
@@ -1172,12 +1175,27 @@ enum ReminderPlanner {
             return ymd(date)
 
         case .evening:
-            var parts = ymd(now)
-            if clock == nil {
-                parts.hour = 20
-                parts.minute = 0
+            // One rule for "tonight", shared with the reschedule menu: 20:00, and once the
+            // evening is gone (past `eveningCutoffMinutes`) it is tomorrow's evening. A time
+            // written as well decides for itself — "tonight 11pm" said at nine is tonight.
+            var base = ymd(now)
+            if let clock {
+                var probe = base
+                probe.hour = clock.hour
+                probe.minute = clock.minute
+                if let candidate = calendar.date(from: probe), candidate <= now {
+                    guard let next = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
+                    base = ymd(next)
+                }
+            } else if minutesIntoDay(now, calendar: calendar) >= eveningCutoffMinutes {
+                guard let next = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
+                base = ymd(next)
             }
-            return parts
+            if clock == nil {
+                base.hour = 20
+                base.minute = 0
+            }
+            return base
 
         case .weekday(let weekday, let skipThisWeek):
             let today = calendar.component(.weekday, from: now)
