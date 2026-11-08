@@ -391,7 +391,7 @@ struct CoreTests {
             ReminderSnapshot(id: "undated", title: "Anytime task"),
             ReminderSnapshot(id: "later", title: "Later", due: noon.addingTimeInterval(3 * 86_400)),
             ReminderSnapshot(id: "today", title: "Today", due: noon.addingTimeInterval(3600), hasTime: true),
-            ReminderSnapshot(id: "overdue", title: "Overdue", due: noon.addingTimeInterval(-3600)),
+            ReminderSnapshot(id: "overdue", title: "Overdue", due: noon.addingTimeInterval(-3600), hasTime: true),
             ReminderSnapshot(id: "done", title: "Done", due: noon, completed: true)
         ]
         assert(ReminderPlanner.upcoming(reminders, now: noon, limit: 3).map(\.id) == ["overdue", "today", "later"],
@@ -406,6 +406,8 @@ struct CoreTests {
         assert(ReminderPlanner.headerLabel([olderOverdue, todayOnly], now: noon) == "1 TODAY · 1 OVERDUE")
         assert(ReminderPlanner.overdueCount(reminders, now: noon) == 1)
         assert(ReminderPlanner.dueLabel(for: reminders[3], now: noon) == "Overdue")
+        assert(ReminderPlanner.dueLabel(for: ReminderSnapshot(id: "allDayToday", title: "All day", due: noon), now: noon) == "Today",
+               "A date with no time is due all day, so noon has not made it overdue")
         assert(ReminderPlanner.dueLabel(for: reminders[2], now: noon).hasPrefix("Today"))
         assert(ReminderPlanner.dueLabel(for: ReminderSnapshot(id: "tomorrow", title: "Tomorrow", due: tomorrow), now: noon) == "Tomorrow")
         assert(ReminderPlanner.dueLabel(for: reminders[0], now: noon) == "Anytime")
@@ -959,6 +961,66 @@ struct CoreTests {
         assert(taskSpan?.title == "Lunch" && taskSpan?.due?.day == 9 && taskSpan?.due?.hour == nil,
                "A task takes the first day of a span; a task cannot run for five")
         print("PASS: a day on both sides of a joining word is a span")
+        // 18. The words people put around a date, and how often they want it.
+        let thisFriday = ReminderPlanner.parseDraft("Lunch this friday", now: eventNow, calendar: quickCal)
+        assert(thisFriday?.title == "Lunch" && thisFriday?.due?.day == 13,
+               "\"this friday\" is the coming one and the word leaves the title")
+        let thisWeekend = ReminderPlanner.parseDraft("Lunch this weekend", now: eventNow, calendar: quickCal)
+        assert(thisWeekend?.due?.day == 7, "Said on a Saturday, this weekend is already here")
+        let nextWeekend = ReminderPlanner.parseDraft("Lunch next weekend", now: eventNow, calendar: quickCal)
+        assert(nextWeekend?.due?.day == 14, "Next weekend is the Saturday after this one")
+        let monthEnd = ReminderPlanner.parseDraft("Lunch end of month", now: eventNow, calendar: quickCal)
+        assert(monthEnd?.due?.month == 11 && monthEnd?.due?.day == 30, "End of month is the last day of it")
+        let inAWeek = ReminderPlanner.parseDraft("Lunch in a week", now: eventNow, calendar: quickCal)
+        assert(inAWeek?.due?.day == 14, "\"in a week\" is a number with an article")
+        let ofDecember = ReminderPlanner.parseDraft("Lunch 12th of December", now: eventNow, calendar: quickCal)
+        assert(ofDecember?.due?.month == 12 && ofDecember?.due?.day == 12, "\"12th of December\" is how it is spoken")
+        let dotted = ReminderPlanner.parseDraft("Lunch 3.30pm", now: eventNow, calendar: quickCal)
+        assert(dotted?.due?.hour == 15 && dotted?.due?.minute == 30, "A dot where a colon goes is still a time")
+        let bareAt = ReminderPlanner.parseDraft("Lunch at 3", now: eventNow, calendar: quickCal)
+        assert(bareAt?.title == "Lunch" && bareAt?.due?.hour == 15, "A bare hour after \"at\" is the afternoon")
+        let bareAfterDay = ReminderPlanner.parseDraft("Lunch tomorrow 3", now: eventNow, calendar: quickCal)
+        assert(bareAfterDay?.due?.day == 8 && bareAfterDay?.due?.hour == 15,
+               "A bare hour beside a day word is a time, not part of the title")
+        let flat = ReminderPlanner.parseDraft("Lunch 0930", now: eventNow, calendar: quickCal)
+        assert(flat?.due?.hour == 9 && flat?.due?.minute == 30, "0930 is a 24-hour time written flat")
+        let eod = ReminderPlanner.parseDraft("Submit report eod", now: eventNow, calendar: quickCal)
+        assert(eod?.title == "Submit report" && eod?.due?.hour == 18, "eod is the end of the working day")
+        let duration = CalendarPlanner.draft(from: "Lunch 13:00 for 2 hours", now: eventNow, calendar: quickCal)
+        assert(duration?.start.hour == 13 && duration?.end?.hour == 15, "\"for 2 hours\" sets the end")
+        let articleDuration = CalendarPlanner.draft(from: "Lunch 1pm for an hour", now: eventNow, calendar: quickCal)
+        assert(articleDuration?.end?.hour == 14, "\"for an hour\" is one hour")
+
+        let everyMonday = ReminderPlanner.parseDraft("Standup every monday", now: eventNow, calendar: quickCal)
+        assert(everyMonday?.title == "Standup", "\"every\" leaves the title with the day it repeats on")
+        assert(everyMonday?.repeats == .weekly(every: 1, weekdays: [2]) && everyMonday?.due?.day == 9,
+               "Every Monday starts on the coming Monday and repeats on Mondays")
+        let everyWeekday = ReminderPlanner.parseDraft("Standup every weekday", now: eventNow, calendar: quickCal)
+        assert(everyWeekday?.repeats == .weekly(every: 1, weekdays: [2, 3, 4, 5, 6]),
+               "Every weekday is Monday to Friday")
+        assert(everyWeekday?.due?.day == 9, "A weekday run said on a Saturday starts on Monday")
+        let weekdaysAtNine = ReminderPlanner.parseDraft("Standup weekdays 9am", now: eventNow, calendar: quickCal)
+        assert(weekdaysAtNine?.title == "Standup" && weekdaysAtNine?.due?.hour == 9
+               && weekdaysAtNine?.due?.day == 9 && weekdaysAtNine?.repeats?.title == "Every weekday",
+               "\"weekdays\" alone is the repeat, and it starts on the next weekday")
+        let daily = ReminderPlanner.parseDraft("Gym every day", now: eventNow, calendar: quickCal)
+        assert(daily?.repeats == .daily(1) && daily?.due?.day == 7, "Every day starts today")
+        let monthly = ReminderPlanner.parseDraft("Rent every month", now: eventNow, calendar: quickCal)
+        assert(monthly?.repeats == .monthly(1), "Every month is monthly, from today")
+        let everySpan = ReminderPlanner.parseDraft("Standup every monday to friday", now: eventNow, calendar: quickCal)
+        assert(everySpan?.repeats == .weekly(every: 1, weekdays: [2, 3, 4, 5, 6]),
+               "\"every monday to friday\" repeats on weekdays rather than becoming five days of one event")
+        let everyOtherWeek = ReminderPlanner.parseDraft("Standup every 2 weeks", now: eventNow, calendar: quickCal)
+        assert(everyOtherWeek?.repeats == .weekly(every: 2, weekdays: [])
+               && everyOtherWeek?.repeats?.title == "Every 2 weeks", "An interval is read, not dropped")
+        let everyMondayEvent = CalendarPlanner.draft(from: "Standup every monday", now: eventNow, calendar: quickCal)!
+        assert(CalendarPlanner.draftLabel(everyMondayEvent, now: eventNow, calendar: quickCal)
+               .hasPrefix("Every Monday ·"), "The badge says how often before it says when")
+        let listWithoutEvery = ReminderPlanner.parseDraft("Lunch monday, wednesday and friday", now: eventNow, calendar: quickCal)
+        assert(listWithoutEvery?.due == nil && listWithoutEvery?.repeats == nil
+               && listWithoutEvery?.title == "Lunch monday, wednesday and friday",
+               "A list of days with no \"every\" is refused whole rather than half-read")
+        print("PASS: this weekend, end of month, 12th of December, bare hours, durations and repeats")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

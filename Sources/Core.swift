@@ -614,12 +614,26 @@ struct ClockTime: Equatable {
         case "morning": self = ClockTime(hour: 9, minute: 0)!; return
         case "afternoon": self = ClockTime(hour: 14, minute: 0)!; return
         case "evening", "night": self = ClockTime(hour: 20, minute: 0)!; return
+        case "eod", "cob", "endofday": self = ClockTime(hour: 18, minute: 0)!; return
         default: break
         }
         var meridiem: String?
         if text.hasSuffix("am") || text.hasSuffix("pm") {
             meridiem = String(text.suffix(2))
             text = String(text.dropLast(2))
+        }
+        // "3.30pm" is a time with a dot where the colon goes — common enough to read, and it
+        // cannot be anything else once a meridiem follows it.
+        if meridiem != nil, text.contains(".") { text = text.replacingOccurrences(of: ".", with: ":") }
+        // "0930" and "2130" are 24-hour times written flat. A year is never a time, so the
+        // range that names years is excluded rather than turned into 20:26.
+        if meridiem == nil, text.count == 4, text.allSatisfy({ $0.isNumber }), let flat = Int(text),
+           !(2000...2100).contains(flat) {
+            let hour = flat / 100
+            let minute = flat % 100
+            guard let checked = ClockTime(hour: hour, minute: minute) else { return nil }
+            self = checked
+            return
         }
         guard text.contains(":") || meridiem != nil else { return nil }
         let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
@@ -646,6 +660,7 @@ struct CalendarDraft: Equatable {
     let start: DateComponents
     let end: DateComponents?
     let allDay: Bool
+    var repeats: ReminderPlanner.Repeat? = nil
 }
 
 enum CalendarPlanner {
@@ -740,13 +755,21 @@ enum CalendarPlanner {
             var parts = calendar.dateComponents([.year, .month, .day, .hour], from: target)
             parts.minute = 0
             parts.second = 0
-            return CalendarDraft(title: parsed.title, start: parts, end: nil, allDay: false)
+            return CalendarDraft(title: parsed.title, start: parts, end: nil, allDay: false,
+                                 repeats: parsed.repeats)
         }
-        return CalendarDraft(title: parsed.title, start: due, end: parsed.end, allDay: due.hour == nil)
+        return CalendarDraft(title: parsed.title, start: due, end: parsed.end, allDay: due.hour == nil,
+                             repeats: parsed.repeats)
     }
 
     /// The badge beside the event field, in the words the row will use once it exists.
     static func draftLabel(_ draft: CalendarDraft, now: Date, calendar: Calendar = .current) -> String {
+        let when = whenLabel(draft, now: now, calendar: calendar)
+        guard let repeats = draft.repeats, !when.isEmpty else { return when }
+        return "\(repeats.title) · \(when)"
+    }
+
+    private static func whenLabel(_ draft: CalendarDraft, now: Date, calendar: Calendar) -> String {
         guard let date = calendar.date(from: draft.start) else { return "" }
         if let end = draft.end, let endDate = calendar.date(from: end) {
             // A run of days names both ends, because "Mon 9 Nov" alone would hide the Friday.
@@ -952,7 +975,10 @@ enum ReminderPlanner {
 
     static func dueLabel(for reminder: ReminderSnapshot, now: Date, calendar: Calendar = .current) -> String {
         guard let due = reminder.due else { return "Anytime" }
-        if due < now { return "Overdue" }
+        // An all-day item is due for the whole day: at 15:00 today's date has not passed.
+        if reminder.hasTime ? due < now : calendar.startOfDay(for: due) < calendar.startOfDay(for: now) {
+            return "Overdue"
+        }
         // Day boundaries are counted from the `now` the caller passed, not from the clock:
         // `Calendar.isDateInToday` consults the real date, so a label built for a passed-in
         // time would flip to "Today" at midnight while the caller still means yesterday.
@@ -965,8 +991,13 @@ enum ReminderPlanner {
         return shortDate(due)
     }
 
-    static func overdueCount(_ reminders: [ReminderSnapshot], now: Date) -> Int {
-        reminders.filter { !$0.completed && ($0.due.map { $0 < now } ?? false) }.count
+    static func overdueCount(_ reminders: [ReminderSnapshot], now: Date, calendar: Calendar = .current) -> Int {
+        // The header and the row have to agree: a date with no time is due all day.
+        let start = calendar.startOfDay(for: now)
+        return reminders.filter { reminder in
+            guard !reminder.completed, let due = reminder.due else { return false }
+            return reminder.hasTime ? due < now : calendar.startOfDay(for: due) < start
+        }.count
     }
 
     static func normalizedTitle(_ raw: String) -> String? {
@@ -1055,6 +1086,47 @@ enum ReminderPlanner {
         let title: String
         let due: DateComponents?
         var end: DateComponents? = nil
+        var repeats: Repeat? = nil
+    }
+
+    /// How often a line asks for the thing to happen again. Pure data — EventKit is told about
+    /// it in one place, so the grammar stays testable without a calendar store.
+    enum Repeat: Equatable {
+        case daily(Int)
+        /// Weekly on those days, 1 = Sunday … 7 = Saturday. Empty means the start's own day.
+        case weekly(every: Int, weekdays: [Int])
+        case monthly(Int)
+
+        static let weekdays: [Int] = [2, 3, 4, 5, 6]
+
+        /// The badge's words, and the row's, so a line cannot create a repeat it does not name.
+        var title: String {
+            switch self {
+            case .daily(let every):
+                return every == 1 ? "Every day" : "Every \(every) days"
+            case .weekly(let every, let days):
+                let names = days.compactMap { Self.shortWeekdayNames[$0] }
+                if every > 1 {
+                    return days.isEmpty ? "Every \(every) weeks" : "Every \(every) weeks on \(names.joined(separator: ", "))"
+                }
+                if days.isEmpty { return "Every week" }
+                if days == Self.weekdays { return "Every weekday" }
+                if days.count == 1, let day = days.first, let long = Self.longWeekdayNames[day] {
+                    return "Every \(long)"
+                }
+                return "Every \(names.joined(separator: ", "))"
+            case .monthly(let every):
+                return every == 1 ? "Every month" : "Every \(every) months"
+            }
+        }
+
+        static let shortWeekdayNames: [Int: String] = [
+            1: "Sun", 2: "Mon", 3: "Tue", 4: "Wed", 5: "Thu", 6: "Fri", 7: "Sat",
+        ]
+        static let longWeekdayNames: [Int: String] = [
+            1: "Sunday", 2: "Monday", 3: "Tuesday", 4: "Wednesday", 5: "Thursday",
+            6: "Friday", 7: "Saturday",
+        ]
     }
 
     // MARK: - What the tail of the line can name
@@ -1071,6 +1143,10 @@ enum ReminderPlanner {
         case fixed(year: Int?, month: Int, day: Int)
         /// A day of the month on its own ("the 12th"), this month or the next.
         case ordinal(Int)
+        /// "this weekend" (the coming Saturday) or "next weekend" (the one after it).
+        case weekend(skipThisWeek: Bool)
+        /// "end of month": the last day of this month.
+        case monthEnd
         /// "in 2 hours": minutes from now, time included.
         case relative(minutes: Int)
     }
@@ -1104,7 +1180,7 @@ enum ReminderPlanner {
     /// off the tail, so a title that merely contains one keeps every word.
     private static func isConnector(_ token: String) -> Bool {
         switch cleaned(token).lowercased() {
-        case "at", "by", "on", "@", "the", "from", "to", "until", "till", "til": return true
+        case "at", "by", "on", "@", "the", "from", "to", "until", "till", "til", "this": return true
         default: return false
         }
     }
@@ -1116,6 +1192,190 @@ enum ReminderPlanner {
         case "to", "until", "till", "til", "through", "thru", "-", "–", "—", "→": return true
         default: return false
         }
+    }
+
+    /// Multi-word phrases that mean one thing. Folded left to right, longest match first, so
+    /// "end of the month" becomes one token and the title loses all four words together.
+    private static func foldedPhrases(_ words: [String]) -> [String] {
+        let table: [String: String] = [
+            "end of day": "eod", "end of the day": "eod",
+            "end of week": "eow", "end of the week": "eow",
+            "end of month": "eom", "end of the month": "eom",
+            "this weekend": "thisweekend", "next weekend": "nextweekend",
+        ]
+        var out: [String] = []
+        var index = 0
+        while index < words.count {
+            var folded = false
+            for size in stride(from: min(4, words.count - index), through: 2, by: -1) {
+                let phrase = words[index..<(index + size)]
+                    .map { cleaned($0).lowercased() }
+                    .joined(separator: " ")
+                if let token = table[phrase] {
+                    out.append(token)
+                    index += size
+                    folded = true
+                    break
+                }
+            }
+            if !folded {
+                out.append(words[index])
+                index += 1
+            }
+        }
+        return out
+    }
+
+    /// "in a week", "for an hour" — the article is a one.
+    private static func articlesToNumbers(_ words: [String]) -> [String] {
+        guard words.count > 1 else { return words }
+        var out = words
+        for index in 1..<out.count {
+            guard ["in", "for"].contains(cleaned(out[index - 1]).lowercased()) else { continue }
+            switch cleaned(out[index]).lowercased() {
+            case "a", "an": out[index] = "1"
+            default: break
+            }
+        }
+        return out
+    }
+
+    /// "Lunch at 3" — a bare hour straight after "at" is a time, and the shape is unambiguous
+    /// even without a meridiem. 1–7 read as afternoon, 8–12 as written, which is how people
+    /// speak; "Room 3" and "Buy 2" have no "at" and stay numbers.
+    private static func bareHoursAfterAt(_ words: [String]) -> [String] {
+        guard words.count > 1 else { return words }
+        var out = words
+        for index in 1..<out.count {
+            let previous = cleaned(out[index - 1]).lowercased()
+            let followsAt = previous == "at"
+            let followsDay = weekdayNumbers[previous] != nil || ["today", "tomorrow", "tonight", "tmrw", "tmr"].contains(previous)
+            let precedesDay = index + 1 < out.count
+                && (weekdayNumbers[cleaned(out[index + 1]).lowercased()] != nil
+                    || ["today", "tomorrow", "tonight"].contains(cleaned(out[index + 1]).lowercased()))
+            guard followsAt || followsDay || precedesDay else { continue }
+            guard let hour = Int(cleaned(out[index])), (1...12).contains(hour) else { continue }
+            // "at 3pm", "at 3:30" and "at 3 30" are already times or are not a lone hour.
+            if index + 1 < out.count, ClockTime(cleaned(out[index + 1])) != nil { continue }
+            out[index] = hour <= 7 ? "\(hour)pm" : (hour == 12 ? "12pm" : "\(hour)am")
+        }
+        return out
+    }
+
+    /// "for 2 hours", "for 90 mins", "for an hour": how long the thing lasts, in minutes.
+    private static func writtenDuration(in words: inout [String]) -> Int? {
+        guard words.count >= 3 else { return nil }
+        for index in stride(from: words.count - 3, through: 0, by: -1) {
+            guard cleaned(words[index]).lowercased() == "for" else { continue }
+            guard let amount = Int(cleaned(words[index + 1])), amount > 0, amount <= 24 * 60 else { continue }
+            let scale: Int
+            switch cleaned(words[index + 2]).lowercased() {
+            case "minute", "minutes", "min", "mins": scale = 1
+            case "hour", "hours", "hr", "hrs": scale = 60
+            default: continue
+            }
+            words.removeSubrange(index...(index + 2))
+            return amount * scale
+        }
+        return nil
+    }
+
+    /// "every monday", "weekdays", "every 2 weeks", "every mon, wed and fri" — a repeat, and the
+    /// day the run starts on when the phrase named one.
+    private static func writtenRepeat(in words: inout [String]) -> (spec: Repeat, start: DayTarget?)? {
+        func firstIndex(of tokens: [String]) -> Int? {
+            words.firstIndex { tokens.contains(cleaned($0).lowercased()) }
+        }
+
+        if let at = firstIndex(of: ["daily", "everyday"]) {
+            words.remove(at: at)
+            return (.daily(1), .offset(0))
+        }
+        if let at = firstIndex(of: ["weekdays", "everyweekday"]) {
+            words.remove(at: at)
+            return (.weekly(every: 1, weekdays: Repeat.weekdays), nil)
+        }
+        if let at = firstIndex(of: ["weekly", "everyweek"]) {
+            words.remove(at: at)
+            return (.weekly(every: 1, weekdays: []), nil)
+        }
+        if let at = firstIndex(of: ["monthly", "everymonth"]) {
+            words.remove(at: at)
+            return (.monthly(1), nil)
+        }
+
+        guard let every = firstIndex(of: ["every", "each"]) else { return nil }
+        var cursor = every + 1
+
+        // "every 2 weeks"
+        if cursor + 1 < words.count, let amount = Int(cleaned(words[cursor])), (1...52).contains(amount) {
+            let unit = cleaned(words[cursor + 1]).lowercased()
+            let spec: Repeat?
+            switch unit {
+            case "day", "days": spec = .daily(amount)
+            case "week", "weeks": spec = .weekly(every: amount, weekdays: [])
+            case "month", "months": spec = .monthly(amount)
+            default: spec = nil
+            }
+            if let spec {
+                words.removeSubrange(every...(cursor + 1))
+                return (spec, .offset(0))
+            }
+        }
+
+        // "every weekday", "every day", "every month"
+        if cursor < words.count {
+            switch cleaned(words[cursor]).lowercased() {
+            case "weekday", "weekdays":
+                words.removeSubrange(every...cursor)
+                return (.weekly(every: 1, weekdays: Repeat.weekdays), .offset(0))
+            case "day", "days":
+                words.removeSubrange(every...cursor)
+                return (.daily(1), .offset(0))
+            case "week", "weeks":
+                words.removeSubrange(every...cursor)
+                return (.weekly(every: 1, weekdays: []), .offset(0))
+            case "month", "months":
+                words.removeSubrange(every...cursor)
+                return (.monthly(1), .offset(0))
+            default: break
+            }
+        }
+
+        // "every monday", "every mon, wed and fri", "every monday to friday"
+        var days: [Int] = []
+        var ranged = false
+        var expectDay = true
+        while cursor < words.count {
+            let token = cleaned(words[cursor]).lowercased()
+            if expectDay {
+                guard let weekday = weekdayNumbers[token] else { break }
+                days.append(weekday)
+                expectDay = false
+                cursor += 1
+                continue
+            }
+            if [",", "and", "&"].contains(token) {
+                expectDay = true
+                cursor += 1
+                continue
+            }
+            if isRangeJoin(token) {
+                ranged = true
+                expectDay = true
+                cursor += 1
+                continue
+            }
+            break
+        }
+        guard let first = days.first, cursor > every else { return nil }
+        var weekdays = days
+        if ranged, days.count == 2, days[1] > days[0] {
+            weekdays = Array(days[0]...days[1])
+        }
+        words.removeSubrange(every..<cursor)
+        return (.weekly(every: 1, weekdays: Array(Set(weekdays)).sorted()),
+                .weekday(first, skipThisWeek: false))
     }
 
     /// A "13:00 to 15:00" written anywhere near the end, and the words it occupies.
@@ -1137,6 +1397,19 @@ enum ReminderPlanner {
         // A line of punctuation is not a reminder; neither is a space with a full stop in it.
         guard trimmed.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
         var words = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+
+        // Phrases that are one idea in several words are folded before anything is read, so the
+        // words that named a date leave the title together instead of one at a time.
+        words = foldedPhrases(words)
+        words = articlesToNumbers(words)
+        let duration = writtenDuration(in: &words)
+        words = bareHoursAfterAt(words)
+        var repeatSpec: Repeat?
+        var repeatStart: DayTarget?
+        if let found = writtenRepeat(in: &words) {
+            repeatSpec = found.spec
+            repeatStart = found.start
+        }
 
         // A joining word left dangling at the end ("Meet 13:00 to") is noise, not a title.
         while words.count > 1, let last = words.last, isConnector(last) {
@@ -1206,7 +1479,7 @@ enum ReminderPlanner {
             break
         }
 
-        // A second date or time left at the end means the line contradicts itself. Picking
+        // A second date left at the end means the line contradicts itself. Picking
         // one of the two is how "tomorrow friday" became a reminder due Friday called
         // "tomorrow"; refusing leaves the whole line as the title, which says what happened.
         if let last = words.last {
@@ -1217,7 +1490,18 @@ enum ReminderPlanner {
             }
         }
 
-        guard target != nil || clock != nil else {
+        // A list of days with no "every" in front of it ("monday, wednesday and friday") is
+        // three dates, not one: half of it in the title and the last one as the date is the
+        // worst of both. The whole line stays a title.
+        if words.count >= 2, [",", "and", "&"].contains(cleaned(words[words.count - 1]).lowercased()) {
+            let before = cleaned(words[words.count - 2]).lowercased()
+            if weekdayNumbers[before] != nil || monthNumbers[before] != nil || ordinalDay(before) != nil {
+                guard let title = normalizedTitle(trimmed) else { return nil }
+                return Draft(title: title, due: nil)
+            }
+        }
+
+        guard target != nil || clock != nil || repeatStart != nil else {
             // No date found: the title is what is left once a dangling joining word is gone.
             let remaining = words.isEmpty ? trimmed : words.joined(separator: " ")
             guard let title = normalizedTitle(remaining) else { return nil }
@@ -1228,8 +1512,9 @@ enum ReminderPlanner {
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:·—-"))
         guard let normalized = normalizedTitle(title) else { return nil }
 
-        // A span starts at the day written first, which the backward walk reads last.
-        guard var resolved = resolve(spanStart ?? target, clock: clock, now: now, calendar: calendar) else { return nil }
+        // A span starts at the day written first, which the backward walk reads last; a repeat
+        // that named days starts on the first of them when nothing else said when.
+        guard var resolved = resolve(spanStart ?? target ?? repeatStart, clock: clock, now: now, calendar: calendar) else { return nil }
         if let clock {
             resolved.hour = clock.hour
             resolved.minute = clock.minute
@@ -1293,14 +1578,52 @@ enum ReminderPlanner {
             }
         }
 
-        return Draft(title: normalized, due: resolved, end: endComponents)
+        // The first occurrence has to fall on a day the repeat names: "weekdays 9am" said on a
+        // Sunday starts on Monday, not on the next nine o'clock, which would be Sunday.
+        if case .weekly(_, let days)? = repeatSpec, !days.isEmpty,
+           let startDate = calendar.date(from: resolved) {
+            var probe = startDate
+            for _ in 0..<8 {
+                if days.contains(calendar.component(.weekday, from: probe)) { break }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: probe) else { break }
+                probe = next
+            }
+            var parts = calendar.dateComponents([.year, .month, .day], from: probe)
+            if let hour = resolved.hour {
+                parts.hour = hour
+                parts.minute = resolved.minute
+                parts.second = 0
+            }
+            resolved = parts
+        }
+
+        // A length says when it ends; a span or a range already said so, and wins.
+        if let duration, endComponents == nil {
+            if resolved.hour == nil {
+                // A length implies a start time: the next full hour, the same default an
+                // undated event gets.
+                if let next = calendar.date(byAdding: .hour, value: 1, to: now) {
+                    resolved.hour = calendar.component(.hour, from: next)
+                    resolved.minute = 0
+                    resolved.second = 0
+                }
+            }
+            if let startDate = calendar.date(from: resolved),
+               let endDate = calendar.date(byAdding: .minute, value: duration, to: startDate) {
+                endComponents = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: endDate)
+            }
+        }
+
+        return Draft(title: normalized, due: resolved, end: endComponents, repeats: repeatSpec)
     }
 
     /// The badge beside the input, in the same words the row will use once it is saved.
     static func draftLabel(_ draft: Draft, now: Date, calendar: Calendar = .current) -> String? {
         guard let due = draft.due, let date = calendar.date(from: due) else { return nil }
         let snapshot = ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: due.hour != nil)
-        return dueLabel(for: snapshot, now: now, calendar: calendar)
+        let label = dueLabel(for: snapshot, now: now, calendar: calendar)
+        guard let repeats = draft.repeats else { return label }
+        return "\(repeats.title) · \(label)"
     }
 
     /// Longest match first: "12 dec 2026" before "12 dec", "next friday" before "friday".
@@ -1322,6 +1645,10 @@ enum ReminderPlanner {
             case "tonight": return .evening
             case "tomorrow", "tmrw", "tmr": return .offset(1)
             case "yesterday": return nil
+            case "thisweekend": return .weekend(skipThisWeek: false)
+            case "nextweekend": return .weekend(skipThisWeek: true)
+            case "eom": return .monthEnd
+            case "eow": return .weekday(6, skipThisWeek: false)
             default: break
             }
             if let weekday = weekdayNumbers[token] { return .weekday(weekday, skipThisWeek: false) }
@@ -1333,7 +1660,12 @@ enum ReminderPlanner {
             if tokens[0] == "next", let weekday = weekdayNumbers[tokens[1]] {
                 return .weekday(weekday, skipThisWeek: true)
             }
+            // "this friday" is the coming one — the same day bare "friday" means, said out loud.
+            if tokens[0] == "this", let weekday = weekdayNumbers[tokens[1]] {
+                return .weekday(weekday, skipThisWeek: false)
+            }
             if tokens[0] == "next", tokens[1] == "week" { return .offset(7) }
+            if tokens[0] == "this", tokens[1] == "week" { return .offset(0) }
             if let pair = dayMonth(tokens[0], tokens[1]) { return pair }
             return nil
         case 3:
@@ -1346,6 +1678,8 @@ enum ReminderPlanner {
                 default: return nil
                 }
             }
+            // "12th of December" — the "of" is how a day and a month are joined in speech.
+            if tokens[1] == "of", let pair = dayMonth(tokens[0], tokens[2]) { return pair }
             guard let year = Int(tokens[2]), (2000...2100).contains(year),
                   let pair = dayMonth(tokens[0], tokens[1]) else { return nil }
             switch pair {
@@ -1515,6 +1849,22 @@ enum ReminderPlanner {
                 guard let next = date(year: year, month: month == 12 ? 1 : month + 1, day: day) else { return nil }
                 found = next
             }
+            return ymd(found)
+
+        case .weekend(let skipThisWeek):
+            // Saturday is weekday 7. On the weekend itself, "this weekend" is already here.
+            let weekday = calendar.component(.weekday, from: now)
+            var delta = (7 - weekday + 7) % 7
+            if weekday == 7 || weekday == 1 { delta = 0 }
+            if skipThisWeek { delta += 7 }
+            guard let found = calendar.date(byAdding: .day, value: delta, to: now) else { return nil }
+            return ymd(found)
+
+        case .monthEnd:
+            guard let days = calendar.range(of: .day, in: .month, for: now) else { return nil }
+            let month = calendar.component(.month, from: now)
+            if calendar.component(.day, from: now) == days.count { return ymd(now) }
+            guard let found = date(year: thisYear, month: month, day: days.count) else { return nil }
             return ymd(found)
         }
     }
