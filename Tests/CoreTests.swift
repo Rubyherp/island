@@ -840,6 +840,28 @@ struct CoreTests {
                    "An all-day event says so")
         }
         print("PASS: a typed line becomes the event it describes")
+        // 15. A range sets both ends, in the shapes people write.
+        let range = CalendarPlanner.draft(from: "Lunch friday 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(range?.title == "Lunch" && range?.allDay == false)
+        assert(range?.start.hour == 13 && range?.start.minute == 0 && range?.start.day == 13)
+        assert(range?.end?.hour == 15 && range?.end?.minute == 0 && range?.end?.day == 13)
+        let dashed = CalendarPlanner.draft(from: "Lunch friday 1pm-3pm", now: eventNow, calendar: quickCal)
+        assert(dashed?.start.hour == 13 && dashed?.end?.hour == 15,
+               "A dash between two times is a range")
+        let fromTo = CalendarPlanner.draft(from: "Sync friday from 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(fromTo?.title == "Sync" && fromTo?.start.hour == 13 && fromTo?.end?.hour == 15,
+               "“from … to …” is the same range")
+        let overnight = CalendarPlanner.draft(from: "Party 23:00 to 01:00", now: eventNow, calendar: quickCal)
+        assert(overnight?.start.hour == 23 && overnight?.end?.hour == 1 && overnight?.end?.day == 8,
+               "A range that ends before it starts is overnight")
+        let rangeNoDay = CalendarPlanner.draft(from: "Lunch 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(rangeNoDay?.start.day == 7 && rangeNoDay?.start.hour == 13 && rangeNoDay?.end?.hour == 15,
+               "A range with no day is the next time that range starts")
+        if let range {
+            let label = CalendarPlanner.draftLabel(range, now: eventNow, calendar: quickCal)
+            assert(label.hasPrefix("Fri ") && label.contains("–"), "The badge shows the range: \(label)")
+        }
+        print("PASS: a time range sets both ends")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")

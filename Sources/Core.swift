@@ -591,10 +591,50 @@ enum CalendarAgendaScope: String, CaseIterable, Equatable {
     }
 }
 
-/// A quick-added event before EventKit sees it. `start` carries only a date when `allDay`.
+/// An hour and minute read out of one token: "13:00", "1pm", "5:30pm", "@9am". Shared by the
+/// reminder tail and the event range, so a time is read the same way in both.
+struct ClockTime: Equatable {
+    let hour: Int
+    let minute: Int
+
+    init?(hour: Int, minute: Int) {
+        guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        self.hour = hour
+        self.minute = minute
+    }
+
+    init?(_ token: String) {
+        var text = token.lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
+        var meridiem: String?
+        if text.hasSuffix("am") || text.hasSuffix("pm") {
+            meridiem = String(text.suffix(2))
+            text = String(text.dropLast(2))
+        }
+        guard text.contains(":") || meridiem != nil else { return nil }
+        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let hourText = parts.first, let hourValue = Int(hourText) else { return nil }
+        var minute = 0
+        if parts.count == 2 {
+            guard let value = Int(parts[1]), value >= 0, value <= 59 else { return nil }
+            minute = value
+        }
+        var hour = hourValue
+        if let meridiem {
+            guard hour >= 1, hour <= 12 else { return nil }
+            hour = meridiem == "pm" ? (hour % 12) + 12 : hour % 12
+        }
+        guard let checked = ClockTime(hour: hour, minute: minute) else { return nil }
+        self = checked
+    }
+}
+
+/// A quick-added event before EventKit sees it. `start` carries only a date when `allDay`;
+/// `end` is only set when the line gave a range, so the store can fall back to one hour.
 struct CalendarDraft: Equatable {
     let title: String
     let start: DateComponents
+    let end: DateComponents?
     let allDay: Bool
 }
 
@@ -681,23 +721,125 @@ enum CalendarPlanner {
     }
 
     /// A typed line becomes an event: a day with no time is an all-day event, a time makes a
-    /// one-hour meeting, and a line with no date at all lands on the next full hour — jotting
+    /// meeting, and a line with no date at all lands on the next full hour — jotting
     /// "Coffee with Wei" should still put something on the calendar.
+    ///
+    /// A trailing range ("13:00 to 15:00", "1pm-3pm", "from 13:00 to 15:00") sets both ends.
+    /// A range that ends before it starts is read as overnight, the way a calendar reads it.
     static func draft(from text: String, now: Date, calendar: Calendar = .current) -> CalendarDraft? {
-        guard let parsed = ReminderPlanner.parseDraft(text, now: now, calendar: calendar) else { return nil }
-        guard let due = parsed.due else {
-            let target = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
-            var parts = calendar.dateComponents([.year, .month, .day, .hour], from: target)
-            parts.minute = 0
-            parts.second = 0
-            return CalendarDraft(title: parsed.title, start: parts, allDay: false)
+        var words = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        var ends: (start: ClockTime, end: ClockTime)?
+        if let found = trailingRange(in: words) {
+            ends = (found.start, found.end)
+            words.removeLast(found.count)
         }
-        return CalendarDraft(title: parsed.title, start: due, allDay: due.hour == nil)
+
+        let remainder = words.joined(separator: " ")
+        guard let parsed = ReminderPlanner.parseDraft(remainder, now: now, calendar: calendar) else { return nil }
+
+        // No date on the line: the next full hour, or — with a range — the next start time.
+        guard let due = parsed.due else {
+            guard let ends else {
+                let target = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
+                var parts = calendar.dateComponents([.year, .month, .day, .hour], from: target)
+                parts.minute = 0
+                parts.second = 0
+                return CalendarDraft(title: parsed.title, start: parts, end: nil, allDay: false)
+            }
+            let day = nextDay(for: ends.start, now: now, calendar: calendar)
+            return timedDraft(title: parsed.title, day: day, ends: ends, now: now, calendar: calendar)
+        }
+
+        // A day with no time is all-day; a day plus a range is a timed event on that day.
+        if let ends {
+            return timedDraft(title: parsed.title, day: due, ends: ends, now: now, calendar: calendar)
+        }
+        return CalendarDraft(title: parsed.title, start: due, end: nil, allDay: due.hour == nil)
+    }
+
+    /// The weekday-free case: a start time still ahead is today, otherwise tomorrow.
+    private static func nextDay(for clock: ClockTime, now: Date, calendar: Calendar) -> DateComponents {
+        var parts = calendar.dateComponents([.year, .month, .day], from: now)
+        parts.hour = clock.hour
+        parts.minute = clock.minute
+        if let candidate = calendar.date(from: parts), candidate <= now,
+           let next = calendar.date(byAdding: .day, value: 1, to: now) {
+            parts = calendar.dateComponents([.year, .month, .day], from: next)
+        }
+        return parts
+    }
+
+    private static func timedDraft(title: String, day: DateComponents, ends: (start: ClockTime, end: ClockTime),
+                                   now: Date, calendar: Calendar) -> CalendarDraft {
+        var start = calendar.dateComponents([.year, .month, .day], from: calendar.date(from: day) ?? now)
+        start.hour = ends.start.hour
+        start.minute = ends.start.minute
+        start.second = 0
+
+        var end = calendar.dateComponents([.year, .month, .day], from: calendar.date(from: day) ?? now)
+        end.hour = ends.end.hour
+        end.minute = ends.end.minute
+        end.second = 0
+
+        // An end before its start is overnight, not a mistake.
+        let startsAt = calendar.date(from: start)
+        let endsAt = calendar.date(from: end)
+        if let startsAt, let endsAt, endsAt <= startsAt,
+           let next = calendar.date(byAdding: .day, value: 1, to: endsAt) {
+            let rolled = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: next)
+            end = rolled
+            end.second = 0
+        }
+        return CalendarDraft(title: title, start: start, end: end, allDay: false)
+    }
+
+    /// Finds one of the shapes a time range is written in, at the end of the line:
+    /// "13:00-15:00", "1pm-3pm", "13:00 to 15:00", "from 13:00 to 15:00", "1 pm til 3 pm".
+    private static func trailingRange(in words: [String]) -> (start: ClockTime, end: ClockTime, count: Int)? {
+        func clock(_ tokens: [String]) -> ClockTime? {
+            // "1 pm" is one time written with a space.
+            let joined = tokens.count == 2 && ["am", "pm"].contains(tokens[1].lowercased())
+                ? tokens[0] + tokens[1]
+                : tokens.joined()
+            return ClockTime(joined)
+        }
+
+        let separators = ["to", "until", "till", "til", "-", "–", "—", "→"]
+
+        // Longest first: from 1 pm til 3 pm is six tokens.
+        for window in stride(from: min(6, words.count), through: 3, by: -1) {
+            var slice = Array(words.suffix(window))
+            if let first = slice.first, first.lowercased() == "from" { slice.removeFirst() }
+            guard let separator = slice.firstIndex(where: { separators.contains($0.lowercased()) }),
+                  separator > 0, separator < slice.count - 1 else { continue }
+            let left = Array(slice[..<separator])
+            let right = Array(slice[(separator + 1)...])
+            guard left.count <= 2, right.count <= 2,
+                  let start = clock(left), let end = clock(right) else { continue }
+            return (start, end, window)
+        }
+
+        // One token holding both ends, "13:00-15:00"; split on the dash inside it.
+        if let last = words.last, last.count > 2 {
+            for dash: Character in ["-", "–", "—"] where last.contains(dash) {
+                let halves = last.split(separator: dash).map(String.init)
+                guard halves.count == 2, let start = ClockTime(halves[0]), let end = ClockTime(halves[1]) else { continue }
+                return (start, end, 1)
+            }
+        }
+        return nil
     }
 
     /// The badge beside the event field, in the words the row will use once it exists.
     static func draftLabel(_ draft: CalendarDraft, now: Date, calendar: Calendar = .current) -> String {
         guard let date = calendar.date(from: draft.start) else { return "" }
+        if let end = draft.end, let endDate = calendar.date(from: end) {
+            // A range says the day and both ends; the start time is in the range already.
+            let day = ReminderPlanner.dueLabel(
+                for: ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: false),
+                now: now, calendar: calendar)
+            return "\(day) \(ReminderPlanner.timeText(date))–\(ReminderPlanner.timeText(endDate))"
+        }
         let parts = ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: !draft.allDay)
         let label = ReminderPlanner.dueLabel(for: parts, now: now, calendar: calendar)
         return draft.allDay ? "\(label) · all day" : label
@@ -1267,28 +1409,8 @@ enum ReminderPlanner {
     /// Only a token that carries a colon or a meridiem is read as a time, so "Buy 2
     /// apples" keeps its number. A bare hour reaches here only after the space was folded.
     private static func clockTime(_ token: String) -> (hour: Int, minute: Int)? {
-        var text = token.lowercased()
-        if text.hasPrefix("@") { text.removeFirst() }
-        var meridiem: String?
-        if text.hasSuffix("am") || text.hasSuffix("pm") {
-            meridiem = String(text.suffix(2))
-            text = String(text.dropLast(2))
-        }
-        guard text.contains(":") || meridiem != nil else { return nil }
-        let parts = text.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let hourText = parts.first, let hourValue = Int(hourText) else { return nil }
-        var minute = 0
-        if parts.count == 2 {
-            guard let value = Int(parts[1]), value >= 0, value <= 59 else { return nil }
-            minute = value
-        }
-        var hour = hourValue
-        if let meridiem {
-            guard hour >= 1, hour <= 12 else { return nil }
-            hour = meridiem == "pm" ? (hour % 12) + 12 : hour % 12
-        }
-        guard hour >= 0, hour <= 23 else { return nil }
-        return (hour, minute)
+        guard let clock = ClockTime(token) else { return nil }
+        return (clock.hour, clock.minute)
     }
 
     private static let shortTime: DateFormatter = {
