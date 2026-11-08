@@ -921,6 +921,44 @@ struct CoreTests {
         assert(danglingTo?.title == "Meet" && danglingTo?.start.hour == 13,
                "A dangling joining word is noise, not part of the title")
         print("PASS: edge cases in both quick-add fields")
+        // 17. A day on both sides of a joining word is a span, not two dates that fight.
+        let spanLunch = CalendarPlanner.draft(from: "Lunch monday to friday", now: eventNow, calendar: quickCal)
+        assert(spanLunch?.title == "Lunch",
+               "The words that named the span leave the title")
+        assert(spanLunch?.allDay == true && spanLunch?.start.day == 9 && spanLunch?.start.hour == nil,
+               "A weekday span starts on the first day written, all day")
+        assert(spanLunch?.end?.day == 14 && spanLunch?.end?.hour == 0,
+               "EventKit wants the day after the last one, so Friday ends at Saturday midnight")
+        let spanDash = CalendarPlanner.draft(from: "Lunch monday-friday", now: eventNow, calendar: quickCal)
+        assert(spanDash?.start.day == 9 && spanDash?.end?.day == 14,
+               "A span written with a dash reads the same as one written with the word")
+        let wrappedSpan = CalendarPlanner.draft(from: "Trip friday to monday", now: eventNow, calendar: quickCal)
+        assert(wrappedSpan?.start.day == 13 && wrappedSpan?.end?.day == 17,
+               "An end day behind the start rolls forward a week, so the trip runs over the weekend")
+        let dateSpan = CalendarPlanner.draft(from: "Lunch 12 Dec to 15 Dec", now: eventNow, calendar: quickCal)
+        assert(dateSpan?.start.month == 12 && dateSpan?.start.day == 12
+               && dateSpan?.end?.month == 12 && dateSpan?.end?.day == 16,
+               "Two written dates span them rather than dropping the first into the title")
+        let timedSpan = CalendarPlanner.draft(from: "Lunch monday to friday 13:00", now: eventNow, calendar: quickCal)
+        assert(timedSpan?.allDay == false && timedSpan?.start.hour == 13
+               && timedSpan?.end?.day == 13 && timedSpan?.end?.hour == 13,
+               "A time written on a span runs to that time on the last day")
+        let rangeAndSpan = CalendarPlanner.draft(from: "Lunch monday to thursday 13:00 to 15:00", now: eventNow, calendar: quickCal)
+        assert(rangeAndSpan?.start.day == 9 && rangeAndSpan?.start.hour == 13
+               && rangeAndSpan?.end?.day == 12 && rangeAndSpan?.end?.hour == 15,
+               "A range and a span together keep both ends")
+        let sameDaySpan = CalendarPlanner.draft(from: "Lunch monday to monday", now: eventNow, calendar: quickCal)
+        assert(sameDaySpan?.start.day == 9 && sameDaySpan?.end == nil,
+               "A span that begins and ends on one day is that day, not a week")
+        assert(CalendarPlanner.draftLabel(spanLunch!, now: eventNow, calendar: quickCal) == "Mon 9 Nov – Fri 13 Nov · all day",
+               "The badge names both ends, so a week cannot look like one day")
+        let threeDays = ReminderPlanner.parseDraft("Lunch monday to friday to sunday", now: eventNow, calendar: quickCal)
+        assert(threeDays?.due == nil && threeDays?.title == "Lunch monday to friday to sunday",
+               "Three days is not a span, and the line says so by staying whole")
+        let taskSpan = ReminderPlanner.parseDraft("Lunch monday to friday", now: eventNow, calendar: quickCal)
+        assert(taskSpan?.title == "Lunch" && taskSpan?.due?.day == 9 && taskSpan?.due?.hour == nil,
+               "A task takes the first day of a span; a task cannot run for five")
+        print("PASS: a day on both sides of a joining word is a span")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
