@@ -946,15 +946,49 @@ enum ReminderPlanner {
         let due: DateComponents?
     }
 
-    private enum DayWord {
-        case today, tomorrow, tonight
+    // MARK: - What the tail of the line can name
+
+    private enum DayTarget: Equatable {
+        /// Days from today: 0 is today, 1 tomorrow.
+        case offset(Int)
+        /// Tonight, which means 20:00 unless a time is written as well.
+        case evening
+        /// A weekday, 1 = Sunday … 7 = Saturday. `skipThisWeek` is "next friday".
+        case weekday(Int, skipThisWeek: Bool)
+        /// A day of a month, with a year when one was written. A month and day already
+        /// behind us means next year.
+        case fixed(year: Int?, month: Int, day: Int)
+        /// A day of the month on its own ("the 12th"), this month or the next.
+        case ordinal(Int)
     }
 
-    /// Reads trailing date and time words out of a quick-add line: "Send report tomorrow
-    /// 3pm" is a reminder called "Send report" due tomorrow at 15:00. Only the tail is
-    /// read, so a title containing "today" in the middle is left alone, and a token that
-    /// does not parse ("25:00", a bare "2") stays part of the title rather than becoming
-    /// a wrong date.
+    private static let monthNumbers: [String: Int] = [
+        "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+        "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+        "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
+        "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+    ]
+
+    private static let weekdayNumbers: [String: Int] = [
+        "sun": 1, "sunday": 1, "mon": 2, "monday": 2, "tue": 3, "tues": 3, "tuesday": 3,
+        "wed": 4, "weds": 4, "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
+        "fri": 6, "friday": 6, "sat": 7, "saturday": 7,
+    ]
+
+    /// Words that join a date to a time. Consumed only after something has already been read
+    /// off the tail, so a title that merely contains one keeps every word.
+    private static func isConnector(_ token: String) -> Bool {
+        switch token.lowercased() {
+        case "at", "by", "on", "@", "the": return true
+        default: return false
+        }
+    }
+
+    /// Reads date and time words out of the tail of a quick-add line: "Send report tomorrow
+    /// 3pm", "Standup wednesday at 9:30", "Renew 12 Dec", "Invoice 12/12 at 4pm". Only the
+    /// tail is read, so a title that contains a date word in the middle is left alone, and a
+    /// token that does not parse ("25:00", a bare "2") stays part of the title rather than
+    /// becoming a wrong date.
     static func parseDraft(_ raw: String, now: Date, calendar: Calendar = .current) -> Draft? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -969,22 +1003,34 @@ enum ReminderPlanner {
             }
         }
 
-        var day: DayWord?
         var clock: (hour: Int, minute: Int)?
+        var target: DayTarget?
+        var consumed = false
 
-        // Either order: "tomorrow 3pm" and "3pm tomorrow" both mean the same thing.
-        for _ in 0..<2 {
-            if clock == nil, let last = words.last, let parsed = clockTime(last) {
+        // Walk the tail until it stops teaching anything: a time, a date, a weekday, or a
+        // joining word between them. "tomorrow at 3pm" and "wednesday at 3pm" are the shapes
+        // people type, and a connector must not end the scan.
+        while let last = words.last {
+            if clock == nil, let parsed = clockTime(last) {
                 clock = parsed
                 words.removeLast()
+                consumed = true
+                continue
             }
-            if day == nil, let last = words.last, let parsed = dayWord(last) {
-                day = parsed
+            if target == nil, let found = trailingDay(words, now: now, calendar: calendar) {
+                target = found.target
+                words.removeLast(found.tokens)
+                consumed = true
+                continue
+            }
+            if consumed, isConnector(last) {
                 words.removeLast()
+                continue
             }
+            break
         }
 
-        guard day != nil || clock != nil else {
+        guard target != nil || clock != nil else {
             guard let title = normalizedTitle(trimmed) else { return nil }
             return Draft(title: title, due: nil)
         }
@@ -993,36 +1039,13 @@ enum ReminderPlanner {
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:·—-"))
         guard let normalized = normalizedTitle(title) else { return nil }
 
-        // A day word alone is a date with no time; `hasTime` on the snapshot reads
-        // `hour != nil`, so "tomorrow" must not arrive as midnight.
-        var components = calendar.dateComponents([.year, .month, .day], from: now)
-        switch day {
-        case .tomorrow:
-            guard let next = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
-            let parts = calendar.dateComponents([.year, .month, .day], from: next)
-            components.year = parts.year; components.month = parts.month; components.day = parts.day
-        case .today, .tonight, .none:
-            break
-        }
-
+        guard var resolved = resolve(target, clock: clock, now: now, calendar: calendar) else { return nil }
         if let clock {
-            if day == nil {
-                // A time on its own means the next one: 5pm typed at 11pm is tomorrow.
-                var todayParts = calendar.dateComponents([.year, .month, .day], from: now)
-                todayParts.hour = clock.hour; todayParts.minute = clock.minute
-                guard let candidate = calendar.date(from: todayParts) else { return nil }
-                let target = candidate > now ? candidate : (calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate)
-                let parts = calendar.dateComponents([.year, .month, .day], from: target)
-                components.year = parts.year; components.month = parts.month; components.day = parts.day
-            }
-            components.hour = clock.hour
-            components.minute = clock.minute
-        } else if day == .tonight {
-            components.hour = 20
-            components.minute = 0
+            resolved.hour = clock.hour
+            resolved.minute = clock.minute
+            resolved.second = 0
         }
-
-        return Draft(title: normalized, due: components)
+        return Draft(title: normalized, due: resolved)
     }
 
     /// The badge beside the input, in the same words the row will use once it is saved.
@@ -1032,12 +1055,164 @@ enum ReminderPlanner {
         return dueLabel(for: snapshot, now: now, calendar: calendar)
     }
 
-    private static func dayWord(_ token: String) -> DayWord? {
-        switch token.lowercased() {
-        case "today": return .today
-        case "tomorrow", "tmrw", "tmr": return .tomorrow
-        case "tonight": return .tonight
-        default: return nil
+    /// Longest match first: "12 dec 2026" before "12 dec", "next friday" before "friday".
+    private static func trailingDay(_ words: [String], now: Date,
+                                    calendar: Calendar) -> (target: DayTarget, tokens: Int)? {
+        for count in stride(from: min(3, words.count), through: 1, by: -1) {
+            let slice = words.suffix(count).map { $0.lowercased() }
+            if let target = matchDay(slice, now: now, calendar: calendar) { return (target, count) }
+        }
+        return nil
+    }
+
+    private static func matchDay(_ tokens: [String], now: Date, calendar: Calendar) -> DayTarget? {
+        switch tokens.count {
+        case 1:
+            let token = tokens[0]
+            switch token {
+            case "today": return .offset(0)
+            case "tonight": return .evening
+            case "tomorrow", "tmrw", "tmr": return .offset(1)
+            default: break
+            }
+            if let weekday = weekdayNumbers[token] { return .weekday(weekday, skipThisWeek: false) }
+            if monthNumbers[token] != nil { return nil }   // a month needs a day beside it
+            if let fixed = compactDate(token) { return fixed }
+            if let ordinal = ordinalDay(token) { return .ordinal(ordinal) }
+            return nil
+        case 2:
+            if tokens[0] == "next", let weekday = weekdayNumbers[tokens[1]] {
+                return .weekday(weekday, skipThisWeek: true)
+            }
+            if let pair = dayMonth(tokens[0], tokens[1]) { return pair }
+            return nil
+        case 3:
+            guard let year = Int(tokens[2]), (2000...2100).contains(year),
+                  let pair = dayMonth(tokens[0], tokens[1]) else { return nil }
+            switch pair {
+            case .fixed(_, let month, let day): return .fixed(year: year, month: month, day: day)
+            default: return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// "12 dec" and "dec 12" mean the same thing.
+    private static func dayMonth(_ first: String, _ second: String) -> DayTarget? {
+        if let day = Int(first), let month = monthNumbers[second] {
+            return .fixed(year: nil, month: month, day: day)
+        }
+        if let month = monthNumbers[first], let day = Int(second) {
+            return .fixed(year: nil, month: month, day: day)
+        }
+        return nil
+    }
+
+    /// "12/12", "12/12/2026", "2026-12-12". Day first, as written in Singapore; an ambiguous
+    /// "3/4" is read as 3 April. A dot is never a separator and a bare "12-12" is not a date:
+    /// both shapes are far more common in titles ("Version 1.2.3", "Section 3-4") than in dates.
+    private static func compactDate(_ token: String) -> DayTarget? {
+        let isoSplit = token.split(separator: "-").map(String.init)
+        if isoSplit.count == 3, let year = Int(isoSplit[0]), (2000...2100).contains(year),
+           let month = Int(isoSplit[1]), let day = Int(isoSplit[2]), (1...12).contains(month) {
+            return .fixed(year: year, month: month, day: day)
+        }
+        guard token.contains("/") else { return nil }
+        let parts = token.split(separator: "/").map(String.init)
+        guard parts.count == 2 || parts.count == 3,
+              let day = Int(parts[0]), let month = Int(parts[1]),
+              (1...31).contains(day), (1...12).contains(month) else { return nil }
+        var year: Int?
+        if parts.count == 3, let written = Int(parts[2]) {
+            year = written < 100 ? 2000 + written : written
+        }
+        return .fixed(year: year, month: month, day: day)
+    }
+
+    /// "12th", "1st", "23rd".
+    private static func ordinalDay(_ token: String) -> Int? {
+        for suffix in ["st", "nd", "rd", "th"] where token.hasSuffix(suffix) {
+            guard let day = Int(token.dropLast(suffix.count)), (1...31).contains(day) else { return nil }
+            return day
+        }
+        return nil
+    }
+
+    private static func resolve(_ target: DayTarget?, clock: (hour: Int, minute: Int)?,
+                                now: Date, calendar: Calendar) -> DateComponents? {
+        func ymd(_ date: Date) -> DateComponents {
+            calendar.dateComponents([.year, .month, .day], from: date)
+        }
+        func date(year: Int, month: Int, day: Int) -> Date? {
+            guard let found = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+                  calendar.component(.day, from: found) == day else { return nil }
+            return found
+        }
+
+        guard let target else {
+            // A time on its own means the next one: 5pm typed at 23:00 is tomorrow.
+            guard let clock else { return nil }
+            var parts = ymd(now)
+            parts.hour = clock.hour
+            parts.minute = clock.minute
+            guard let candidate = calendar.date(from: parts) else { return nil }
+            let base = candidate > now ? candidate : (calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate)
+            var out = ymd(base)
+            out.hour = clock.hour
+            out.minute = clock.minute
+            return out
+        }
+
+        let thisYear = calendar.component(.year, from: now)
+
+        switch target {
+        case .offset(let days):
+            guard let date = calendar.date(byAdding: .day, value: days, to: now) else { return nil }
+            return ymd(date)
+
+        case .evening:
+            var parts = ymd(now)
+            if clock == nil {
+                parts.hour = 20
+                parts.minute = 0
+            }
+            return parts
+
+        case .weekday(let weekday, let skipThisWeek):
+            let today = calendar.component(.weekday, from: now)
+            var delta = (weekday - today + 7) % 7
+            if skipThisWeek { delta += 7 }
+            guard var date = calendar.date(byAdding: .day, value: delta, to: now) else { return nil }
+            // "wednesday at 3pm", said at 4pm on a Wednesday, means next week — that
+            // decision needs the time, so it cannot be made when the word is read.
+            if let clock, delta == 0 {
+                var parts = ymd(date)
+                parts.hour = clock.hour
+                parts.minute = clock.minute
+                if let candidate = calendar.date(from: parts), candidate <= now {
+                    date = calendar.date(byAdding: .day, value: 7, to: date) ?? date
+                }
+            }
+            return ymd(date)
+
+        case .fixed(let year, let month, let day):
+            guard var found = date(year: year ?? thisYear, month: month, day: day) else { return nil }
+            if year == nil, found < calendar.startOfDay(for: now) {
+                guard let next = date(year: thisYear + 1, month: month, day: day) else { return nil }
+                found = next
+            }
+            return ymd(found)
+
+        case .ordinal(let day):
+            guard var found = date(year: thisYear, month: calendar.component(.month, from: now), day: day) else { return nil }
+            if found < calendar.startOfDay(for: now) {
+                let month = calendar.component(.month, from: now)
+                let year = month == 12 ? thisYear + 1 : thisYear
+                guard let next = date(year: year, month: month == 12 ? 1 : month + 1, day: day) else { return nil }
+                found = next
+            }
+            return ymd(found)
         }
     }
 
@@ -1045,6 +1220,7 @@ enum ReminderPlanner {
     /// apples" keeps its number. A bare hour reaches here only after the space was folded.
     private static func clockTime(_ token: String) -> (hour: Int, minute: Int)? {
         var text = token.lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
         var meridiem: String?
         if text.hasSuffix("am") || text.hasSuffix("pm") {
             meridiem = String(text.suffix(2))
