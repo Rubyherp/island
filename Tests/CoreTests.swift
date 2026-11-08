@@ -673,6 +673,17 @@ struct CoreTests {
         let spaced = ReminderPlanner.parseDraft("Call 5 pm", now: quickNow, calendar: quickCal)
         assert(spaced?.title == "Call" && spaced?.due?.hour == 17, "A spaced meridiem is still one time")
         assert(ReminderPlanner.parseDraft("Deploy 12am", now: quickNow, calendar: quickCal)?.due?.hour == 0, "12am is midnight")
+        let spoken = ReminderPlanner.parseDraft("Send report tomorrow at 3pm", now: quickNow, calendar: quickCal)
+        assert(spoken?.title == "Send report" && spoken?.due?.day == 8 && spoken?.due?.hour == 15,
+               "“tomorrow at 3pm” is tomorrow, and the joining word is not part of the title")
+        let byTime = ReminderPlanner.parseDraft("Call by 4pm", now: quickNow, calendar: quickCal)
+        assert(byTime?.title == "Call" && byTime?.due?.hour == 16, "“by” joins like “at”")
+        let onDay = ReminderPlanner.parseDraft("Renew on tomorrow", now: quickNow, calendar: quickCal)
+        assert(onDay?.title == "Renew" && onDay?.due?.day == 8, "“on” before a day is consumed too")
+        assert(ReminderPlanner.parseDraft("Meet at the office", now: quickNow, calendar: quickCal) == ReminderPlanner.Draft(title: "Meet at the office", due: nil),
+               "A title that merely contains “at” keeps every word")
+        let atSign = ReminderPlanner.parseDraft("Standup @9am", now: quickNow, calendar: quickCal)
+        assert(atSign?.title == "Standup" && atSign?.due?.hour == 9, "An at-sign belongs to the time, not the title")
         assert(ReminderPlanner.parseDraft("Deploy 12pm", now: quickNow, calendar: quickCal)?.due?.hour == 12, "12pm is noon")
         assert(ReminderPlanner.parseDraft("  Send   it  tomorrow ", now: quickNow, calendar: quickCal)?.title == "Send it",
                "Runs of whitespace collapse and the trailing word is still read")

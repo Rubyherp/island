@@ -813,16 +813,29 @@ enum ReminderPlanner {
         var day: DayWord?
         var clock: (hour: Int, minute: Int)?
 
-        // Either order: "tomorrow 3pm" and "3pm tomorrow" both mean the same thing.
-        for _ in 0..<2 {
-            if clock == nil, let last = words.last, let parsed = clockTime(last) {
+        // Either order: "tomorrow 3pm" and "3pm tomorrow" both mean the same thing, and a
+        // joining word between them is not part of the title — "tomorrow at 3pm" is the shape
+        // people actually type, and reading only the last two tokens dropped the day, which
+        // turned it into "next 3pm" and therefore today.
+        var consumed = false
+        while let last = words.last {
+            if clock == nil, let parsed = clockTime(last) {
                 clock = parsed
                 words.removeLast()
+                consumed = true
+                continue
             }
-            if day == nil, let last = words.last, let parsed = dayWord(last) {
+            if day == nil, let parsed = dayWord(last) {
                 day = parsed
                 words.removeLast()
+                consumed = true
+                continue
             }
+            if consumed, isConnector(last) {
+                words.removeLast()
+                continue
+            }
+            break
         }
 
         guard day != nil || clock != nil else {
@@ -882,10 +895,20 @@ enum ReminderPlanner {
         }
     }
 
+    /// Words that join a date to a time. Only consumed once something has already been read
+    /// off the tail, so a title ending in "at" on its own is left alone.
+    private static func isConnector(_ token: String) -> Bool {
+        switch token.lowercased() {
+        case "at", "by", "on", "@": return true
+        default: return false
+        }
+    }
+
     /// Only a token that carries a colon or a meridiem is read as a time, so "Buy 2
     /// apples" keeps its number. A bare hour reaches here only after the space was folded.
     private static func clockTime(_ token: String) -> (hour: Int, minute: Int)? {
         var text = token.lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
         var meridiem: String?
         if text.hasSuffix("am") || text.hasSuffix("pm") {
             meridiem = String(text.suffix(2))
