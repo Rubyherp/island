@@ -796,6 +796,25 @@ struct CoreTests {
                    "\(choice.title(now: snoozeNow, calendar: snoozeCal)) is a timed date, so the row shows a time")
         }
         print("PASS: reschedule choices land where the menu says")
+        // 13. "Tonight" is one rule, whether it is typed or picked from the menu.
+        let lateEvening = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 21, minute: 0))!
+        let typedTonight = ReminderPlanner.parseDraft("Wash up tonight", now: lateEvening, calendar: quickCal)
+        let pickedTonight = ReminderPlanner.Snooze.tonight.due(now: lateEvening, calendar: quickCal)
+        assert(typedTonight?.due?.day == 8 && typedTonight?.due?.hour == 20,
+               "Typed at nine in the evening, tonight means tomorrow's evening")
+        assert(typedTonight?.due?.day == pickedTonight.day && typedTonight?.due?.hour == pickedTonight.hour,
+               "Typing tonight and picking it from the menu agree")
+        let stillTonight = ReminderPlanner.parseDraft("Wash up tonight 11pm", now: lateEvening, calendar: quickCal)
+        assert(stillTonight?.due?.day == 7 && stillTonight?.due?.hour == 23,
+               "A time written with tonight decides for itself")
+        let tomorrowMorningEvent = CalendarEventSnapshot(
+            id: "tomorrow", title: "Standup",
+            start: quickCal.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 9, minute: 0))!,
+            end: quickCal.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 9, minute: 30))!)
+        let lateNight = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 23, minute: 50))!
+        assert(CalendarPlanner.relativeLabel(for: tomorrowMorningEvent, now: lateNight, calendar: quickCal) == "Tomorrow",
+               "A label built for a passed-in time says tomorrow, whatever the clock says")
+        print("PASS: tonight is one rule in the parser and the menu")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
