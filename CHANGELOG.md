@@ -13,11 +13,17 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **An event can be created without leaving the notch.** A plus in the Calendar header opens one
+  line: "Lunch friday 13:00 to 15:00" makes a timed event, "Trip 12 Dec" an all-day one, and a
+  line with no date at all lands on the next full hour. A range sets both ends — `1pm-3pm`,
+  `from 13:00 to 15:00`, `2-3pm` — and one that ends before it starts crosses midnight rather
+  than being thrown away. The badge shows the date and the range before Return.
+
 - **A task can be pushed later from its own row.** A clock on each row opens **In 2 hours**,
-  **Tonight**, **Tomorrow morning**, **Next week**, and **Clear date** once there is one. Past
-  19:30 there is no evening left, so the item reads "Tomorrow evening" and lands tomorrow at
-  20:00 rather than dropping the task into the past, and every choice writes a time, so the row
-  says when.
+  **Tonight**, **Tomorrow morning**, **Next week**, and **Clear date** once there is one. Once
+  20:00 has passed there is no evening left, so the item reads "Tomorrow evening" and lands
+  tomorrow at 20:00 rather than dropping the task into the past, and every choice writes a time,
+  so the row says when.
 
 - **Quick-add reads weekdays and real dates.** "Standup wednesday at 3pm", "Renew 12 Dec",
   "Pay 12/12", "File 2026-12-12 3pm", "Call the 12th", "next friday" — a day and month in either
@@ -35,8 +41,19 @@ Earlier releases are documented in the commit log.
 
 - **"Tonight" meant two different things.** Typed into quick-add at nine in the evening it made a
   reminder that was due an hour earlier; picked from the reschedule menu it meant tomorrow
-  evening. Both now use the same 19:30 cutoff, and a time written beside the word still decides
-  for itself — "tonight 11pm" said at nine is tonight.
+  evening. Both now use one cutoff — 20:00 itself, the hour the word points at — so at 19:31
+  tonight is still tonight, and at 20:10 it is tomorrow's evening. A time written beside the word
+  still decides for itself: "tonight 11pm" said at nine is tonight.
+
+- **Both quick-add fields got twelve small things wrong, and the quiet ones cost a date.** A full
+  stop defeated the whole tail, so "Send report tomorrow." had no date at all — and in the event
+  field it fell through to the default hour, turning a precise line into a wrong appointment.
+  "Renew Dec 12th" landed on 12 **November**. A range only counted at the very end of the line,
+  so "13:00-15:00 tomorrow" became an all-day event titled with the range, and a range whose ends
+  matched made a **24-hour** one. Punctuation is now read past, a range is found wherever it sits,
+  ordinals work either side of a month, and a line that contradicts itself — "tomorrow friday",
+  "tomorrow 3pm 5pm" — gets **no** date and stays a title, because picking one of two dates is how
+  a reminder due Friday came to be called "tomorrow".
 
 - **A calendar label could disagree with the event it described.** `relativeLabel` compared
   against the real clock instead of the time it was handed, so "Tomorrow" could flip to a
