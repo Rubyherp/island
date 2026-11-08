@@ -270,16 +270,24 @@ final class IslandState: ObservableObject {
         prefs.compactActivity && !downloads.isEmpty
     }
     var leadDownload: DownloadItem? { downloads.first }
+    /// Everything the collapsed notch decides from, in one value. The order itself lives in
+    /// `CompactWings`, not here: a section's rank is a row in that table.
+    var compactContext: CompactWings.Context {
+        CompactWings.Context(
+            playing: playing,
+            session: session.hasActivity,
+            awake: awakeUntil != nil,
+            urgentCalendar: calendarUrgent,
+            calendar: showsCalendarActivity,
+            weather: showsWeatherActivity,
+            mixer: showsMixerActivity,
+            downloads: showsDownloadsActivity,
+            fallback: IslandTab(rawValue: defaultTab) ?? .music)
+    }
     var showsCompactActivity: Bool {
-        prefs.compactActivity && (playing || session.hasActivity || awakeUntil != nil
-            || showsCalendarActivity || showsWeatherActivity || showsMixerActivity
-            || showsDownloadsActivity)
+        prefs.compactActivity && CompactWings.showsActivity(compactContext)
     }
-    var idleTab: Int {
-        if showsCalendarActivity { return IslandTab.calendar.rawValue }
-        if showsWeatherActivity { return IslandTab.weather.rawValue }
-        return defaultTab
-    }
+    var idleTab: Int { CompactWings.idlePick(in: compactContext).tab.rawValue }
     var weatherSymbol: String {
         guard let weather else { return "cloud.sun.fill" }
         return WeatherCode.symbol(weather.current.code, isDay: weather.current.isDay)
@@ -289,18 +297,24 @@ final class IslandState: ObservableObject {
         let unit = WeatherUnit(rawValue: prefs.weatherUnit) ?? .celsius
         return WeatherPlanner.temperature(weather.current.temperature, unit: unit)
     }
-    var compactPrimaryTab: Int {
-        if playing { return IslandTab.music.rawValue }
-        if session.hasActivity { return IslandTab.focus.rawValue }
-        return idleTab
-    }
-    var compactSecondaryTab: Int {
-        if calendarUrgent { return IslandTab.calendar.rawValue }
-        if session.hasActivity { return IslandTab.focus.rawValue }
-        if playing { return IslandTab.music.rawValue }
-        if showsMixerActivity { return IslandTab.mixer.rawValue }
-        if showsDownloadsActivity { return IslandTab.downloads.rawValue }
-        return idleTab
+    var compactPrimary: CompactWings.Pick { CompactWings.pick(for: .leading, in: compactContext) }
+    var compactSecondary: CompactWings.Pick { CompactWings.pick(for: .trailing, in: compactContext) }
+    var compactPrimaryTab: Int { compactPrimary.tab.rawValue }
+    var compactSecondaryTab: Int { compactSecondary.tab.rawValue }
+    /// The spoken name of a wing, taken from the same decision its click obeys. The two used
+    /// to be written out by hand beside each button, and had drifted: a Mixer or Downloads
+    /// wing announced "Open Island".
+    func compactLabel(_ pick: CompactWings.Pick) -> String {
+        switch pick.signal {
+        case .playing: return "Open music activity"
+        case .session: return "Open focus activity, \(clock)"
+        case .urgentCalendar, .calendar:
+            return calendarBadge.isEmpty ? "Open calendar activity" : "Open calendar, next event \(calendarBadge)"
+        case .weather: return "Open weather, \(weatherTemperatureText)"
+        case .mixer: return "Open mixer activity"
+        case .downloads: return "Open downloads activity"
+        case nil: return "Open Island"
+        }
     }
     var calendarUrgent: Bool {
         guard prefs.calendarCompact, let event = nextEvent else { return false }

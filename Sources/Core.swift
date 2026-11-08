@@ -43,6 +43,106 @@ enum IslandTab: Int, CaseIterable {
     static let defaultOrder = [0, 1, 7, 8, 9, 4, 5, 6, 2]
 }
 
+/// What the two wings of the collapsed notch show, and why. The order used to exist in
+/// three places at once — `compactPrimaryTab`, `compactSecondaryTab`, and four hand-written
+/// accessibility labels — and the labels had already drifted: a wing showing the Mixer or a
+/// download announced "Open Island". One table per wing, read by both the click and the
+/// spoken name, is the only copy of the order. Adding a section is one row here.
+enum CompactWings {
+    /// Why a wing is showing what it shows.
+    enum Signal: Equatable {
+        case playing, session, urgentCalendar, calendar, weather, mixer, downloads
+    }
+
+    enum Wing {
+        case leading, trailing
+    }
+
+    /// A wing's decision: the section to open, and the reason (nil when it is the fallback,
+    /// i.e. nothing asked for the wing at all).
+    struct Pick: Equatable {
+        let tab: IslandTab
+        let signal: Signal?
+    }
+
+    /// The flags a wing is decided from. Every one of them is already filtered by its own
+    /// preference upstream (`calendarCompact`, `weatherCompact`, `compactActivity`), so this
+    /// type stays a pure decision over booleans.
+    struct Context {
+        var playing = false
+        var session = false
+        var awake = false
+        var urgentCalendar = false
+        var calendar = false
+        var weather = false
+        var mixer = false
+        var downloads = false
+        var fallback: IslandTab = .music
+
+        func isSet(_ signal: Signal) -> Bool {
+            switch signal {
+            case .playing: return playing
+            case .session: return session
+            case .urgentCalendar: return urgentCalendar
+            case .calendar: return calendar
+            case .weather: return weather
+            case .mixer: return mixer
+            case .downloads: return downloads
+            }
+        }
+
+        mutating func set(_ signal: Signal) {
+            switch signal {
+            case .playing: playing = true
+            case .session: session = true
+            case .urgentCalendar: urgentCalendar = true
+            case .calendar: calendar = true
+            case .weather: weather = true
+            case .mixer: mixer = true
+            case .downloads: downloads = true
+            }
+        }
+    }
+
+    /// Playing first, then the running session: the leading wing answers "what is on".
+    static let leading: [(tab: IslandTab, signal: Signal)] = [(.music, .playing), (.focus, .session)]
+
+    /// A meeting that is about to start outranks everything, then the session, then
+    /// playback, then the services that only whisper.
+    static let trailing: [(tab: IslandTab, signal: Signal)] = [
+        (.calendar, .urgentCalendar),
+        (.focus, .session),
+        (.music, .playing),
+        (.mixer, .mixer),
+        (.downloads, .downloads),
+    ]
+
+    /// Where a wing points when nothing is asking for it.
+    static let idle: [(tab: IslandTab, signal: Signal)] = [(.calendar, .calendar), (.weather, .weather)]
+
+    static func pick(for wing: Wing, in context: Context) -> Pick {
+        let rules = wing == .leading ? leading : trailing
+        if let match = rules.first(where: { context.isSet($0.signal) }) {
+            return Pick(tab: match.tab, signal: match.signal)
+        }
+        return idlePick(in: context)
+    }
+
+    static func idlePick(in context: Context) -> Pick {
+        if let match = idle.first(where: { context.isSet($0.signal) }) {
+            return Pick(tab: match.tab, signal: match.signal)
+        }
+        return Pick(tab: context.fallback, signal: nil)
+    }
+
+    /// Something is asking for a wing at all. Keep Awake counts even though it has no wing
+    /// of its own: the cup beside the notch still needs the room.
+    static func showsActivity(_ context: Context) -> Bool {
+        context.playing || context.session || context.awake
+            || context.calendar || context.weather || context.mixer || context.downloads
+    }
+}
+
 /// The four round controls that hang beside the expanded panel, one per corner.
 /// The geometry lives here, away from the window, so placement and hit testing
 /// are asserted by `test.sh` without a display.
