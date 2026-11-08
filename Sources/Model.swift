@@ -1073,6 +1073,14 @@ final class IslandState: ObservableObject {
         if added { feedback(.control) }
         return added
     }
+    /// Pushes a task to one of the fixed later dates, or clears its date. `nil` is "Clear date".
+    @discardableResult
+    func rescheduleReminder(_ reminder: ReminderSnapshot, to snooze: ReminderPlanner.Snooze?) -> Bool {
+        let due = snooze.map { $0.due(now: Date()) }
+        let moved = reminderStore.reschedule(reminder.id, to: due)
+        if moved { feedback(.control) }
+        return moved
+    }
     func clearCompletedDownloads() {
         transfers.clearCompleted()
         feedback(.control)

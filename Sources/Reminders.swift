@@ -132,6 +132,29 @@ final class ReminderStore: ObservableObject {
         }
     }
 
+    /// Pushes a task to a new due date, or clears it. Like undo, this re-fetches the object by
+    /// identifier: the row was drawn from a snapshot, and a refresh may have replaced it since.
+    @discardableResult
+    func reschedule(_ id: String, to due: DateComponents?) -> Bool {
+        guard access == .granted else { return false }
+        guard let object = store.calendarItem(withIdentifier: id) as? EKReminder else {
+            error = "That reminder is no longer in Reminders."
+            onChange?()
+            return false
+        }
+        object.dueDateComponents = due
+        do {
+            try store.save(object, commit: true)
+            error = ""
+            refresh(force: true)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            onChange?()
+            return false
+        }
+    }
+
     /// Creates a new incomplete reminder in the user's default Reminders list.
     /// A date the user typed reaches EventKit as `dueDateComponents`; a day without a
     /// time leaves `hour` unset so the row says "Tomorrow" rather than midnight.
@@ -209,6 +232,8 @@ struct RemindersTabView: View {
     let onOpenReminders: () -> Void
     let onComplete: (ReminderSnapshot) -> Bool
     var onUndo: ((String) -> Void)? = nil
+    var onSnooze: ((ReminderSnapshot, ReminderPlanner.Snooze?) -> Void)? = nil
+    var onHold: ((Bool) -> Void)? = nil
     var onAdd: ((String, DateComponents?) -> Bool)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
@@ -369,7 +394,8 @@ struct RemindersTabView: View {
                     LazyVStack(spacing: 3) {
                         ForEach(ReminderPlanner.upcoming(reminders, now: context.date, limit: reminders.count)) { reminder in
                             ReminderRow(reminder: reminder, now: context.date, tint: tint,
-                                        onOpen: onOpenReminders, onComplete: complete)
+                                        onOpen: onOpenReminders, onComplete: complete,
+                                        onSnooze: onSnooze, onHold: onHold)
                         }
                     }
                     .padding(.trailing, 2)
@@ -412,6 +438,8 @@ struct ReminderRow: View {
     let tint: Color
     let onOpen: () -> Void
     let onComplete: (ReminderSnapshot) -> Void
+    var onSnooze: ((ReminderSnapshot, ReminderPlanner.Snooze?) -> Void)? = nil
+    var onHold: ((Bool) -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 8) {
@@ -441,9 +469,89 @@ struct ReminderRow: View {
             }.buttonStyle(.plain)
                 .help("Open \(reminder.displayTitle) in Reminders")
                 .accessibilityLabel("\(reminder.displayTitle), \(ReminderPlanner.dueLabel(for: reminder, now: now))")
+
+            if let onSnooze {
+                ReminderSnoozeButton(reminder: reminder, now: now,
+                                     onPick: { onSnooze(reminder, $0) },
+                                     hold: { onHold?($0) })
+                    .frame(width: 16, height: 18)
+            }
         }
         .padding(.horizontal, 7).frame(height: 27)
         .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+/// The reschedule control. A native `NSMenu` for the same reason the output picker is one:
+/// menu tracking keeps the panel open, where a SwiftUI menu in a re-sized panel drops it.
+struct ReminderSnoozeButton: NSViewRepresentable {
+    let reminder: ReminderSnapshot
+    let now: Date
+    let onPick: (ReminderPlanner.Snooze?) -> Void
+    let hold: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(reminder: reminder, now: now, onPick: onPick, hold: hold)
+    }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.open(_:)))
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.image = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9.5, weight: .semibold))
+        button.contentTintColor = .secondaryLabelColor
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.reminder = reminder
+        context.coordinator.now = now
+        context.coordinator.onPick = onPick
+        context.coordinator.hold = hold
+        button.toolTip = "Reschedule \(reminder.displayTitle)"
+        button.setAccessibilityLabel("Reschedule \(reminder.displayTitle)")
+    }
+
+    final class Coordinator: NSObject {
+        var reminder: ReminderSnapshot
+        var now: Date
+        var onPick: (ReminderPlanner.Snooze?) -> Void
+        var hold: (Bool) -> Void
+
+        init(reminder: ReminderSnapshot, now: Date,
+             onPick: @escaping (ReminderPlanner.Snooze?) -> Void, hold: @escaping (Bool) -> Void) {
+            self.reminder = reminder
+            self.now = now
+            self.onPick = onPick
+            self.hold = hold
+        }
+
+        @objc func open(_ sender: NSButton) {
+            hold(true)
+            defer { hold(false) }
+            let menu = NSMenu(title: "Reschedule")
+            menu.autoenablesItems = false
+            let heading = menu.addItem(withTitle: "Push \(reminder.displayTitle)", action: nil, keyEquivalent: "")
+            heading.isEnabled = false
+            menu.addItem(.separator())
+            for choice in ReminderPlanner.Snooze.allCases {
+                let item = menu.addItem(withTitle: choice.title(now: now), action: #selector(pick(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = choice.rawValue
+            }
+            if reminder.due != nil {
+                menu.addItem(.separator())
+                let clear = menu.addItem(withTitle: "Clear date", action: #selector(pick(_:)), keyEquivalent: "")
+                clear.target = self
+                clear.tag = -1
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+        }
+
+        @objc func pick(_ sender: NSMenuItem) {
+            onPick(sender.tag < 0 ? nil : ReminderPlanner.Snooze(rawValue: sender.tag))
+        }
     }
 }
 
