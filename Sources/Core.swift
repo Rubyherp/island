@@ -867,6 +867,65 @@ enum ReminderPlanner {
         return String(trimmed.prefix(160))
     }
 
+    /// When the panel should stop offering "tonight": past this hour there is no evening
+    /// left to push a task into.
+    static let eveningCutoffMinutes = 19 * 60 + 30
+
+    private static func minutesIntoDay(_ date: Date, calendar: Calendar) -> Int {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    private static func day(_ date: Date, atMinutes minutes: Int, calendar: Calendar) -> DateComponents {
+        var parts = calendar.dateComponents([.year, .month, .day], from: date)
+        parts.hour = minutes / 60
+        parts.minute = minutes % 60
+        parts.second = 0
+        return parts
+    }
+
+    /// The fixed pushes a task row offers. Free of EventKit and of the wall clock, so the
+    /// arithmetic is asserted rather than eyeballed; the title follows the same rule, so a
+    /// menu never offers "Tonight" at ten past ten at night.
+    enum Snooze: Int, CaseIterable {
+        case inTwoHours, tonight, tomorrowMorning, nextWeek
+
+        func title(now: Date, calendar: Calendar = .current) -> String {
+            switch self {
+            case .inTwoHours: return "In 2 hours"
+            case .tonight:
+                return isEveningAhead(now: now, calendar: calendar) ? "Tonight" : "Tomorrow evening"
+            case .tomorrowMorning: return "Tomorrow morning"
+            case .nextWeek: return "Next week"
+            }
+        }
+
+        func due(now: Date, calendar: Calendar = .current) -> DateComponents {
+            switch self {
+            case .inTwoHours:
+                let target = calendar.date(byAdding: .minute, value: 120, to: now) ?? now
+                var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: target)
+                parts.second = 0
+                return parts
+            case .tonight:
+                let base = isEveningAhead(now: now, calendar: calendar)
+                    ? now
+                    : (calendar.date(byAdding: .day, value: 1, to: now) ?? now)
+                return day(base, atMinutes: 20 * 60, calendar: calendar)
+            case .tomorrowMorning:
+                let base = calendar.date(byAdding: .day, value: 1, to: now) ?? now
+                return day(base, atMinutes: 9 * 60, calendar: calendar)
+            case .nextWeek:
+                let base = calendar.date(byAdding: .day, value: 7, to: now) ?? now
+                return day(base, atMinutes: 9 * 60, calendar: calendar)
+            }
+        }
+
+        private func isEveningAhead(now: Date, calendar: Calendar) -> Bool {
+            minutesIntoDay(now, calendar: calendar) < eveningCutoffMinutes
+        }
+    }
+
     /// How much of a completed reminder's title the undo pill can show before the
     /// header runs out of room. The pill sits on one 14pt line beside the count and
     /// the Open Reminders link, so the title gives way, not the buttons.

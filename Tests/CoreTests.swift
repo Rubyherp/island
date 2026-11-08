@@ -733,6 +733,32 @@ struct CoreTests {
                "…but it has no wing of its own")
         assert(!CompactWings.showsActivity(CompactWings.Context()), "An idle notch shows nothing")
         print("PASS: compact wing ordering lives in one table")
+        // 12. The reschedule menu lands where it says it will.
+        var snoozeCal = Calendar(identifier: .gregorian)
+        snoozeCal.timeZone = TimeZone(identifier: "Asia/Singapore")!
+        let snoozeNow = snoozeCal.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 10, minute: 15))!
+        let inTwo = ReminderPlanner.Snooze.inTwoHours.due(now: snoozeNow, calendar: snoozeCal)
+        assert(inTwo.day == 8 && inTwo.hour == 12 && inTwo.minute == 15 && inTwo.second == 0,
+               "In 2 hours keeps the minutes you were at")
+        let evening = ReminderPlanner.Snooze.tonight
+        assert(evening.title(now: snoozeNow, calendar: snoozeCal) == "Tonight")
+        let tonightDue = evening.due(now: snoozeNow, calendar: snoozeCal)
+        assert(tonightDue.day == 8 && tonightDue.hour == 20 && tonightDue.minute == 0)
+        let lateNow = snoozeCal.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 21, minute: 0))!
+        assert(evening.title(now: lateNow, calendar: snoozeCal) == "Tomorrow evening",
+               "Past the cutoff there is no evening left, and the menu says so")
+        let lateDue = evening.due(now: lateNow, calendar: snoozeCal)
+        assert(lateDue.day == 9 && lateDue.hour == 20, "…and it pushes to tomorrow, not into the past")
+        let morning = ReminderPlanner.Snooze.tomorrowMorning.due(now: snoozeNow, calendar: snoozeCal)
+        assert(morning.day == 9 && morning.hour == 9 && morning.minute == 0)
+        let week = ReminderPlanner.Snooze.nextWeek.due(now: snoozeNow, calendar: snoozeCal)
+        assert(week.day == 15 && week.hour == 9 && week.minute == 0)
+        for choice in ReminderPlanner.Snooze.allCases {
+            let parts = choice.due(now: snoozeNow, calendar: snoozeCal)
+            assert(parts.year != nil && parts.hour != nil && parts.minute != nil,
+                   "\(choice.title(now: snoozeNow, calendar: snoozeCal)) is a timed date, so the row shows a time")
+        }
+        print("PASS: reschedule choices land where the menu says")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
         print("PASS: onboarding is shown once, What's New once per version, and paging stays in range")
