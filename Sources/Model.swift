@@ -95,7 +95,8 @@ final class Preferences: ObservableObject {
             ("reminderTabV1", .reminders, 4),
             ("mixerTabV1", .mixer, 2),
             ("clipboardTabV1", .clipboard, 3),
-            ("downloadsTabV1", .downloads, 4)
+            ("downloadsTabV1", .downloads, 4),
+            ("screenshotsTabV1", .screenshots, 5)
         ]
         for migration in tabMigrations where !store.bool(forKey: migration.key) {
             let rawValue = migration.tab.rawValue
@@ -475,6 +476,7 @@ final class IslandState: ObservableObject {
     let audioOutputs = AudioOutputs()
     let bluetooth = BluetoothMonitor()
     let clipboard = ClipboardStore()
+    let screenshots = ScreenshotStore()
     let calendar = CalendarStore()
     var browserPlayback: FirefoxPlayback?
     let mediaBridge = MediaBridge()

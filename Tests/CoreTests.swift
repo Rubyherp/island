@@ -321,7 +321,7 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 7, 8, 9, 4, 5, 6, 2],
+        assert(IslandTab.defaultOrder == [0, 1, 7, 8, 9, 10, 4, 5, 6, 2],
                "Mixer, Clipboard and Downloads sit beside Music, Tasks near Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
@@ -330,8 +330,10 @@ struct CoreTests {
         assert(IslandTab(rawValue: 7)?.title == "Mixer" && IslandTab(rawValue: 7)?.icon == "speaker.wave.2.fill")
         assert(IslandTab(rawValue: 8)?.title == "Clipboard" && IslandTab(rawValue: 8)?.icon == "doc.on.clipboard.fill")
         assert(IslandTab(rawValue: 9)?.title == "Downloads" && IslandTab(rawValue: 9)?.icon == "arrow.down.circle.fill")
+        assert(IslandTab(rawValue: 10)?.title == "Shots" && IslandTab(rawValue: 10)?.icon == "camera.viewfinder",
+               "Screenshots is raw 10 and says Shots in the strip")
         assert(IslandTab(rawValue: 3) == nil, "Raw 3 stays retired even after three more tabs")
-        assert(IslandTab.all.count == 9, "Nine sections, no duplicates")
+        assert(IslandTab.all.count == 10, "Ten sections, no duplicates")
         // Per-app volume: full is untouched by design, and the slider curve is monotonic.
         assert(!MixerVolume.wantsTap(percent: 100), "An app at full is never tapped")
         assert(MixerVolume.wantsTap(percent: 99) && MixerVolume.wantsTap(percent: 0))
@@ -1020,6 +1022,57 @@ struct CoreTests {
         assert(listWithoutEvery?.due == nil && listWithoutEvery?.repeats == nil
                && listWithoutEvery?.title == "Lunch monday, wednesday and friday",
                "A list of days with no \"every\" is refused whole rather than half-read")
+        // 19. Screenshots: which files count, when they were taken, and where they live.
+        let home = URL(fileURLWithPath: "/Users/xn", isDirectory: true)
+        assert(ScreenshotRules.folder(home: home, configured: "~/Screenshots").path == "/Users/xn/Screenshots",
+               "A tilde path in the screencapture preference is expanded, not taken literally")
+        assert(ScreenshotRules.folder(home: home, configured: nil).lastPathComponent == "Desktop",
+               "With no preference, macOS saves to the Desktop")
+        assert(ScreenshotRules.folder(home: home, configured: "  ").lastPathComponent == "Desktop")
+        assert(ScreenshotRules.folder(home: home, configured: "/Volumes/USB/Shots").path == "/Volumes/USB/Shots")
+        assert(ScreenshotRules.isScreenshot("Screenshot 2026-11-08 at 4.29.18 PM.png"))
+        assert(ScreenshotRules.isScreenshot("Screen Shot 2020-01-02 at 3.04.05 PM.png"))
+        assert(ScreenshotRules.isScreenshot("LWScreenShot 2026-08-30 at 2.01.26 AM.png"),
+               "Another tool's screenshot counts as one")
+        assert(!ScreenshotRules.isScreenshot("Screen Recording 2026-08-01 at 10.04.30 PM.mov"),
+               "A recording is not a screenshot")
+        assert(!ScreenshotRules.isScreenshot("Screenshot notes.txt"), "A text file is not a screenshot")
+        assert(!ScreenshotRules.isScreenshot("IMG_1234.png"), "A picture with no name signal is left alone")
+        let fallback = quickCal.date(from: DateComponents(year: 2026, month: 1, day: 2, hour: 3, minute: 4, second: 5))!
+        let fromTwelveHour = ScreenshotRules.took("Screenshot 2026-11-08 at 4.29.18 PM.png", created: fallback, calendar: quickCal)
+        assert(quickCal.component(.hour, from: fromTwelveHour) == 16
+               && quickCal.component(.minute, from: fromTwelveHour) == 29
+               && quickCal.component(.day, from: fromTwelveHour) == 8,
+               "The name carries the moment, and PM is not the morning")
+        let shotMorning = ScreenshotRules.took("Screenshot 2026-07-31 at 10.17.01 AM.png", created: fallback, calendar: quickCal)
+        assert(quickCal.component(.hour, from: shotMorning) == 10, "AM stays in the morning")
+        let shotFlat = ScreenshotRules.took("Screenshot 2026-11-08 at 16.29.18.png", created: fallback, calendar: quickCal)
+        assert(quickCal.component(.hour, from: shotFlat) == 16, "A 24-hour name needs no meridiem")
+        let renamed = ScreenshotRules.took("Screenshot of the bug.png", created: fallback, calendar: quickCal)
+        assert(renamed == fallback, "A renamed file falls back to when it landed")
+        let many = (0..<30).map { index in
+            ScreenshotItem(id: "\(index)", url: URL(fileURLWithPath: "/tmp/\(index).png"),
+                           taken: quickNow.addingTimeInterval(TimeInterval(-index * 60)),
+                           width: 10, height: 10, bytes: 10)
+        }
+        assert(ScreenshotRules.recent(many).count == ScreenshotRules.limit, "The list is capped")
+        assert(ScreenshotRules.recent(many).first?.id == "0", "Newest first")
+        let todayMidnight = quickCal.startOfDay(for: quickNow)
+        let sample = [
+            ScreenshotItem(id: "a", url: URL(fileURLWithPath: "/tmp/a.png"),
+                           taken: todayMidnight.addingTimeInterval(60), width: 1, height: 1, bytes: 1),
+            ScreenshotItem(id: "b", url: URL(fileURLWithPath: "/tmp/b.png"),
+                           taken: todayMidnight.addingTimeInterval(-60), width: 1, height: 1, bytes: 1)
+        ]
+        assert(ScreenshotRules.todayCount(sample, now: quickNow, calendar: quickCal) == 1,
+               "Only what was taken since midnight counts as today")
+        assert(ScreenshotRules.stamp(many[0].taken, now: quickNow, calendar: quickCal).hasPrefix("Today "))
+        assert(ScreenshotRules.stamp(quickNow.addingTimeInterval(-86_400), now: quickNow, calendar: quickCal).hasPrefix("Yesterday"))
+        assert(ScreenshotRules.stamp(quickNow.addingTimeInterval(-3 * 86_400), now: quickNow, calendar: quickCal).count > 4,
+               "Older than a week says the date")
+        assert(ScreenshotRules.dimsText(width: 2560, height: 1600) == "2560×1600")
+        assert(ScreenshotRules.dimsText(width: 0, height: 0).isEmpty)
+        assert(ScreenshotRules.sizeText(1_923_052).hasSuffix("MB"), "A screenshot reads in megabytes")
         print("PASS: this weekend, end of month, 12th of December, bare hours, durations and repeats")
         print("PASS: keyboard navigation, calendar day agenda, and focus task binding/breaks")
         print("PASS: weather unit/wind helpers, smart peek priority, awake badges, and shelf archive rules")
