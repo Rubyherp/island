@@ -481,12 +481,10 @@ enum OnboardingPlan {
 /// `release.sh` bumps the number, and this list is the part a person reads.
 enum WhatsNew {
     static let notes = [
-        "**Dates in quick-add** — type “Send report tomorrow 3pm” and the due badge appears before you press Return.",
-        "**Undo a ticked task** — the Tasks header offers five seconds of Undo, so a misclick is one click back.",
-        "**A sound-output picker in the notch**, naming the current device, with a gear straight to Sound settings.",
-        "**A clipboard that does more** — open a link, see a hex colour, Quick Look a picture or drag it out.",
-        "**Finished downloads open or leave** — the file's own app, AirDrop, the Shelf, or Finder, from the row.",
-        "**Colour that follows the music** — the visualizer can tint itself with the current album cover.",
+        "**Push a task later from its row** — In 2 hours, Tonight, Tomorrow morning or Next week, without opening Reminders.",
+        "**Quick-add reads dates** — “Standup wednesday at 3pm”, “Renew 12 Dec”, “12/12”, “the 12th”, “next friday”.",
+        "**“Tonight” means one thing now**, typed or picked, and a task that says tonight lands at 20:00.",
+        "**The collapsed notch's wings come from one table**, so a section's rank is a row — and a Mixer or Downloads wing finally says its own name.",
     ]
 }
 
