@@ -11,6 +11,9 @@ enum IslandTab: Int, CaseIterable {
     // choices reference these numbers, so a later tab must never reuse it.
     case focus = 0, music = 1, shelf = 2, calendar = 4, weather = 5, reminders = 6, mixer = 7, clipboard = 8
     case downloads = 9
+    /// Raw 10. "Shots" in the strip because ten tabs leave about 48pt each; the section itself
+    /// says "Screenshots".
+    case screenshots = 10
 
     var title: String {
         switch self {
@@ -23,6 +26,7 @@ enum IslandTab: Int, CaseIterable {
         case .mixer: return "Mixer"
         case .clipboard: return "Clipboard"
         case .downloads: return "Downloads"
+        case .screenshots: return "Shots"
         }
     }
     var icon: String {
@@ -36,11 +40,12 @@ enum IslandTab: Int, CaseIterable {
         case .mixer: return "speaker.wave.2.fill"
         case .clipboard: return "doc.on.clipboard.fill"
         case .downloads: return "arrow.down.circle.fill"
+        case .screenshots: return "camera.viewfinder"
         }
     }
     static var all: [Int] { allCases.map(\.rawValue) }
     /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
-    static let defaultOrder = [0, 1, 7, 8, 9, 4, 5, 6, 2]
+    static let defaultOrder = [0, 1, 7, 8, 9, 10, 4, 5, 6, 2]
 }
 
 /// What the two wings of the collapsed notch show, and why. The order used to exist in
@@ -2732,5 +2737,126 @@ enum ArtworkPalette {
             g: min(1, chosen.g * scale),
             b: min(1, chosen.b * scale)
         )
+    }
+}
+
+/// One picture a screenshot tool saved to disk.
+struct ScreenshotItem: Identifiable, Equatable {
+    /// The file name: unique inside one folder, and stable across scans.
+    let id: String
+    let url: URL
+    let taken: Date
+    let width: Int
+    let height: Int
+    let bytes: Int
+}
+
+/// Everything about tracking screenshots that can be decided without touching the disk, so
+/// `test.sh` can pin it against a fixed clock.
+enum ScreenshotRules {
+    static let limit = 24
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "gif", "webp"]
+
+    /// Where macOS actually writes them. The `com.apple.screencapture` preference beats the
+    /// Desktop default, and it is stored as a path that may begin with a tilde — this Mac has it
+    /// set to `~/Screenshots`, so a tab that guessed the Desktop would show an empty list forever.
+    static func folder(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                       configured: String? = UserDefaults(suiteName: "com.apple.screencapture")?
+                        .string(forKey: "location")) -> URL {
+        guard var path = configured?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
+            return home.appendingPathComponent("Desktop", isDirectory: true)
+        }
+        if path.hasPrefix("~") { path = home.path + path.dropFirst() }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// The file name is the only signal there is. The folder also holds screen recordings and
+    /// whatever else was saved beside them, so the name has to say what it is — an extension on
+    /// its own would sweep up every picture on the Desktop.
+    static func isScreenshot(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        guard lower.contains("screenshot") || lower.contains("screen shot") || lower.contains("screen_shot") else {
+            return false
+        }
+        return imageExtensions.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// "Screenshot 2026-11-08 at 4.29.18 PM.png" carries the moment it was taken. A file that has
+    /// been renamed carries nothing, so it falls back to when it landed on disk.
+    static func took(_ name: String, created: Date, calendar: Calendar = .current) -> Date {
+        let stem = (name as NSString).deletingPathExtension
+        var year: Int?, month: Int?, day: Int?, hour: Int?, minute: Int?, second: Int?
+        var meridiem: String?
+        for part in stem.split(whereSeparator: { $0 == " " || $0 == "_" }) {
+            let token = String(part)
+            let lowered = token.lowercased()
+            if lowered == "am" || lowered == "pm" { meridiem = lowered; continue }
+            let dateBits = token.split(separator: "-")
+            if dateBits.count == 3, let y = Int(dateBits[0]), (2000...2100).contains(y),
+               let m = Int(dateBits[1]), let d = Int(dateBits[2]) {
+                year = y; month = m; day = d
+                continue
+            }
+            let timeBits = token.split(separator: ".")
+            if timeBits.count == 3, let h = Int(timeBits[0]), let m = Int(timeBits[1]), let s = Int(timeBits[2]) {
+                hour = h; minute = m; second = s
+            }
+        }
+        guard let year, let month, let day, let hour, let minute else { return created }
+        var parts = DateComponents()
+        parts.year = year
+        parts.month = month
+        parts.day = day
+        parts.minute = minute
+        parts.second = second ?? 0
+        // A 12-hour clock with no meridiem would put an evening screenshot in the morning.
+        parts.hour = meridiem.map { $0 == "pm" ? (hour % 12) + 12 : hour % 12 } ?? hour
+        return calendar.date(from: parts) ?? created
+    }
+
+    /// Newest first, and only as many as the panel can scroll through without becoming a filing
+    /// cabinet. The folder keeps everything; the tab shows what you just took.
+    static func recent(_ items: [ScreenshotItem]) -> [ScreenshotItem] {
+        Array(items.sorted { $0.taken > $1.taken }.prefix(limit))
+    }
+
+    static func todayCount(_ items: [ScreenshotItem], now: Date, calendar: Calendar = .current) -> Int {
+        let start = calendar.startOfDay(for: now)
+        return items.filter { $0.taken >= start }.count
+    }
+
+    /// "Today 4:29 PM", "Yesterday 9:12 AM", "Mon 3 Nov", "12 Dec".
+    static func stamp(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let start = calendar.startOfDay(for: now)
+        let day = calendar.startOfDay(for: date)
+        // Screenshots are always behind us, so the distance is signed the other way round.
+        let days = abs(calendar.dateComponents([.day], from: start, to: day).day ?? 99)
+        if days == 0 { return "Today \(timeText(date, calendar: calendar))" }
+        if days == 1 { return "Yesterday \(timeText(date, calendar: calendar))" }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = days < 7 ? "EEE h:mm a" : "d MMM"
+        return formatter.string(from: date)
+    }
+
+    static func timeText(_ date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "h:mm a"
+        return formatter.string(from: date)
+    }
+
+    static func sizeText(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        return formatter.string(fromByteCount: Int64(bytes))
+    }
+
+    static func dimsText(width: Int, height: Int) -> String {
+        guard width > 0, height > 0 else { return "" }
+        return "\(width)×\(height)"
     }
 }

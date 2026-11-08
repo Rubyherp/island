@@ -9,6 +9,15 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+### Added
+
+- **A section for what you just captured.** The **Shots** tab lists the screenshots macOS saved —
+  newest first, twenty-four of them, with the time, pixel size and file size — and one click opens
+  the picture, the eye opens Quick Look, and the row drags out like a file. It reads the folder
+  `com.apple.screencapture` actually names, so a location other than the Desktop is found rather
+  than guessed, and it watches that folder so a new screenshot appears while the panel is open.
+  Off until you press **Show my screenshots**, because reading a folder is your decision.
+
 ## [1.13.3] — 2026-11-08
 
 ### Added

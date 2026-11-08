@@ -499,6 +499,7 @@ struct IslandView: View {
         case 6: remindersView
         case 7: mixerView
         case 9: downloadsView
+        case 10: screenshotsView
         case 8: clipboardView
         default: focusView
         }
@@ -914,6 +915,11 @@ struct IslandView: View {
                 }
             }
         }
+    }
+    var screenshotsView: some View {
+        ScreenshotsTabView(store: model.screenshots,
+                           tint: tint,
+                           onPreview: { model.onPreviewImage?($0) })
     }
     var clipboardView: some View {
         ClipboardTabView(store: model.clipboard,
@@ -1395,5 +1401,143 @@ struct ClipboardThumb: View {
         .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.12), lineWidth: 0.5) }
         .onAppear { image = NSImage(contentsOf: url) }
         .accessibilityHidden(true)
+    }
+}
+
+/// The section that lists what macOS saved for you. Off until asked, because reading a folder is
+/// the person's decision — the button in the empty state is the whole permission story.
+struct ScreenshotsTabView: View {
+    @ObservedObject var store: ScreenshotStore
+    let tint: Color
+    var onPreview: ((URL) -> Void)? = nil
+
+    @State private var hovered: String?
+
+    private var shortFolder: String {
+        let path = store.folder.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            switch store.access {
+            case .off: intro
+            case .denied: denied
+            case .ready:
+                if store.items.isEmpty { empty } else { list }
+            }
+        }
+        .onAppear { store.start() }
+        .onDisappear { store.stop() }
+    }
+
+    private var intro: some View {
+        VStack(spacing: 7) {
+            Image(systemName: "camera.viewfinder").font(.system(size: 22)).foregroundStyle(tint)
+            Text("Keep track of your screenshots.").font(.system(size: 13, weight: .medium))
+            Text("Island lists the pictures macOS saves — files named “Screenshot” — and keeps the list on this Mac.")
+                .font(.system(size: 9)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(2)
+            Text(shortFolder).font(.system(size: 8)).foregroundStyle(.white.opacity(0.35)).lineLimit(1)
+            Button("Show my screenshots") { store.turnOn() }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+                .help("Read \(shortFolder). macOS may ask once for access.")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 18)
+    }
+
+    private var denied: some View {
+        VStack(spacing: 7) {
+            Image(systemName: "lock").font(.system(size: 20)).foregroundStyle(.gray)
+            Text("macOS won't hand over \(shortFolder).").font(.system(size: 12, weight: .medium)).lineLimit(1)
+            Text("Allow Island in System Settings → Privacy & Security → Files and Folders, then try again.")
+                .font(.system(size: 9)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(2)
+            Button("Try again") { store.retry() }
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 18)
+    }
+
+    private var empty: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "camera.viewfinder").font(.system(size: 20)).foregroundStyle(.gray)
+            Text("No screenshots yet.").font(.system(size: 12, weight: .medium))
+            Text("New ones appear here as you take them.").font(.system(size: 9)).foregroundStyle(.gray)
+            Button("Show \(shortFolder)") { store.reveal() }
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var list: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 6) {
+                Text("SCREENSHOTS").font(.system(size: 8, weight: .semibold)).tracking(1.4).foregroundStyle(.gray)
+                if store.todayCount > 0 {
+                    Text("\(store.todayCount) TODAY")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                Spacer()
+                Button { store.reveal() } label: {
+                    Image(systemName: "folder").font(.system(size: 9.5, weight: .semibold))
+                }
+                .buttonStyle(.plain).foregroundStyle(.gray)
+                .help("Show in Finder").accessibilityLabel("Show screenshots in Finder")
+            }
+            .padding(.horizontal, 2)
+
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(store.items) { item in row(item) }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func detail(_ item: ScreenshotItem) -> String {
+        [ScreenshotRules.dimsText(width: item.width, height: item.height),
+         ScreenshotRules.sizeText(item.bytes)]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    private func row(_ item: ScreenshotItem) -> some View {
+        let stamp = ScreenshotRules.stamp(item.taken, now: Date())
+        return HStack(spacing: 7) {
+            ClipboardThumb(url: item.url)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(stamp).font(.system(size: 10.5)).lineLimit(1)
+                Text(detail(item)).font(.system(size: 8)).foregroundStyle(.gray).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button { onPreview?(item.url) } label: {
+                Image(systemName: "eye").font(.system(size: 9.5, weight: .semibold))
+                    .frame(width: 18, height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(.gray)
+            .help("Quick Look").accessibilityLabel("Preview screenshot")
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 28)
+        .background(hovered == item.id ? Color.white.opacity(0.07) : .clear,
+                    in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onTapGesture { store.open(item) }
+        .onHover { inside in
+            if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
+        }
+        .modifier(ClipboardImageDrag(url: item.url))
+        .help("Open \(item.id)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(stamp), \(detail(item))")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { store.open(item) }
     }
 }
