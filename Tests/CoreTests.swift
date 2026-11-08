@@ -674,6 +674,43 @@ struct CoreTests {
         assert(spaced?.title == "Call" && spaced?.due?.hour == 17, "A spaced meridiem is still one time")
         assert(ReminderPlanner.parseDraft("Deploy 12am", now: quickNow, calendar: quickCal)?.due?.hour == 0, "12am is midnight")
         assert(ReminderPlanner.parseDraft("Deploy 12pm", now: quickNow, calendar: quickCal)?.due?.hour == 12, "12pm is noon")
+        // Weekdays and real dates: "wednesday at 3pm" and "12 Dec" are what people actually type.
+        let wednesday = ReminderPlanner.parseDraft("Standup wednesday at 3pm", now: quickNow, calendar: quickCal)
+        assert(wednesday?.title == "Standup" && wednesday?.due?.hour == 15)
+        assert(wednesday?.due?.day == 11, "Wednesday means the one coming, not the one behind us")
+        assert(ReminderPlanner.parseDraft("Standup wed at 9:30", now: quickNow, calendar: quickCal)?.due?.minute == 30,
+               "A three-letter weekday works too")
+        assert(ReminderPlanner.parseDraft("Review next friday 2pm", now: quickNow, calendar: quickCal)?.due?.day == 20,
+               "“next” is the week after the coming one")
+        let wednesdayNow = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 16, minute: 0))!
+        assert(ReminderPlanner.parseDraft("Standup wednesday at 3pm", now: wednesdayNow, calendar: quickCal)?.due?.day == 18,
+               "Said on the day, after the time, a weekday rolls a week")
+        let dayMonth = ReminderPlanner.parseDraft("Renew 12 Dec", now: quickNow, calendar: quickCal)
+        assert(dayMonth?.title == "Renew" && dayMonth?.due?.month == 12 && dayMonth?.due?.day == 12 && dayMonth?.due?.hour == nil)
+        let monthDay = ReminderPlanner.parseDraft("Renew Dec 12 at 4pm", now: quickNow, calendar: quickCal)
+        assert(monthDay?.due?.month == 12 && monthDay?.due?.day == 12 && monthDay?.due?.hour == 16)
+        let slashed = ReminderPlanner.parseDraft("Pay 12/12", now: quickNow, calendar: quickCal)
+        assert(slashed?.due?.month == 12 && slashed?.due?.day == 12 && slashed?.due?.hour == nil)
+        assert(ReminderPlanner.parseDraft("Pay 3/4", now: quickNow, calendar: quickCal)?.due?.month == 4,
+               "A slash date is day first, as written here: 3 April")
+        let isoDate = ReminderPlanner.parseDraft("File 2026-12-12 3pm", now: quickNow, calendar: quickCal)
+        assert(isoDate?.due?.year == 2026 && isoDate?.due?.month == 12 && isoDate?.due?.day == 12 && isoDate?.due?.hour == 15)
+        let ordinalDate = ReminderPlanner.parseDraft("Call the 12th", now: quickNow, calendar: quickCal)
+        assert(ordinalDate?.title == "Call" && ordinalDate?.due?.day == 12 && ordinalDate?.due?.month == 11)
+        let nextYear = ReminderPlanner.parseDraft("Trip 1 Jan", now: quickNow, calendar: quickCal)
+        assert(nextYear?.due?.year == 2027 && nextYear?.due?.month == 1 && nextYear?.due?.day == 1,
+               "A month and day already behind us means next year")
+        assert(ReminderPlanner.parseDraft("Version 1.2.3", now: quickNow, calendar: quickCal) == ReminderPlanner.Draft(title: "Version 1.2.3", due: nil),
+               "A version number is not a date")
+        assert(ReminderPlanner.parseDraft("Section 3-4", now: quickNow, calendar: quickCal) == ReminderPlanner.Draft(title: "Section 3-4", due: nil),
+               "A range is not a date")
+        // A joining word between the date and the time must not end the scan.
+        let spoken = ReminderPlanner.parseDraft("Send report tomorrow at 3pm", now: quickNow, calendar: quickCal)
+        assert(spoken?.title == "Send report" && spoken?.due?.day == 8 && spoken?.due?.hour == 15,
+               "“tomorrow at 3pm” is tomorrow, and “at” is not part of the title")
+        assert(ReminderPlanner.parseDraft("Call by 4pm", now: quickNow, calendar: quickCal)?.title == "Call", "“by” joins like “at”")
+        assert(ReminderPlanner.parseDraft("Renew on tomorrow", now: quickNow, calendar: quickCal)?.due?.day == 8, "“on” before a day is consumed too")
+        assert(ReminderPlanner.parseDraft("Standup @9am", now: quickNow, calendar: quickCal)?.due?.hour == 9, "An at-sign belongs to the time")
         assert(ReminderPlanner.parseDraft("  Send   it  tomorrow ", now: quickNow, calendar: quickCal)?.title == "Send it",
                "Runs of whitespace collapse and the trailing word is still read")
         if let tomorrow3 {
