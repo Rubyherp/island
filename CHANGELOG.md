@@ -9,6 +9,8 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+## [1.13.2] — 2026-11-08
+
 ### Added
 
 - **A run of days is one event.** "Lunch monday to friday" — or "monday-friday", "12 Dec to
