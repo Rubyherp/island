@@ -9,6 +9,8 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+## [1.13.3] — 2026-11-08
+
 ### Added
 
 - **Quick-add understands how people actually say a date.** "this friday", "this weekend",
