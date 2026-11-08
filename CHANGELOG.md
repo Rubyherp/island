@@ -9,7 +9,43 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+## [1.13.0] — 2026-11-08
+
 ### Added
+
+- **Sound output, picked from the notch.** The full panel's output control names the current
+  device and opens a four-device picker, with a gear that goes straight to Sound settings. The
+  device's own symbol tells headphones from speakers before you read the name.
+
+- **Playback that takes its colour from the cover.** The visualizer can tint itself with the
+  current album artwork. Grey, near-black and near-white covers are rejected so the appearance
+  accent stays in charge, and a vibrant one is lifted to read against the dark panel. On by
+  default, with a switch in Settings → Visualizer.
+
+- **A menu bar switch.** Settings → General can hide the Island icon without taking the panel
+  with it, for anyone who only ever opens it from the notch or the global shortcut.
+
+- **Links and colours in the clipboard.** A row that is a single `http`/`https` URL offers to
+  open it, and a row that is a hex colour draws that colour as a swatch with its normalised
+  value on hover. Both are read from the entry, never stored.
+
+- **A finished download opens, or leaves, from its row.** `arrow.up.forward.square` opens the
+  file in its own app and `airdrop` sends it on; both reuse the paths Reveal and the Shelf
+  already used, so a file that has moved reports itself instead of failing quietly.
+
+- **Clipboard pictures at full size, and out.** An image row gains an eye that opens the
+  picture in the same preview window the Shelf uses, and the row is draggable, so a screenshot
+  can go straight into Finder or Slack without being pasted first.
+
+- **Undo a ticked reminder.** Completing one from the notch now offers `Completed “…” · Undo`
+  in the Tasks header for five seconds. The tick only offers it when EventKit saved, so the
+  button never appears over a failure.
+
+- **Dates in quick-add.** Quick-add reads trailing date and time words — `today`, `tomorrow`,
+  `tonight`, `5pm`, `5 pm`, `14:30`, `5:30pm` — in either order, so "Send report tomorrow 3pm"
+  is a reminder called "Send report" due tomorrow at 15:00, with the due badge beside the
+  field saying so before you press Return. A bare number stays a quantity, an impossible time
+  stays in the title, and a day with no time leaves the hour unset.
 
 - **A Downloads section.** Files a browser is still writing into `~/Downloads` are listed while they
   are in flight — final name, a bar, bytes, and the rate and time left when the size is known — and
@@ -18,12 +54,14 @@ Earlier releases are documented in the commit log.
   `.download` package reports the size it was promised, and the compact notch carries the leading
   transfer's percentage when nothing louder is showing. No permission is involved: it is the user's
   own folder, read through the public filesystem.
+
 - **A first-run guide, and What's New after an update.** A fresh install opens four short pages: what
   Island is, the three ways to open the panel, every permission it can use with its live state and a
   button (all optional, none requested for you), and a checklist of which sections to keep in the
   strip. After that it only appears again when the version changes, with the release's highlights —
   once per version, never on a normal launch. **Welcome to Island** and **What's New** stay in the menu
   bar so both can be reread.
+
 - **The section gallery answers “which of these are on?”** A section Layout keeps in the strip is
   drawn in your appearance colour — a wash behind the tile, an accent icon, a filled dot in the
   top-right corner — while a section switched off in Layout goes quieter in plain white with a hollow
@@ -31,27 +69,32 @@ Earlier releases are documented in the commit log.
   tile keeps its icon above half-white, so no section looks like it failed to load. A hidden section
   is still listed and still opens; the current one keeps the stronger accent stroke, so “on” and
   “open” stay two different things.
+
 - **The bottom-left circle is yours to point at a section.** It still collapses the panel by
   default, but **Settings → General → Bottom-left button** turns it into a shortcut to any section in
   your order — clipboard, tasks, weather, whatever the next thing you reach for is. It takes the
   section's own icon, says its name on hover, and lights up while that section is on screen.
   A retired or unknown section falls back to collapse rather than drawing a dead button.
+
 - **Pictures in the clipboard.** An image on the pasteboard is now kept too: the PNG lives in
   `clipboard-images/` beside the history, the row shows a thumbnail and its pixel size, and
   clicking it puts a real PNG (and TIFF) back on the pasteboard so Paste works in Photos, Pages
   and Messages. The same picture twice is one row — dedupe is by SHA-256 of the bytes — and an
   image over 8 MB is skipped rather than saved. Deleting a row, clearing the history or letting an
   entry fall past the limit deletes its file, so the folder cannot grow without bound.
+
 - **A mixer circle in the panel chrome.** The right edge now carries three circles — pin, mixer,
   settings — with the mixer one sitting midway between them rather than clustered under the pin.
   It opens the Mixer section straight from the panel and lights up while that section is on screen,
   so the mixer is one click away without going through the gallery. The circle is a slot like the
   others (`CornerSlot.middleTrailing`), so its position, hit target and the guarantee that the three
   never overlap are asserted in `test.sh`.
+
 - `Tests/HUDTests.swift` and `scripts/test-hud.sh` cover the overlay: how a system-defined key
   event decodes, which events the tap swallows (a handled press **and** its release, so macOS 26
   cannot draw its stock bezel over ours), and every card's symbol, warning colour, duration and
   spoken label.
+
 - **Clipboard.** A Clipboard section keeps what you copy: newest first, pinned entries at the top,
   click a row to put it back on the pasteboard, pin, delete, or clear the lot. Forty unpinned
   entries are kept at a time, pinned ones never fall off, and the same text copied twice moves up
@@ -60,31 +103,38 @@ Earlier releases are documented in the commit log.
   public pasteboard counter and sent nowhere. `Tests/ClipboardTests.swift` covers the rules against
   a private pasteboard: trimming and capping, dedupe, pins surviving a re-copy, the limit, the
   round trip, and that nothing is recorded while it is off.
+
 - `Tests/AccessTests.swift` and `scripts/test-access.sh` pin the privacy-grant rules every service
   shares: how each EventKit status maps to a state (`writeOnly` and `restricted` are denials,
   because neither can be read), which action a button offers in each state, and that losing a
   grant clears the data loaded under it.
+
 - `Tests/ShelfTests.swift` and `scripts/test-shelf.sh` cover what the shelf keeps: duplicate drops
   collapse, a hard link or symlink to a file already shelved is the same file, web and mail links
   are refused, a selection is split into files still on disk plus a count of the missing, and
   stored paths round-trip with spaces and non-Latin names. The rules moved into `ShelfRules`.
+
 - `Tests/WeatherTests.swift` and `scripts/test-weather.sh` cover the Open-Meteo payloads: a full
   response, series of different lengths trimmed to the shortest, a missing or short chance-of-rain
   array, empty and mistyped responses, and geocoding that drops nameless and duplicate places.
   Decoding moved out of `WeatherClient` into `WeatherDecoding` so it can be tested without a request.
+
 - `Tests/MixerTests.swift` and `scripts/test-mixer.sh`: level clamping, the full-is-untouched
   invariant across the whole slider, tap selection, JSON persistence including fractional levels
   and corrupt data, and the rebuild decisions that tear an engine down when nothing needs it.
+
 - **A release path.** `build.sh` gained `ISLAND_BUILD_MODE=release`: a Developer ID signature, the
   hardened runtime with `Resources/Island.entitlements` (the Apple Events exception Music and
   Spotify control needs), and a timestamp — and it fails rather than quietly falling back to the
   local certificate. `scripts/notarize.sh` submits, waits, staples and asks Gatekeeper;
   `scripts/release.sh` uses both whenever a Developer ID is in the keychain. Setup in
   `docs/RELEASE.md`.
+
 - **`scripts/verify-signing.sh`** reports what macOS actually sees: validity, authority, hardened
   runtime, the designated requirement, entitlements, Gatekeeper verdict. It fails when grants are
   keyed to the binary hash instead of the certificate, which is the silent case where a rebuild
   loses Calendar, Reminders and Automation.
+
 - **Corner controls.** Four round buttons hang beside the expanded panel, one per corner, in a
   transparent margin the window reserves so the black shape keeps its width and the notch does not
   move. Top-left opens the section gallery — every tab at a readable size, in your order, whatever
@@ -92,21 +142,25 @@ Earlier releases are documented in the commit log.
   and open Settings, replacing those header buttons. Off in **Settings → General → Corner controls**
   restores the old header and the narrower window. Escaping closes the gallery before it collapses
   the panel.
+
 - **Reminders.** A Tasks tab reads incomplete Apple Reminders, puts today's tasks first, then
   older overdue and upcoming work, and lets you mark one complete from the notch. The list
   scrolls when there are more than three tasks. It never edits titles, due dates, or lists. The
   unified tab strip now migrates Tasks in beside Weather without reordering existing tabs.
+
 - **Weather.** A Weather tab shows current conditions, the next four hours, and a three-day
   forecast for a city chosen in Settings. The collapsed notch carries the current temperature
   unless a calendar countdown needs the space. Precipitation chances appear under the hourly and
   daily icons, Celsius/Fahrenheit, cached last reading, and Open-Meteo as the only data source —
   no location permission and no account.
+
 - **HUD pack.** Charging, on-battery, 20%/10% low-battery, and Bluetooth connect/disconnect
   overlays join volume, mute, and brightness. Bluetooth route changes collapse into one HUD
   instead of also posting a “Sound output changed” card, and a handled key's release is consumed
   so macOS 26 cannot draw its stock bezel from it. Battery and Bluetooth need no extra permission;
   Focus mode is deliberately not included because macOS gates it behind Full Disk Access or
   private DND APIs.
+
 - **Calendar.** A read-only Calendar tab lists the next three events with their calendar colours,
   a countdown appears in the notch when an event is within the hour, and the hover preview shows
   the next event. Clicking an event opens that exact occurrence in Calendar; a configurable lead
@@ -115,11 +169,14 @@ Earlier releases are documented in the commit log.
   runs. Duplicate invites collapse to one row, birthdays start hidden, and every calendar has a
   toggle in Settings. Calendar joins the tab strip between Music and Shelf; an existing tab order
   keeps its other tabs exactly where they were.
+
 - **Open at login.** Settings → General → STARTUP writes a login item for this Mac, repaired at
   launch if the app has moved. Removable from System Settings → General → Login Items.
+
 - `scripts/release.sh` bumps the version everywhere it lives (`version.env`, the bundle, the
   README badge), promotes this changelog section, then runs both test suites and a build before
   optionally committing and tagging.
+
 - **Mixer.** A Mixer section lists the apps making sound, one row each: icon, name, a track with a
   round knob, and the level, with every column aligned so the faders line up down the list. A reset
   arrow appears on any row that is off 100%, and the notch shows a small fader glyph while a level
@@ -128,43 +185,24 @@ Earlier releases are documented in the commit log.
   driver or background service. Levels are remembered per app and reapplied when the app plays
   again. Needs macOS 14.4.
 
-### Fixed
-
-- The section gallery stopped at two rows once Clipboard made nine sections: the ninth tile and
-  Arrange sat below the body with no way to reach them. It now scrolls, with the system's overlay
-  scroller for a hint, and the wheel over the gallery no longer falls through to the volume
-  gesture. The rows-vs-body arithmetic lives in `CornerLayout` so a future section that overflows
-  is a test failure rather than a clipped tile.
-- The shelf could list one document twice when it was dropped twice through different names —
-  a symlink, a hard link, or a differently-capitalised path — and deleting one row left the other
-  pointing at a file that still existed. Files are now matched by identity, not by path alone.
-- The Mixer's `hasLevels` never changed after launch, so lowering an app did not put the fader
-  glyph in the compact notch until the next relaunch. It is now published with the rest of the
-  mixer's state.
-- Level bookkeeping moved into `MixerLevels`, so "full is no entry" is one rule in one place:
-  storage and the engine can no longer disagree about when an app is tapped.
-
 ### Changed
 
 - The media-key tap's press/release bookkeeping moved into `MediaKeyTracker` and its event decode
   into `MediaKeyDecoder`, so the rule that stops a duplicate bezel can be asserted without an
   event tap.
+
 - Calendar and Reminders shared two copies of the same access state machine; they now share one
   (`AccessRules`) and a single `AccessState`. Behaviour is unchanged, except that a grant lost
   while Island is running clears the panel's data through the same rule for both.
+
 - Installing no longer tells you to re-sign ad-hoc; that was undoing the stable identity and
   resetting permission grants on every rebuild.
+
 - The Settings footer and the bundle now share one version source (`version.env`), so a release
   cannot leave the app reporting an older version than the build.
+
 - The SYSTEM HUD card now distinguishes a permission that was never granted from one that a
   rebuild invalidated, instead of showing "Not granted" over a switch that is still on.
-
-### Removed
-
-- **Space.** The Space tab is gone, and the quick note it held goes with it. Keep Awake stays: its
-  coffee-cup control in the strip is unchanged, as is the cup beside the notch while it runs.
-
-### Changed
 
 - **Layout reorders by dragging.** The quick-control list and the tab list in **Settings → Layout**
   no longer carry up and down arrows: each row has a handle, and the row follows the pointer and
@@ -175,14 +213,31 @@ Earlier releases are documented in the commit log.
 
 ### Fixed
 
+- The section gallery stopped at two rows once Clipboard made nine sections: the ninth tile and
+  Arrange sat below the body with no way to reach them. It now scrolls, with the system's overlay
+  scroller for a hint, and the wheel over the gallery no longer falls through to the volume
+  gesture. The rows-vs-body arithmetic lives in `CornerLayout` so a future section that overflows
+  is a test failure rather than a clipped tile.
+
+- The shelf could list one document twice when it was dropped twice through different names —
+  a symlink, a hard link, or a differently-capitalised path — and deleting one row left the other
+  pointing at a file that still existed. Files are now matched by identity, not by path alone.
+
+- The Mixer's `hasLevels` never changed after launch, so lowering an app did not put the fader
+  glyph in the compact notch until the next relaunch. It is now published with the rest of the
+  mixer's state.
+
+- Level bookkeeping moved into `MixerLevels`, so "full is no entry" is one rule in one place:
+  storage and the engine can no longer disagree about when an app is tapped.
+
 - **The wheel over a mixer row trims that channel.** Scrolling while the pointer is on a row moves
   that app's level — two points a notch, four at most per event, finer on a trackpad — instead of
   moving the system volume. Between rows the list keeps the scroll, and the master volume is only
   ever the wheel's business in the Music section.
+
 - **The mixer circle toggles.** Pressing it while the Mixer is already on screen returns to the
   section you left it from, so a highlighted button is never a dead one. The bottom-left shortcut
   behaves the same way.
-### Fixed
 
 - **The closing delay was ignored whenever the panel was opened by a click.** Every click path — the
   compact activity, the preview's expand button, "Open full panel", a shelf drop — went through
@@ -191,6 +246,11 @@ Earlier releases are documented in the commit log.
   depends on why the panel opened: a click waits only for the open animation and then the configured
   delay governs; a show from the menu bar or a reopen keeps its floor so the panel cannot appear and
   vanish before the pointer reaches it. (`PanelHold.afterShow(grace:motion:)`, asserted.)
+
+### Removed
+
+- **Space.** The Space tab is gone, and the quick note it held goes with it. Keep Awake stays: its
+  coffee-cup control in the strip is unchanged, as is the cup beside the notch while it runs.
 
 ## [1.12.0] — 2026-11-01
 

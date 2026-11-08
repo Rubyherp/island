@@ -381,11 +381,12 @@ enum OnboardingPlan {
 /// `release.sh` bumps the number, and this list is the part a person reads.
 enum WhatsNew {
     static let notes = [
-        "**Downloads** — transfers still in flight in ~/Downloads, with bytes, rate and time left. Rows clear themselves when the file lands.",
-        "**A mixer circle** in the panel chrome, and the bottom-left one can now open any section you choose.",
-        "**Dragging to reorder** in Settings → Layout, instead of nudging rows with arrows.",
-        "**The section gallery** answers which sections are on: your accent for on, plain white for off.",
-        "**Pictures in the clipboard**, deduped by their bytes, and per-app volume that trims the row your wheel is over.",
+        "**Dates in quick-add** — type “Send report tomorrow 3pm” and the due badge appears before you press Return.",
+        "**Undo a ticked task** — the Tasks header offers five seconds of Undo, so a misclick is one click back.",
+        "**A sound-output picker in the notch**, naming the current device, with a gear straight to Sound settings.",
+        "**A clipboard that does more** — open a link, see a hex colour, Quick Look a picture or drag it out.",
+        "**Finished downloads open or leave** — the file's own app, AirDrop, the Shelf, or Finder, from the row.",
+        "**Colour that follows the music** — the visualizer can tint itself with the current album cover.",
     ]
 }
 
