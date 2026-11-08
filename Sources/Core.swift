@@ -956,9 +956,10 @@ enum ReminderPlanner {
         return String(trimmed.prefix(160))
     }
 
-    /// When the panel should stop offering "tonight": past this hour there is no evening
-    /// left to push a task into.
-    static let eveningCutoffMinutes = 19 * 60 + 30
+    /// When "tonight" stops meaning tonight: the hour it points at. Past 20:00 there is no
+    /// 20:00 left to push a task into, so the word rolls to tomorrow's evening — but at 19:31
+    /// it still means tonight, which a half-hour-early cutoff was getting wrong.
+    static let eveningCutoffMinutes = 20 * 60
 
     private static func minutesIntoDay(_ date: Date, calendar: Calendar) -> Int {
         let parts = calendar.dateComponents([.hour, .minute], from: date)

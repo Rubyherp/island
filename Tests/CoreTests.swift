@@ -807,6 +807,19 @@ struct CoreTests {
         let stillTonight = ReminderPlanner.parseDraft("Wash up tonight 11pm", now: lateEvening, calendar: quickCal)
         assert(stillTonight?.due?.day == 7 && stillTonight?.due?.hour == 23,
                "A time written with tonight decides for itself")
+        // The cutoff is the hour "tonight" points at, not half an hour before it: at 19:31 the
+        // evening is still ahead, and pushing the task to tomorrow loses it.
+        let earlyEvening = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 19, minute: 31))!
+        let earlyTonight = ReminderPlanner.parseDraft("Wash up tonight", now: earlyEvening, calendar: quickCal)
+        let earlyPick = ReminderPlanner.Snooze.tonight.due(now: earlyEvening, calendar: quickCal)
+        assert(earlyTonight?.due?.day == 7 && earlyTonight?.due?.hour == 20,
+               "At 19:31 tonight is still tonight")
+        assert(earlyPick.day == 7 && earlyPick.hour == 20,
+               "And the menu offers the same evening it names")
+        let justPast = quickCal.date(from: DateComponents(year: 2026, month: 11, day: 7, hour: 20, minute: 10))!
+        let goneTonight = ReminderPlanner.parseDraft("Wash up tonight", now: justPast, calendar: quickCal)
+        assert(goneTonight?.due?.day == 8 && goneTonight?.due?.hour == 20,
+               "Once 20:00 has gone, tonight is tomorrow's evening")
         let tomorrowMorningEvent = CalendarEventSnapshot(
             id: "tomorrow", title: "Standup",
             start: quickCal.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 9, minute: 0))!,
