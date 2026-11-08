@@ -33,8 +33,9 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 - **What's next, without opening Calendar.** The next three events in the panel, a countdown
   beside the notch when a meeting is within the hour, and the next event in the hover preview.
   A nudge before it starts at your chosen lead time, with a Join button when the event carries a
-  meeting link.
-  Read-only, and only if you grant access.
+  meeting link — and a plus in the Calendar header that takes a new event in one line, and won't
+  take it on the wrong day.
+  Only if you grant access.
 - **The sky, without opening Weather.** Current conditions, the next four hours, and a three-day
   forecast for a city you choose. The compact notch shows the temperature when it is idle, and
   calendar countdowns take priority. Celsius or Fahrenheit, cached for when you go offline.
@@ -63,7 +64,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | System HUD | Volume, mute, brightness, battery, and Bluetooth draw Island's own overlay instead of the stock bezel. Volume, mute, and brightness keys need Accessibility; battery and Bluetooth do not. Brightness applies to the built-in display. |
 | Activity cards | Temporary cards for charging when Island HUDs are off, audio output changes, completed focus sessions, and meetings at your chosen lead time. |
 | Focus | Three editable timer presets, pause/resume, completion sounds, and saved timer state. Music and timer indicators can appear together. |
-| Calendar | Read-only view of the next three events with calendar colours, a countdown in the notch for events within the hour, and the next event in the hover preview. Click an event to open that exact occurrence in Calendar; a configurable meeting alert can join a link when one exists. Birthdays start hidden; every calendar has a toggle. |
+| Calendar | The next three events with calendar colours, a countdown in the notch for events within the hour, and the next event in the hover preview — plus a one-line field in the header that creates an event, ranges included. Click an event to open that exact occurrence in Calendar; a configurable meeting alert can join a link when one exists. Birthdays start hidden; every calendar has a toggle. |
 | Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, precipitation chances, °C/°F, and a cached last reading when offline. |
 | Reminders | The next incomplete tasks with today's tasks first, then older overdue work and upcoming or undated tasks. The list scrolls when there are more than three. Add one from the panel — trailing words become its due date: `tomorrow`, `tonight`, `friday`, `wednesday at 3pm`, `12 Dec`, `12/12` or `2026-12-12` — and one click ticks a task off, with five seconds of Undo if it was the wrong one. A clock on any row pushes it to In 2 hours, Tonight, Tomorrow morning or Next week — or clears its date. Island never edits an existing title or list beyond the date you ask it to write, and never completes anything you did not click. |
 | File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
