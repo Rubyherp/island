@@ -749,15 +749,33 @@ enum CalendarPlanner {
     static func draftLabel(_ draft: CalendarDraft, now: Date, calendar: Calendar = .current) -> String {
         guard let date = calendar.date(from: draft.start) else { return "" }
         if let end = draft.end, let endDate = calendar.date(from: end) {
+            // A run of days names both ends, because "Mon 9 Nov" alone would hide the Friday.
+            if draft.allDay, let lastDay = calendar.date(byAdding: .day, value: -1, to: endDate),
+               calendar.startOfDay(for: lastDay) > calendar.startOfDay(for: date) {
+                return "\(dayText(date, calendar: calendar)) – \(dayText(lastDay, calendar: calendar)) · all day"
+            }
             // A range says the day and both ends; the start time is in the range already.
             let day = ReminderPlanner.dueLabel(
                 for: ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: false),
                 now: now, calendar: calendar)
+            if calendar.startOfDay(for: endDate) > calendar.startOfDay(for: date) {
+                return "\(dayText(date, calendar: calendar)) \(ReminderPlanner.timeText(date)) – \(dayText(endDate, calendar: calendar)) \(ReminderPlanner.timeText(endDate))"
+            }
             return "\(day) \(ReminderPlanner.timeText(date))–\(ReminderPlanner.timeText(endDate))"
         }
         let parts = ReminderSnapshot(id: "", title: draft.title, due: date, hasTime: !draft.allDay)
         let label = ReminderPlanner.dueLabel(for: parts, now: now, calendar: calendar)
         return draft.allDay ? "\(label) · all day" : label
+    }
+
+    /// "Mon 9 Nov" — short enough for a badge, and it never says "Tomorrow" for the far end
+    /// of a span, which would read as two different days.
+    static func dayText(_ date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEE d MMM"
+        return formatter.string(from: date)
     }
 
     /// Human wording for the panel and activity card; "Tomorrow" beats "in 18h" for a 9am event.
@@ -1091,6 +1109,15 @@ enum ReminderPlanner {
         }
     }
 
+    /// Words and marks that join the two ends of a range. Between two days they make a span
+    /// ("monday to friday"); between two times, a `WrittenRange`.
+    private static func isRangeJoin(_ token: String) -> Bool {
+        switch cleaned(token).lowercased() {
+        case "to", "until", "till", "til", "through", "thru", "-", "–", "—", "→": return true
+        default: return false
+        }
+    }
+
     /// A "13:00 to 15:00" written anywhere near the end, and the words it occupies.
     private struct WrittenRange {
         let start: ClockTime
@@ -1134,23 +1161,45 @@ enum ReminderPlanner {
 
         var clock = range?.start
         var target: DayTarget?
+        var spanStart: DayTarget?
+        var joined = false
         var consumed = false
 
         // Walk the tail until it stops teaching anything: a time, a date, a weekday, a
-        // relative phrase, or a joining word between them.
+        // relative phrase, or a joining word between them. A day on both sides of a joining
+        // word is a span — "monday to friday", "12 Dec to 15 Dec" — so a run of days is one
+        // line rather than two dates that contradict each other.
         while let last = words.last {
             let token = cleaned(last)
+            if target == nil, let span = inTokenDaySpan(token) {
+                spanStart = span.start
+                target = span.end
+                words.removeLast()
+                consumed = true
+                continue
+            }
             if let parsed = ClockTime(token) {
                 if clock == nil { clock = parsed; words.removeLast(); consumed = true; continue }
                 break
             }
-            if target == nil, let found = trailingDay(words, now: now, calendar: calendar) {
-                target = found.target
-                words.removeLast(found.tokens)
-                consumed = true
-                continue
+            if let found = trailingDay(words, now: now, calendar: calendar) {
+                if target == nil {
+                    target = found.target
+                    words.removeLast(found.tokens)
+                    consumed = true
+                    joined = false
+                    continue
+                }
+                if spanStart == nil, joined {
+                    spanStart = found.target
+                    words.removeLast(found.tokens)
+                    joined = false
+                    continue
+                }
+                break
             }
-            if consumed, isConnector(token) {
+            if consumed, isConnector(token) || isRangeJoin(token) {
+                joined = isRangeJoin(token)
                 words.removeLast()
                 continue
             }
@@ -1179,7 +1228,8 @@ enum ReminderPlanner {
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:·—-"))
         guard let normalized = normalizedTitle(title) else { return nil }
 
-        guard var resolved = resolve(target, clock: clock, now: now, calendar: calendar) else { return nil }
+        // A span starts at the day written first, which the backward walk reads last.
+        guard var resolved = resolve(spanStart ?? target, clock: clock, now: now, calendar: calendar) else { return nil }
         if let clock {
             resolved.hour = clock.hour
             resolved.minute = clock.minute
@@ -1190,7 +1240,39 @@ enum ReminderPlanner {
         // start, in which case it crosses midnight. An end equal to the start is no range at
         // all: the caller's default duration is more honest than a zero-length event.
         var endComponents: DateComponents?
-        if let range, let startDate = calendar.date(from: resolved) {
+        if let spanStart, let target, let startDate = calendar.date(from: resolved) {
+            // A span runs from the first day to the last one. Its end is resolved against the
+            // start, not against today: "friday to monday" means the Monday after that Friday,
+            // and "12 Dec to 15 Dec" keeps its year.
+            let startDay = calendar.startOfDay(for: startDate)
+            let lastDay = resolve(target, clock: nil, now: startDay, calendar: calendar)
+                .flatMap { calendar.date(from: $0) }
+                .map { calendar.startOfDay(for: $0) }
+            if let lastDay, lastDay > startDay {
+                if let range {
+                    // Times on both ends: "monday 13:00 to friday 15:00".
+                    var parts = calendar.dateComponents([.year, .month, .day], from: lastDay)
+                    parts.hour = range.end.hour
+                    parts.minute = range.end.minute
+                    parts.second = 0
+                    if let endDate = calendar.date(from: parts), endDate > startDate { endComponents = parts }
+                } else if let clock {
+                    // A time on the start only: the span runs to that time on the last day.
+                    var parts = calendar.dateComponents([.year, .month, .day], from: lastDay)
+                    parts.hour = clock.hour
+                    parts.minute = clock.minute
+                    parts.second = 0
+                    if let endDate = calendar.date(from: parts), endDate > startDate { endComponents = parts }
+                } else if let exclusive = calendar.date(byAdding: .day, value: 1, to: lastDay) {
+                    // All day: EventKit wants an exclusive end, the day after the last one.
+                    var parts = calendar.dateComponents([.year, .month, .day], from: exclusive)
+                    parts.hour = 0
+                    parts.minute = 0
+                    parts.second = 0
+                    endComponents = parts
+                }
+            }
+        } else if let range, let startDate = calendar.date(from: resolved) {
             var end = calendar.dateComponents([.year, .month, .day], from: startDate)
             end.hour = range.end.hour
             end.minute = range.end.minute
@@ -1315,6 +1397,19 @@ enum ReminderPlanner {
             year = written < 100 ? 2000 + written : written
         }
         return .fixed(year: year, month: month, day: day)
+    }
+
+    /// A span written as one word: "monday-friday", "mon–fri". Only weekdays, because a dash
+    /// between two numbers is a date ("2026-12-12") or a range of numbers ("Section 3-4").
+    private static func inTokenDaySpan(_ token: String) -> (start: DayTarget, end: DayTarget)? {
+        for dash in ["-", "–", "—"] where token.contains(dash) {
+            let sides = token.components(separatedBy: dash).map { $0.lowercased() }
+            guard sides.count == 2,
+                  let start = weekdayNumbers[sides[0]],
+                  let end = weekdayNumbers[sides[1]] else { continue }
+            return (.weekday(start, skipThisWeek: false), .weekday(end, skipThisWeek: false))
+        }
+        return nil
     }
 
     /// "12th", "1st", "23rd".

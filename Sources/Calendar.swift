@@ -56,7 +56,8 @@ final class CalendarStore: ObservableObject {
         event.isAllDay = draft.allDay
         event.startDate = start
         event.endDate = draft.allDay
-            ? (Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start)
+            ? (draft.end.flatMap { Calendar.current.date(from: $0) }
+               ?? Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start)
             : (draft.end.flatMap { Calendar.current.date(from: $0) }
                ?? start.addingTimeInterval(CalendarPlanner.defaultEventMinutes * 60))
         do {

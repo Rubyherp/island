@@ -9,6 +9,15 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+### Added
+
+- **A run of days is one event.** "Lunch monday to friday" — or "monday-friday", "12 Dec to
+  15 Dec", "Trip friday to monday" — creates one all-day event from the first day to the last,
+  and the badge names both ends before Return. A time written alongside runs to that time on the
+  last day, and a time range keeps both ends: "monday to thursday 13:00 to 15:00". Two days with
+  no joining word between them still contradict each other and stay a title, and a task takes a
+  span's first day — a task cannot run for five.
+
 ## [1.13.1] — 2026-11-08
 
 ### Added
