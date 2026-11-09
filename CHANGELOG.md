@@ -11,6 +11,15 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **A screenshot can be copied from the Shots section.** The button beside the eye copies the
+  picture itself — PNG for fidelity, TIFF for the apps that still ask for it — so it pastes into a
+  message or a document as an image rather than as a file path. The button ticks for a moment,
+  because a copy is otherwise silent.
+
+## [1.13.4] — 2026-11-08
+
+### Added
+
 - **A section for what you just captured.** The **Shots** tab lists the screenshots macOS saved —
   newest first, twenty-four of them, with the time, pixel size and file size — and one click opens
   the picture, the eye opens Quick Look, and the row drags out like a file. It reads the folder

@@ -71,6 +71,22 @@ final class ScreenshotStore: ObservableObject {
         NSWorkspace.shared.open(item.url)
     }
 
+    /// Puts the picture itself on the pasteboard, not its path: what you get when you paste into
+    /// a message is the picture, which is what a screenshot is for. PNG for fidelity and TIFF for
+    /// the apps that only ask for that, from one decode so any format macOS saved copies the same.
+    @discardableResult
+    func copy(_ item: ScreenshotItem) -> Bool {
+        guard let image = NSImage(contentsOf: item.url),
+              let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return false }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setData(png, forType: .png)
+        pasteboard.setData(tiff, forType: .tiff)
+        return true
+    }
+
     // MARK: - Reading
 
     private func watch() {
