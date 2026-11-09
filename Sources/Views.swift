@@ -1412,6 +1412,7 @@ struct ScreenshotsTabView: View {
     var onPreview: ((URL) -> Void)? = nil
 
     @State private var hovered: String?
+    @State private var copied: String?
 
     private var shortFolder: String {
         let path = store.folder.path
@@ -1517,6 +1518,14 @@ struct ScreenshotsTabView: View {
                 Text(detail(item)).font(.system(size: 8)).foregroundStyle(.gray).lineLimit(1)
             }
             Spacer(minLength: 0)
+            Button { copyItem(item) } label: {
+                Image(systemName: copied == item.id ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(copied == item.id ? tint : Color.gray)
+                    .frame(width: 18, height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Copy screenshot").accessibilityLabel("Copy screenshot")
             Button { onPreview?(item.url) } label: {
                 Image(systemName: "eye").font(.system(size: 9.5, weight: .semibold))
                     .frame(width: 18, height: 18).contentShape(Rectangle())
@@ -1535,9 +1544,19 @@ struct ScreenshotsTabView: View {
         }
         .modifier(ClipboardImageDrag(url: item.url))
         .help("Open \(item.id)")
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("\(stamp), \(detail(item))")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { store.open(item) }
+    }
+
+    /// A copy is silent by nature, so the button says it happened: a tick for a moment, then back.
+    private func copyItem(_ item: ScreenshotItem) {
+        guard store.copy(item) else { return }
+        copied = item.id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if copied == item.id { copied = nil }
+        }
     }
 }
