@@ -11,6 +11,12 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **An island on every display.** A second monitor now keeps the same pill along its top; touching
+  it hands the panel to that screen, and the display you left keeps its own pill. The pill is the
+  same widget — artwork, timer, calendar, weather, downloads, mixer — because the wings were
+  extracted once and both surfaces draw them. Volume overlays appear on the display under the
+  pointer; brightness stays on the built-in panel, which is the only screen those keys can change.
+
 - **A screenshot can be copied from the Shots section.** The button beside the eye copies the
   picture itself — PNG for fidelity, TIFF for the apps that still ask for it — so it pastes into a
   message or a document as an image rather than as a file path. The button ticks for a moment,

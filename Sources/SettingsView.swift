@@ -245,12 +245,17 @@ struct SettingsView: View {
                     Picker("Accent color", selection: $prefs.accent) { ForEach(["Mint", "Lilac", "Sky", "Peach", "Cozy Cat", "Midnight Aurora"], id: \.self) { Text($0) } }.labelsHidden().frame(width: 140)
                 }
                 Divider()
-                row("Display", detail: "Choose where Island lives.") {
+                row("Display", detail: "Where the panel opens. Using another display's island moves it there until you come back.") {
                     Picker("Display", selection: $prefs.screenID) {
                         Text("Automatic").tag("auto")
                         ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(AppDelegate.id($0)) }
                     }.labelsHidden().frame(width: 150)
                 }
+                Divider()
+                toggle("An island on every display", detail: NSScreen.screens.count > 1
+                    ? "Every other screen keeps a pill that opens the panel there. Brightness overlays stay on the built-in screen; volume follows the pointer."
+                    : "Every other screen keeps a pill that opens the panel there. Only one display is connected, so this does nothing yet.",
+                       value: $prefs.islandsOnEveryDisplay)
                 Divider()
                 toggle("Battery percentage", detail: "Show charge status in the expanded panel.", value: $prefs.showBattery)
                 Divider()

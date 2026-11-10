@@ -61,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let prefs = Preferences()
     lazy var model = IslandState(prefs: prefs)
     var panel: IslandPanel!
+    /// The display hosting the live panel. Starts at the preference and moves when you use another
+    /// display's island, so "the display I picked" is a starting point rather than a cage.
+    var activeScreenID: String?
+    var mirrors: [String: MirrorSurface] = [:]
     let activityPresenter = ActivityPresenter()
     let hudPresenter = HudPresenter()
     let keyTap = MediaKeyTap()
@@ -84,10 +88,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var subscriptions = Set<AnyCancellable>()
     let bodyHeight: CGFloat = 240
     var screen: NSScreen? {
+        if let active = activeScreenID, let hosted = NSScreen.screens.first(where: { Self.id($0) == active }) { return hosted }
         if let selected = NSScreen.screens.first(where: { Self.id($0) == prefs.screenID }) { return selected }
         return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first
     }
     static func id(_ screen: NSScreen) -> String { (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "auto" }
+    static func number(_ screen: NSScreen) -> CGDirectDisplayID {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+    static func isBuiltIn(_ screen: NSScreen) -> Bool { CGDisplayIsBuiltin(number(screen)) != 0 }
+    static func info(_ screen: NSScreen) -> ScreenInfo {
+        ScreenInfo(id: id(screen), frame: screen.frame, safeTop: screen.safeAreaInsets.top,
+                   name: screen.localizedName, builtIn: isBuiltIn(screen))
+    }
+    var builtInScreenID: String? { NSScreen.screens.first(where: Self.isBuiltIn).map(Self.id) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Reopening a second copy should reveal the running app, not create overlapping islands.
@@ -149,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onSettings = { [weak self] in self?.settings() }
         model.onHUD = { [weak self] kind in
             guard let self else { return }
-            self.hudPresenter.show(kind, below: self.visibleFrame(presentation: self.model.presentation), color: self.prefs.color,
+            self.hudPresenter.show(kind, below: self.hudAnchor(for: kind), color: self.prefs.color,
                                    motion: self.prefs.motionDuration == 0 ? 0 : 0.18)
         }
         keyTap.handle = { [weak self] action in self?.handleSystemKey(action) ?? false }
@@ -304,6 +318,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.trackPointer() }
             .store(in: &subscriptions)
     }
+    /// One pill per display that is not hosting the panel. They are deliberately inert beyond
+    /// "open here": the panel itself never exists twice, so there is never a second island whose
+    /// expanded state has to be kept in step with this one.
+    func syncMirrors() {
+        let screens = NSScreen.screens.map(Self.info)
+        let active = screen.map(Self.id) ?? ""
+        let wanted = prefs.islandsOnEveryDisplay ? IslandSurfaces.mirrors(active: active, screens: screens) : []
+        for (id, mirror) in mirrors where !wanted.contains(id) {
+            mirror.panel.orderOut(nil)
+            mirrors.removeValue(forKey: id)
+        }
+        for id in wanted {
+            guard let host = NSScreen.screens.first(where: { Self.id($0) == id }) else { continue }
+            let placement = IslandSurfaces.placement(Self.info(host), restingWidth: Self.restingWidth(for: host))
+            if let existing = mirrors[id], existing.placement == placement {
+                existing.panel.orderFrontRegardless()
+                continue
+            }
+            mirrors[id]?.panel.orderOut(nil)
+            mirrors[id] = makeMirror(placement: placement, screenID: id)
+        }
+    }
+
+    func makeMirror(placement: IslandPlacement, screenID: String) -> MirrorSurface {
+        let pill = placement.pill
+        let stage = pill.insetBy(dx: -16, dy: -16)
+        let panel = IslandPanel(contentRect: stage, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.acceptsMouseMovedEvents = true
+        panel.hitTestScreenRect = { pill.insetBy(dx: -10, dy: -10) }
+        panel.pillScreenRect = { pill }
+        panel.isFullContentVisible = { false }
+        let host = MirrorHostingView(rootView: MirrorIslandView(model: model, prefs: prefs, placement: placement,
+                                                              onOpen: { [weak self] in self?.adopt(screenID: screenID) }))
+        host.sizingOptions = []
+        host.wantsLayer = true
+        host.frame = NSRect(origin: .zero, size: stage.size)
+        host.autoresizingMask = [.width, .height]
+        panel.contentView = host
+        panel.setFrame(stage, display: true)
+        panel.orderFrontRegardless()
+        return MirrorSurface(panel: panel, placement: placement)
+    }
+
+    /// Hand the panel to another display. The island you touched becomes the real one; every other
+    /// display keeps a pill, including the one it left.
+    func adopt(screenID: String, full: Bool = true) {
+        if screenID != (screen.map(Self.id) ?? "") {
+            activeScreenID = screenID
+            configureScreen(animated: false)
+            syncMirrors()
+        }
+        showUntil = Date().addingTimeInterval(PanelHold.afterShow(grace: false, motion: prefs.motionDuration))
+        setPresentation(full ? .full : .preview)
+        panel.orderFrontRegardless()
+        if full { panel.makeKey() }
+        trackPointer()
+    }
+
     func configureScreen(animated: Bool = false) {
         guard let screen, panel != nil else { return }
         let inset = max(30, screen.safeAreaInsets.top)
@@ -327,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
         model.contentVisible = model.expanded
         activityPresenter.position(below: visibleFrame(presentation: model.presentation))
+        syncMirrors()
     }
     /// Resizes the transparent NSPanel and flushes NSHostingView layout with CoreAnimation
     /// actions disabled so a subsequent SwiftUI `withAnimation` never animates the window bounds.
@@ -659,6 +739,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .brightnessDown: return prefs.hudBrightness && model.stepBrightness(up: false)
         }
     }
+    /// Where an overlay hangs from: the island on this display when it is this display, otherwise
+    /// the pill on the display the key belongs to.
+    func hudAnchor(for kind: HUDKind) -> NSRect {
+        var brightness = false
+        if case .brightness = kind { brightness = true }
+        let screens = NSScreen.screens.map(Self.info)
+        let target = IslandSurfaces.hudScreen(point: NSEvent.mouseLocation, screens: screens,
+                                              builtIn: builtInScreenID, brightness: brightness)
+        guard let target, target != (screen.map(Self.id) ?? ""),
+              let host = NSScreen.screens.first(where: { Self.id($0) == target }) else {
+            return visibleFrame(presentation: model.presentation)
+        }
+        return IslandSurfaces.placement(Self.info(host), restingWidth: Self.restingWidth(for: host)).pill
+    }
+
     @objc func show() { presentPanel(grace: true) }
     /// `grace` is for a show the pointer did not ask for by touching the notch —
     /// the menu bar, a reopen, a global shortcut. Those need a floor; a click
@@ -733,4 +828,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
     func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); globalHotKey.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerWork?.cancel(); if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }; if let monitor { NSEvent.removeMonitor(monitor) } }
+}
+
+/// A pill on a display the panel is not on, and the geometry it was built for.
+struct MirrorSurface {
+    let panel: IslandPanel
+    let placement: IslandPlacement
+}
+
+/// `IslandHostingView` narrows hit testing to the island's own rect; a mirror needs the same
+/// treatment so the transparent stage around it stays click-through.
+final class MirrorHostingView: NSHostingView<MirrorIslandView> {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let mouse = NSEvent.mouseLocation
+        if let panel = window as? IslandPanel, let rect = panel.hitTestScreenRect?(), !rect.contains(mouse) { return nil }
+        return super.hitTest(point)
+    }
 }

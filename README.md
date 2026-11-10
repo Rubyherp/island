@@ -312,6 +312,7 @@ the Mac.
 ./scripts/test-access.sh
 ./scripts/test-hud.sh
 ./scripts/test-updates.sh
+./scripts/test-surfaces.sh
 ./scripts/test-clipboard.sh
 ./scripts/test-clipboard-images.sh
 ./scripts/test-downloads.sh
