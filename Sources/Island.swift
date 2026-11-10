@@ -38,6 +38,12 @@ final class GlobalHotKey {
 @main
 struct IslandMain {
     static func main() {
+        // `Island --version` prints the identity the menu shows, so an installed build can be
+        // checked from a shell instead of by eye.
+        if CommandLine.arguments.contains("--version") {
+            print(AppInfo.identity)
+            exit(0)
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -194,6 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "capsule.inset.filled", accessibilityDescription: "Island")
         let menu = NSMenu()
+        // The build you are actually running, before any of the things you can do with it.
+        let identity = menu.addItem(withTitle: "Island \(AppInfo.identity)", action: nil, keyEquivalent: "")
+        identity.isEnabled = false
+        menu.addItem(.separator())
         let entries: [(String, Selector, String)] = [
             ("Show Island", #selector(show), ""), ("Show Preview", #selector(showPreview), ""), ("Pin / unpin Island", #selector(pin), ""),
             ("Settings…", #selector(settings), ","), ("Welcome to Island", #selector(showWelcome), ""),

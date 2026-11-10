@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # One source of truth for the version: version.env, bumped by scripts/release.sh.
 source ./version.env
+# The identity line is only useful if it can name the exact commit. A dirty tree is called out,
+# so a build that is not what was committed never claims to be.
+ISLAND_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [[ -n "$(git status --porcelain 2>/dev/null | head -1)" ]]; then ISLAND_COMMIT="${ISLAND_COMMIT}-dirty"; fi
 
 # Two ways to build.
 #
@@ -73,6 +77,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>Island</string>
 <key>CFBundleVersion</key><string>${ISLAND_BUILD}</string>
 <key>CFBundleShortVersionString</key><string>${ISLAND_VERSION}</string>
+<key>IslandCommit</key><string>${ISLAND_COMMIT}</string>
 <key>CFBundleIconFile</key><string>Island</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>

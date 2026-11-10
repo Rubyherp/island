@@ -108,7 +108,8 @@ struct SettingsView: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 5) {
-                Text("ISLAND \(AppInfo.version)").font(.system(size: 9, weight: .semibold)).tracking(1.6)
+                Text("ISLAND \(AppInfo.identity)").font(.system(size: 9, weight: .semibold)).tracking(1.6)
+                    .lineLimit(1).minimumScaleFactor(0.75)
                 Text("Local. Quiet. Yours.").font(.system(size: 10))
             }.foregroundStyle(.secondary).padding(.horizontal, 22).padding(.bottom, 20)
         }.frame(width: 222).frame(maxHeight: .infinity)
