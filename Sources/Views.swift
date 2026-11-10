@@ -543,12 +543,18 @@ struct IslandView: View {
                 HStack(spacing: 8) {
                     Button { model.toggleTimer() } label: {
                         Label(model.session.running ? "Pause" : "Start", systemImage: model.session.running ? "pause.fill" : "play.fill")
-                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 18).padding(.vertical, 8).background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
                     }.buttonStyle(.plain)
                     if model.session.remaining == 0 && !model.session.isBreak {
                         Button { model.startBreak(5) } label: {
                             Label("5m Break", systemImage: "cup.and.saucer.fill")
                                 .font(.system(size: 10, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 10).padding(.vertical, 8)
                                 .background(tint.opacity(0.16), in: Capsule())
                                 .foregroundStyle(tint)
