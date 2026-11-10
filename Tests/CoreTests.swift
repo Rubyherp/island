@@ -23,6 +23,8 @@ struct CoreTests {
         assert(BuildIdentity.line(version: "1.13.4", build: "", commit: "a1b2c3d-dirty") == "1.13.4 · a1b2c3d-dirty")
         assert(BuildIdentity.line(version: "", build: "", commit: "") == "dev", "A bare source build still names itself")
         print("PASS: the build identity names version, build and commit, and never invents one")
+        tickSchedule()
+        print("PASS: one clock owes each job its own cadence, runs a missed job once, and owes nothing while asleep")
         // Bluetooth route changes already have a connect/disconnect HUD; don't stack a card.
         assert(!OutputAnnouncement.shouldEmitCard(bluetoothRoute: true, hudEnabled: true),
                "AirPods connect must not also emit a Sound output card")
@@ -1090,5 +1092,75 @@ struct CoreTests {
         print("PASS: calendar ordering, focused event, compact badges, relative wording, all-day handling, duplicate invites and configurable meeting alerts")
         print("PASS: media parsing and artwork identity")
         print("PASS: hover hysteresis, delayed open/close, interaction holds, explicit-close suppression, click-only mode, timer pause/resume, sleep and persistence")
+    }
+
+    /// The app's single clock: five cadences, one timer, and nothing owed while the display sleeps.
+    static func tickSchedule() {
+        func ran(_ due: [TickSchedule.Job], _ job: TickSchedule.Job) -> Bool { due.contains(job) }
+
+        // The first tick owes everything: nothing has run yet.
+        var schedule = TickSchedule()
+        let first = schedule.due(0)
+        assert(Set(first) == Set(TickSchedule.Job.allCases), "A fresh clock runs every job once")
+
+        // A job waits its own interval, and no longer.
+        assert(schedule.due(0.5).isEmpty, "Half a second into the cadence nothing is due")
+        assert(ran(schedule.due(1.0), .session), "The session ticks every second")
+        assert(schedule.due(1.4).isEmpty, "1.5s is the watchdog's own cadence, not the session's")
+        assert(ran(schedule.due(1.5), .hud), "The media-key watchdog runs every 1.5s")
+        assert(!ran(schedule.due(1.5), .clipboard), "The clipboard waits its own second, not the watchdog's 1.5s")
+        assert(ran(schedule.due(2.0), .clipboard), "The clipboard runs every second")
+
+        // Thirty seconds of one-second ticks owe Bluetooth exactly once, and weather not at all.
+        var ticking = TickSchedule()
+        _ = ticking.due(0)
+        var bluetoothRuns = 0, weatherRuns = 0
+        for step in 1...30 {
+            let due = ticking.due(Double(step))
+            if ran(due, .bluetooth) { bluetoothRuns += 1 }
+            if ran(due, .weather) { weatherRuns += 1 }
+            assert(Set(due).count == due.count, "A tick never returns the same job twice")
+        }
+        assert(bluetoothRuns == 1, "Bluetooth is owed once in thirty seconds, got \(bluetoothRuns)")
+        assert(weatherRuns == 0, "Weather is a twenty-minute job")
+
+        // Twenty minutes: weather runs on the minute it is owed, not before.
+        var slow = TickSchedule()
+        _ = slow.due(0)
+        assert(!ran(slow.due(1200 - 1), .weather), "Weather is not due a second early")
+        assert(ran(slow.due(1200), .weather), "Weather is due at twenty minutes")
+
+        // A job that missed many intervals while the machine was busy runs once, not once per interval.
+        var late = TickSchedule()
+        _ = late.due(0)
+        let afterGap = late.due(90)
+        assert(ran(afterGap, .bluetooth), "Bluetooth, ninety seconds late, still runs")
+        assert(ran(afterGap, .weather) == false, "Weather is not due at ninety seconds")
+        assert(late.due(90.5).isEmpty, "A late job is not compounded into a burst")
+
+        // Sleeping owes nothing; waking owes everything once, however long the display was away.
+        var sleeping = TickSchedule()
+        _ = sleeping.due(0)
+        sleeping.sleep()
+        for hour in 1...6 {
+            assert(sleeping.due(Double(hour) * 3600).isEmpty, "Nothing is due while the display sleeps")
+        }
+        assert(sleeping.asleep, "The clock knows it is parked")
+        sleeping.wake(at: 6 * 3600)
+        assert(!sleeping.asleep)
+        let onWake = sleeping.due(6 * 3600 + 0.1)
+        assert(Set(onWake) == Set(TickSchedule.Job.allCases), "Waking owes every job exactly once")
+        assert(sleeping.due(6 * 3600 + 0.2).isEmpty, "And only once: the wake pass does not repeat")
+
+        // A callback a hair early must not cost a whole extra second.
+        var jittery = TickSchedule()
+        _ = jittery.due(0)
+        assert(ran(jittery.due(1.0 - TickSchedule.tolerance / 2), .session), "A tick inside the tolerance still counts")
+
+        // The base rate and the cadences agree, or the clock cannot keep its promises.
+        assert(TickSchedule.interval(.session) == 1)
+        assert(TickSchedule.interval(.hud) > TickSchedule.interval(.session))
+        assert(TickSchedule.interval(.bluetooth) == 30)
+        assert(TickSchedule.interval(.weather) == 1200)
     }
 }

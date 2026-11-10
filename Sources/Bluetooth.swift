@@ -92,7 +92,6 @@ final class BluetoothMonitor {
     private(set) var isRunning = false
 
     private let queue = DispatchQueue(label: "local.island.bluetooth", qos: .utility)
-    private var timer: Timer?
     private var known: [String: BluetoothDevice] = [:]
     private var busy = false
     private var seeded = false
@@ -102,26 +101,28 @@ final class BluetoothMonitor {
         self.reader = reader ?? Self.read
     }
 
+    /// Starting means "poll now, and answer the clock whenever it asks" — the 30s cadence belongs to
+    /// `TickSchedule`, so there is no second timer to keep in step or to burn a wakeup while the
+    /// display is asleep.
     func start() {
         guard !isRunning else { return }
         isRunning = true
         seeded = false
         known = [:]
         poll()
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.poll() }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// The clock's 30-second job; a monitor that is switched off costs nothing.
+    func pollIfRunning() {
+        guard isRunning else { return }
+        poll()
     }
 
     /// Called when the default audio route changes, so AirPods appear immediately instead of
     /// waiting for the next profile poll.
     func refresh() { poll() }
 
-    func stop() {
-        isRunning = false
-        timer?.invalidate()
-        timer = nil
-    }
+    func stop() { isRunning = false }
 
     deinit { stop() }
 

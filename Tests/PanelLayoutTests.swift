@@ -23,9 +23,9 @@ struct PanelLayoutTests {
         prefs.hapticsEnabled = false
         prefs.beatReactive = false
         let model = IslandState(prefs: prefs)
-        // The real 1s tick polls Music/Spotify and can overwrite the simulated playback state
-        // mid-test; the suite drives tick() explicitly where it needs time to pass.
-        model.timer?.invalidate()
+        // The model no longer owns a timer: the app's single clock lives in AppDelegate and is not
+        // started here, so nothing polls Music/Spotify behind the simulated state. The suite drives
+        // tick() explicitly where it needs time to pass.
         let originalOutput = SystemAudio.device()
         let availableOutputs = SystemAudio.outputDevices()
         assert(Set(availableOutputs.map(\.id)).count == availableOutputs.count)

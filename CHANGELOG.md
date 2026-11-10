@@ -9,6 +9,16 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+### Changed
+
+- **One clock instead of five timers.** The session tick, the media-key watchdog, the clipboard poll,
+  the Bluetooth poll, the weather refresh and the audio-spectrum refresh each ran their own `Timer`
+  at their own cadence. They are now jobs on a single 1s clock: each keeps its own interval (1s,
+  1.5s, 1s, 30s, 20min), a job that missed its slot runs **once** rather than once per interval, and
+  the clock parks itself when the display sleeps and resumes with one catch-up pass on wake. A focus
+  countdown or a weather refresh that came due while the lid was shut is correct on the first tick
+  after it opens — the session reads its deadline, it does not count down per tick.
+
 ### Added
 
 - **A screenshot can be copied from the Shots section.** The button beside the eye copies the
