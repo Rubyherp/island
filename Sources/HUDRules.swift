@@ -46,6 +46,20 @@ struct MediaKeyTracker {
     }
 }
 
+/// Whether the media-key tap still needs to be brought back.
+///
+/// The port surviving is not the same as the tap working: macOS disables a session
+/// tap on a slow callback, on lock/unlock, and on user input, and a disabled tap
+/// receives no further events — so "running" can be true while every volume and
+/// brightness key goes straight past Island. The only trustworthy answer comes from
+/// asking the tap itself, and a tap that cannot be re-enabled has to be rebuilt.
+enum MediaKeyTapHealth {
+    static func needsRevive(configured: Bool, trusted: Bool, enabled: Bool) -> Bool {
+        guard configured, trusted else { return false }
+        return !enabled
+    }
+}
+
 /// Which display the brightness keys address. External monitors keep their own
 /// hardware controls, so the built-in panel wins even when an external display
 /// is set as the primary display (`CGMainDisplayID()`).

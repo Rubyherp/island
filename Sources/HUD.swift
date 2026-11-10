@@ -179,6 +179,21 @@ final class MediaKeyTap {
     var handle: ((Action) -> Bool)?
     var running: Bool { port != nil }
 
+    /// Asks the tap itself. A disabled tap receives no events, so `running` alone says nothing.
+    var isEnabled: Bool { port.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
+
+    /// Re-enables a tap the system switched off, and rebuilds it when the port itself has gone
+    /// stale — the state left behind by a fast user switch or a session change.
+    @discardableResult
+    func revive() -> Bool {
+        guard let port else { return start() }
+        if CGEvent.tapIsEnabled(tap: port) { return true }
+        CGEvent.tapEnable(tap: port, enable: true)
+        if CGEvent.tapIsEnabled(tap: port) { return true }
+        stop()
+        return start()
+    }
+
     @discardableResult
     func start() -> Bool {
         stop()
@@ -295,6 +310,14 @@ final class HudPresenter {
         } else {
             panel.setFrame(target, display: false)
         }
+    }
+
+    /// Another app can own the screen for a moment — a display wake, a space change, a
+    /// full-screen transition — and the overlay is ordered behind it. Re-assert the level.
+    func reassert() {
+        guard let panel, panel.isVisible, panel.alphaValue > 0 else { return }
+        panel.level = .statusBar
+        panel.orderFrontRegardless()
     }
 
     func dismiss() {

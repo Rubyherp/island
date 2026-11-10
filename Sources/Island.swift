@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 import QuartzCore
 import Combine
@@ -50,6 +51,7 @@ struct IslandMain {
 #endif
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let log = Logger(subsystem: "local.island.desktop", category: "hud")
     let prefs = Preferences()
     lazy var model = IslandState(prefs: prefs)
     var panel: IslandPanel!
@@ -216,6 +218,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.mainMenu = appMenu
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // Waking, unlocking and switching spaces all change what the session tap and the overlay
+        // are attached to. Re-arm the tap and put the overlay back in front afterwards.
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.syncSystemHUD()
+                self.hudPresenter.reassert()
+            }
+        }
         // Accessibility trust can be granted while Island is already running, so the key tap is
         // re-checked on a slow timer instead of only at launch.
         let watchdog = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.syncSystemHUD() }
@@ -603,9 +615,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // of looking like a permission that was never given.
         if !prefs.accessibilityGrantedBefore && AXIsProcessTrusted() { prefs.accessibilityGrantedBefore = true }
         guard prefs.systemHUD else { keyTap.stop(); return }
-        if keyTap.running && AXIsProcessTrusted() { return }
-        keyTap.stop()
-        _ = keyTap.start()
+        let trusted = AXIsProcessTrusted()
+        // The port surviving says nothing: macOS disables a tap on a slow callback, on lock and
+        // on user input, and a disabled tap never delivers another event, so it has to be asked.
+        guard MediaKeyTapHealth.needsRevive(configured: prefs.systemHUD, trusted: trusted,
+                                            enabled: keyTap.isEnabled) else { return }
+        // A tap the system switched off is why a volume key can look dead until a restart, so the
+        // repair is worth a line in the system log for the next time it happens.
+        Self.log.notice("media key tap off; reviving (running: \(self.keyTap.running))")
+        keyTap.revive()
     }
     func syncGlobalHotKey() {
         globalHotKey.sync(GlobalShortcutSpec.resolve(prefs.globalShortcut))

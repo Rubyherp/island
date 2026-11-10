@@ -721,6 +721,10 @@ final class IslandState: ObservableObject {
     /// Applies one volume step the way the system would have, and reports it to the overlay.
     @discardableResult
     func stepVolume(up: Bool) -> Bool {
+        // A read can fail while the output device is changing — AirPods connecting, an aggregate
+        // device being built for the mixer — and nothing else re-reads it while the panel is
+        // closed, which left the volume keys dead until Island was restarted.
+        if !volumeAvailable { refreshVolume(force: true) }
         guard volumeAvailable else { return false }
         setVolume(HUDStep.step(volume, up: up))
         showHUD(.volume(volume, muted: muted))
@@ -737,6 +741,7 @@ final class IslandState: ObservableObject {
     }
     @discardableResult
     func toggleMuteWithHUD() -> Bool {
+        if !volumeAvailable { refreshVolume(force: true) }
         guard SystemAudio.mute(!muted) else { return false }
         muted.toggle(); feedback(.control)
         showHUD(.volume(volume, muted: muted))
