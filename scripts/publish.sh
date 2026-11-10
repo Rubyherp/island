@@ -59,6 +59,20 @@ signed_with="$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=\(.*\)$/\1/p' | 
 notarized=false
 if spctl -a -vvv "$app" 2>&1 | grep -q "notarized"; then notarized=true; fi
 
+# The page is what a downloader reads, so the install step belongs in the notes, not only in
+# this script's output.
+{
+    printf '\n---\n\n## Install\n\n'
+    printf '1. Download `Island-%s.zip` and unzip it.\n' "$ISLAND_VERSION"
+    printf '2. Drag `Island.app` to `/Applications`.\n'
+    printf '3. Open it. Island lives in the menu bar and in the notch.\n\n'
+    printf 'Verify the download with `shasum -a 256 -c SHA256SUMS`.\n'
+    if ! $notarized; then
+        printf '\nThis build is signed locally but **not notarized by Apple**, so macOS refuses the first launch. Clear the quarantine bit once:\n\n'
+        printf '```sh\nxattr -dr com.apple.quarantine /Applications/Island.app\n```\n'
+    fi
+} >> "$notes"
+
 size="$(du -h "$zip" | cut -f1 | tr -d ' ')"
 printf 'Packaged %s (%s, signed: %s, notarized: %s)\n' "$zip" "$size" "${signed_with:-none}" "$notarized"
 
