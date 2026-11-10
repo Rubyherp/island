@@ -10,7 +10,8 @@ struct HUDTests {
         swallowing()
         displaySelection()
         cards()
-        print("PASS: HUD — key decoding, press/release swallowing, display selection, card symbols, warnings and durations")
+        testTapRevival()
+        print("PASS: HUD — key decoding, press/release swallowing, display selection, card symbols, warnings, durations and tap revival")
     }
 
     // MARK: - NX_SYSDEFINED decoding
@@ -132,5 +133,17 @@ struct HUDTests {
         assert(!HUDKind.message(title: "x", detail: "", symbol: "y").showsBar,
                "A message card has no level bar")
         print("PASS: card symbols, warning colours, durations and spoken labels")
+    }
+
+    static func testTapRevival() {
+        // A live tap needs nothing.
+        assert(!MediaKeyTapHealth.needsRevive(configured: true, trusted: true, enabled: true))
+        // The port exists but the tap was switched off by the system: this is the state that made
+        // volume and brightness keys pass straight through until Island was restarted.
+        assert(MediaKeyTapHealth.needsRevive(configured: true, trusted: true, enabled: false))
+        // Never fight the user's choice, and never build a tap that the system will refuse.
+        assert(!MediaKeyTapHealth.needsRevive(configured: false, trusted: true, enabled: false))
+        assert(!MediaKeyTapHealth.needsRevive(configured: true, trusted: false, enabled: false))
+        print("PASS: a tap the system disabled is revived, a disabled preference is respected")
     }
 }

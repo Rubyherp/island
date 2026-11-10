@@ -27,6 +27,17 @@ Earlier releases are documented in the commit log.
   than guessed, and it watches that folder so a new screenshot appears while the panel is open.
   Off until you press **Show my screenshots**, because reading a folder is your decision.
 
+### Fixed
+
+- **Volume and brightness could go dead until Island was restarted.** macOS switches an event tap
+  off when the main thread stalls, when the screen locks, and on user input; the watchdog asked
+  `running`, which only says a port exists, so a tap the system had disabled was never brought
+  back and every key went past Island. It now asks `CGEvent.tapIsEnabled` and revives the tap,
+  rebuilding it if the port has gone stale. Waking, unlocking and switching spaces re-arm it too,
+  and a visible overlay is put back in front. A volume key also re-reads the output device before
+  deciding it cannot act — a read that fails while AirPods connect used to leave the keys dead
+  until the panel was opened.
+
 ## [1.13.3] — 2026-11-08
 
 ### Added
