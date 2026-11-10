@@ -65,6 +65,8 @@ final class Preferences: ObservableObject {
     @Published var tabOrder: [Int] { didSet { save() } }
     @Published var shortcutName: String { didSet { save() } }
     @Published var systemHUD: Bool { didSet { save() } }
+    /// Asks GitHub for the latest release once a day. Off means no request leaves the Mac.
+    @Published var updateCheck: Bool { didSet { save() } }
     @Published var hudBrightness: Bool { didSet { save() } }
     @Published var launchAtLogin: Bool { didSet { save() } }
     @Published var showMenuBarIcon: Bool { didSet { save() } }
@@ -141,7 +143,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "updateCheck": true, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -180,6 +182,7 @@ final class Preferences: ObservableObject {
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
         systemHUD = store.bool(forKey: "systemHUD")
+        updateCheck = store.bool(forKey: "updateCheck")
         hudBrightness = store.bool(forKey: "hudBrightness")
         launchAtLogin = store.bool(forKey: "launchAtLogin")
         showMenuBarIcon = store.bool(forKey: "showMenuBarIcon")
@@ -224,7 +227,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "updateCheck": updateCheck, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
@@ -637,6 +640,8 @@ final class IslandState: ObservableObject {
         refreshCalendar(now: now)
         polls += 1
         if polls % 2 == 0, expanded { refreshVolume() }
+        // A once-a-day check; checkForUpdates itself decides whether it is due.
+        if polls % 60 == 0 { checkForUpdates() }
         if MediaRefreshPlan.shouldRefresh(poll: polls, presentation: presentation,
                                           tab: tab, player: player) {
             requestMediaRefresh()
@@ -718,6 +723,40 @@ final class IslandState: ObservableObject {
     }
     func emitActivity(_ card: ActivityCard) { if prefs.activityCards { onActivity?(card) } }
     func showHUD(_ kind: HUDKind) { onHUD?(kind) }
+
+    // MARK: - Updates
+
+    enum UpdateStatus: Equatable {
+        case idle
+        case checking
+        case current(String)
+        case available(UpdateRules.Release)
+        case failed
+    }
+
+    @Published var updateStatus: UpdateStatus = .idle
+    /// One failed check must not turn into one request a second; the attempt is stamped whether
+    /// it worked or not, and the next one is a day away.
+    private var lastUpdateCheck: Date {
+        get { Date(timeIntervalSince1970: prefs.store.double(forKey: "lastUpdateCheck")) }
+        set { prefs.store.set(newValue.timeIntervalSince1970, forKey: "lastUpdateCheck") }
+    }
+
+    func checkForUpdates(force: Bool = false) {
+        guard force || prefs.updateCheck else { return }
+        guard updateStatus != .checking else { return }
+        if !force, Date().timeIntervalSince(lastUpdateCheck) < 24 * 60 * 60 { return }
+        lastUpdateCheck = Date()
+        updateStatus = .checking
+        UpdateCheck.request(current: AppInfo.version) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .current(let version): self.updateStatus = .current(version)
+            case .available(let release): self.updateStatus = .available(release)
+            case .failed: self.updateStatus = .failed
+            }
+        }
+    }
     /// Applies one volume step the way the system would have, and reports it to the overlay.
     @discardableResult
     func stepVolume(up: Bool) -> Bool {
