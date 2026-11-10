@@ -16,6 +16,17 @@ Earlier releases are documented in the commit log.
   message or a document as an image rather than as a file path. The button ticks for a moment,
   because a copy is otherwise silent.
 
+- **An About pane that knows what it is and what exists.** Settings → About shows the version, build
+  and commit, and asks GitHub once a day whether a newer release exists. **Check for Updates…** in
+  the menu bar runs it on demand and opens the pane. Drafts and prereleases are never offered, the
+  request carries only `Island/<version>` as a user agent, and the switch turns the check off
+  entirely.
+
+- **`scripts/publish.sh`.** Packages the release build as a `ditto`d zip with a SHA-256 checksum
+  and release notes cut from the changelog, then creates the GitHub release for the tag. It prints
+  the Gatekeeper warning when the build is not notarized rather than pretending it is signed for
+  the world.
+
 ### Added
 
 - **The build names itself.** The menu bar menu opens with `Island 1.13.4 (23) · a1b2c3d`, the
