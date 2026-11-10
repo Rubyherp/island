@@ -11,6 +11,13 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **A Diagnostics pane that answers "why is it not working".** Settings → Diagnostics shows the
+  media-key tap by name — off, no permission, not installed, interrupted, listening — instead of one
+  green dot for five different states, counts how often macOS switched the tap off and Island put it
+  back, names the last overlay and the display it was drawn on, and copies the lot as plain text.
+  The tap is asked whether it is enabled, not whether its port exists, because those disagree
+  exactly when the keys go quiet.
+
 - **A screenshot can be copied from the Shots section.** The button beside the eye copies the
   picture itself — PNG for fidelity, TIFF for the apps that still ask for it — so it pastes into a
   message or a document as an image rather than as a file path. The button ticks for a moment,

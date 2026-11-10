@@ -7,6 +7,10 @@ struct SettingsView: View {
     @ObservedObject var prefs: Preferences
     /// Trust is granted outside the app, so the pane polls it instead of claiming a stale answer.
     @State private var accessibilityTrusted = AXIsProcessTrusted()
+    /// Re-reads the live diagnostics on the same tick as trust, so an open pane never shows
+    /// yesterday's answer.
+    @State private var diagnosticsAt = Date()
+    @State private var copiedAt: Date?
     private let trustTicker = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
     private let sections: [(String, String, Color)] = [
         ("General", "slider.horizontal.3", .blue),
@@ -19,6 +23,7 @@ struct SettingsView: View {
         ("Gestures", "hand.draw.fill", .cyan),
         ("Haptics", "waveform.path", .orange),
         ("Focus & Shelf", "square.stack.3d.up.fill", .green),
+        ("Diagnostics", "stethoscope", .mint),
         ("About", "info.circle.fill", .gray)
     ]
     var body: some View {
@@ -127,6 +132,7 @@ struct SettingsView: View {
         case "Gestures": return "A swipe, a scroll, and you're in control."
         case "Haptics": return "Subtle feedback you can feel."
         case "Focus & Shelf": return "Keep your time, files, and downloads close."
+        case "Diagnostics": return "What Island is doing, in plain words."
         case "About": return "The build you have, and the one that exists."
         default: return "Fine-tune how Island fits into your day."
         }
@@ -238,6 +244,7 @@ struct SettingsView: View {
     @ViewBuilder var contents: some View {
         switch model.settingsSection {
         case "Layout": layoutSettings
+        case "Diagnostics": diagnosticsSettings
         case "About": aboutSettings
         case "Appearance":
             card("PERSONALIZATION") {
@@ -502,6 +509,127 @@ struct SettingsView: View {
             }
         }
     }
+    /// The pane answers "why is it not working" without a log viewer: what each moving part is
+    /// doing right now, and one button that turns all of it into text someone else can read.
+    var diagnosticsSettings: some View {
+        let tap = Diagnostics.shared.tap
+        let hud = Diagnostics.shared.hud
+        return VStack(alignment: .leading, spacing: 18) {
+            card("MEDIA KEYS") {
+                row("Key tap", detail: DiagnosticsRules.tapDetail(tap, now: diagnosticsAt)) {
+                    statusPill(DiagnosticsRules.tapStatus(tap), tone: tapTone(tap))
+                }
+                Divider()
+                row("Accessibility", detail: accessibilityTrusted
+                    ? "Island can read a volume or brightness key. macOS can withdraw this after a rebuild; the row turns amber if it does."
+                    : "Without this, Island never sees the key. The change takes effect the next time a key is pressed.") {
+                    statusPill(accessibilityTrusted ? "Granted" : "Not granted", tone: accessibilityTrusted ? .green : .orange)
+                    Button(accessibilityTrusted ? "Open Settings" : "Grant access") {
+                        if accessibilityTrusted { openPrivacyPane("Privacy_Accessibility") } else { requestAccessibility() }
+                    }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                }
+                Divider()
+                row("Interruptions", detail: "macOS switches an event tap off when a callback stalls, on lock, and on some input. Island puts it back; this counts how often.") {
+                    Text(DiagnosticsRules.interruptions(tap.revivals)).font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(tap.revivals == 0 ? .secondary : .primary)
+                }
+            }
+            card("LAST OVERLAY") {
+                row("Overlay", detail: DiagnosticsRules.hudDetail(hud, now: diagnosticsAt)) {
+                    Text(DiagnosticsRules.hudStatus(hud)).font(.system(size: 11, weight: .medium))
+                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: 190, alignment: .trailing)
+                }
+                Divider()
+                info("rectangle.topthird.inset.filled", "Drawn over every app",
+                     "The overlay is a borderless window above the menu bar, so a full-screen app should not hide it. If a key does nothing, the tap row above says which half is failing.")
+            }
+            card("THIS MAC") {
+                row("macOS", detail: "") {
+                    Text(diagnosticsSnapshot().system).font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Divider()
+                row("Display Island uses", detail: prefs.screenID == "auto"
+                    ? "Automatic: the built-in screen, or the first one with a notch."
+                    : "Chosen by hand under Appearance.") {
+                    Text(diagnosticsSnapshot().display).font(.system(size: 11)).monospacedDigit()
+                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: 250, alignment: .trailing).foregroundStyle(.secondary)
+                }
+                Divider()
+                row("Clipboard history", detail: "Local only, and off until you ask for it.") {
+                    statusPill(prefs.clipboardHistory ? "On" : "Off", tone: prefs.clipboardHistory ? .green : .secondary)
+                }
+                Divider()
+                row("Downloads", detail: "Reads the browser's part-files to know what is still arriving.") {
+                    Text(model.downloads.isEmpty ? "Idle" : "\(model.downloads.count) in progress")
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            card("COPY A REPORT") {
+                info("doc.on.doc", "One paste, no screenshots",
+                     "Copies the lines above as plain text: the build, the tap, the last overlay and this Mac. Nothing is sent anywhere.")
+                Button {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.setString(DiagnosticsRules.report(diagnosticsSnapshot()), forType: .string)
+                    copiedAt = Date()
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: copiedRecently ? "checkmark.circle.fill" : "doc.on.doc")
+                        Text(copiedRecently ? "Copied" : "Copy diagnostics")
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(copiedRecently ? .green : prefs.color)
+                }.buttonStyle(.plain)
+            }
+        }
+        .onReceive(trustTicker) { _ in
+            diagnosticsAt = Date()
+            let trusted = AXIsProcessTrusted()
+            if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+        }
+    }
+
+    var copiedRecently: Bool {
+        guard let copiedAt else { return false }
+        return Date().timeIntervalSince(copiedAt) < 2.2
+    }
+
+    func tapTone(_ tap: TapDiagnosis) -> Color {
+        if !tap.configured { return .secondary }
+        if !tap.trusted { return .orange }
+        return tap.enabled && tap.running ? .green : .orange
+    }
+
+    func statusPill(_ text: String, tone: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(tone).frame(width: 6, height: 6)
+            Text(text).font(.system(size: 11, weight: .medium))
+        }
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(tone.opacity(0.13), in: Capsule())
+        .overlay(Capsule().stroke(tone.opacity(0.22)))
+    }
+
+    /// Reads the same screen the panel does, so a report cannot describe a monitor the island is
+    /// not on.
+    func diagnosticsSnapshot() -> DiagnosticsSnapshot {
+        let screen = NSScreen.screens.first(where: { AppDelegate.id($0) == prefs.screenID })
+            ?? NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main
+        let resolution = screen.map { "\(Int($0.frame.width)) × \(Int($0.frame.height)) at \(Int($0.backingScaleFactor))×" } ?? "no display"
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        var services = ["Clipboard history: \(prefs.clipboardHistory ? "on" : "off")"]
+        services.append("Downloads: \(model.downloads.isEmpty ? "idle" : "\(model.downloads.count) in progress")")
+        services.append("Bluetooth overlays: \(prefs.systemHUD ? "on" : "off")")
+        return DiagnosticsSnapshot(identity: AppInfo.identity,
+                                   system: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
+                                   display: "\(screen?.localizedName ?? "Unknown") — \(resolution)",
+                                   screenPreference: prefs.screenID == "auto" ? "automatic" : "picked in Appearance",
+                                   tap: Diagnostics.shared.tap,
+                                   hud: Diagnostics.shared.hud,
+                                   services: services,
+                                   now: Date())
+    }
+
     var aboutSettings: some View {
         card("THIS BUILD") {
             row("Version", detail: "Version, build and the exact commit this copy was compiled from.") {
