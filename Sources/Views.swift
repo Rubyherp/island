@@ -1607,6 +1607,10 @@ struct MirrorIslandView: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
     let placement: IslandPlacement
+    /// Hovering another display's island shows the preview, exactly as hovering the real one does;
+    /// only a click opens the panel. Hover used to expand, which made a pointer crossing the top
+    /// edge of a second monitor throw a full panel open there.
+    let onPreview: () -> Void
     let onOpen: () -> Void
     @State private var hoverWork: DispatchWorkItem?
 
@@ -1642,8 +1646,9 @@ struct MirrorIslandView: View {
             hoverWork?.cancel(); hoverWork = nil
             guard inside else { return }
             // The same dwell the active island uses, so a pointer crossing the top edge on its way
-            // to somewhere else does not move the panel.
-            let work = DispatchWorkItem(block: onOpen)
+            // to somewhere else does not move the panel, and the preview it hands over to is the
+            // same one a hover on the real island produces.
+            let work = DispatchWorkItem(block: onPreview)
             hoverWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
         }

@@ -9,6 +9,14 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hovering another display's island previews instead of throwing the panel open.** Every display
+  already keeps an island, and touching one hands the panel over; the hover used to arrive at full
+  size, so a pointer crossing the top edge of a second monitor opened the whole panel there. Hover
+  now hands over the same preview the island itself shows, and a click still opens it. Volume and
+  mute overlays follow the pointer's display, brightness stays on the built-in panel.
+
 ### Added
 
 - **An island on every display.** A second monitor now keeps the same pill along its top; touching

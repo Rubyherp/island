@@ -356,8 +356,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hitTestScreenRect = { pill.insetBy(dx: -10, dy: -10) }
         panel.pillScreenRect = { pill }
         panel.isFullContentVisible = { false }
-        let host = MirrorHostingView(rootView: MirrorIslandView(model: model, prefs: prefs, placement: placement,
-                                                              onOpen: { [weak self] in self?.adopt(screenID: screenID) }))
+        let host = MirrorHostingView(rootView: MirrorIslandView(
+            model: model, prefs: prefs, placement: placement,
+            onPreview: { [weak self] in self?.adopt(screenID: screenID, full: false) },
+            onOpen: { [weak self] in self?.adopt(screenID: screenID) }))
         host.sizingOptions = []
         host.wantsLayer = true
         host.frame = NSRect(origin: .zero, size: stage.size)
