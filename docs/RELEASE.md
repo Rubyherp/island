@@ -95,3 +95,37 @@ same whether or not the entitlement is present.
   every grant; it is unique and stable, so it is not worth the churn.
 - **Notarized, not App Store.** No sandbox, so the app can build the private aggregate device the
   Mixer uses. Distribution is direct download, like Vorssaint's.
+
+## Publishing the download
+
+`release.sh` builds the app; `publish.sh` turns that build into the thing GitHub offers.
+
+```sh
+./scripts/release.sh 1.14.0 --commit   # bump, test, build, tag
+git push && git push --tags            # the tag has to exist on the remote
+./scripts/publish.sh --publish         # zip + checksums + release notes
+```
+
+Without `--publish` it packages and prints what it would upload, which is the way to check the
+notes and the size first. The notes are cut from the CHANGELOG section for that version, so
+nothing is written twice.
+
+The zip is `ditto`d — `zip -r` mangles bundle metadata and symlinks — and shipped with a
+`SHA256SUMS` file. One asset, one checksum, one release note per tag.
+
+**Notarization gate.** With a Developer ID in the keychain the release is notarized and the
+download just opens. Without one, `publish.sh` still packages and publishes, but says plainly in
+its output that a downloader has to clear the quarantine bit:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Island.app
+```
+
+## Update checks
+
+Island asks `api.github.com/repos/Rubyherp/island/releases/latest` once a day, and on demand from
+the menu bar (**Check for Updates…**) or Settings → About. The request carries only the user agent
+`Island/<version>`; nothing about the Mac is sent. Drafts and prereleases are ignored, so a beta
+tag never lands on a stable build.
+
+The check is off with the About pane's switch, and nothing else in the app touches the network.

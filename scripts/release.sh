@@ -63,6 +63,7 @@ printf '\nVerifying…\n'
 ./scripts/test-shelf.sh
 ./scripts/test-access.sh
 ./scripts/test-hud.sh
+./scripts/test-updates.sh
 ./scripts/test-clipboard.sh
 ./scripts/test-clipboard-images.sh
 ./scripts/test-downloads.sh
@@ -87,7 +88,7 @@ if [[ "$commit" == "--commit" ]]; then
     git add -A
     git commit -q -m "Release $version"
     git tag -a "v$version" -m "Island $version"
-    printf '\nCommitted and tagged v%s. Push with:\n  git push && git push --tags\n' "$version"
+    printf '\nCommitted and tagged v%s. Push, then publish the download with:\n  git push && git push --tags\n  ./scripts/publish.sh --publish\n' "$version"
 else
     printf '\nFiles changed. To finish:\n  git add -A && git commit -m "Release %s" && git tag -a v%s -m "Island %s"\n' "$version" "$version" "$version"
 fi

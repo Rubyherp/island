@@ -18,7 +18,8 @@ struct SettingsView: View {
         ("Reminders", "checklist", .green),
         ("Gestures", "hand.draw.fill", .cyan),
         ("Haptics", "waveform.path", .orange),
-        ("Focus & Shelf", "square.stack.3d.up.fill", .green)
+        ("Focus & Shelf", "square.stack.3d.up.fill", .green),
+        ("About", "info.circle.fill", .gray)
     ]
     var body: some View {
         ZStack {
@@ -126,6 +127,7 @@ struct SettingsView: View {
         case "Gestures": return "A swipe, a scroll, and you're in control."
         case "Haptics": return "Subtle feedback you can feel."
         case "Focus & Shelf": return "Keep your time, files, and downloads close."
+        case "About": return "The build you have, and the one that exists."
         default: return "Fine-tune how Island fits into your day."
         }
     }
@@ -236,6 +238,7 @@ struct SettingsView: View {
     @ViewBuilder var contents: some View {
         switch model.settingsSection {
         case "Layout": layoutSettings
+        case "About": aboutSettings
         case "Appearance":
             card("PERSONALIZATION") {
                 row("Accent color", detail: "Used for controls, highlights, and your notch.") {
@@ -499,6 +502,40 @@ struct SettingsView: View {
             }
         }
     }
+    var aboutSettings: some View {
+        card("THIS BUILD") {
+            row("Version", detail: "Version, build and the exact commit this copy was compiled from.") {
+                Text(AppInfo.identity).font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Divider()
+            toggle("Check for updates", detail: "Asks GitHub once a day whether a newer release exists. The request carries nothing but the app name and version.", value: $prefs.updateCheck)
+            Divider()
+            row("Updates", detail: updateDetail) {
+                switch model.updateStatus {
+                case .available(let release):
+                    Button("Release notes") { if let url = URL(string: release.pageURL) { NSWorkspace.shared.open(url) } }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                default:
+                    Button("Check now") { model.checkForUpdates(force: true) }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(prefs.color)
+                        .disabled(!prefs.updateCheck || model.updateStatus == .checking)
+                }
+            }
+        }
+    }
+    var updateDetail: String {
+        switch model.updateStatus {
+        case .idle: return "Not checked yet."
+        case .checking: return "Asking GitHub…"
+        case .current(let version): return "Up to date. The latest release is \(version)."
+        case .available(let release):
+            let notes = release.notes.split(separator: "\n").first.map(String.init) ?? ""
+            return "\(release.version) is available — \(notes.isEmpty ? "open the release notes to see what changed." : notes)"
+        case .failed: return "Could not reach GitHub. It will try again in a day."
+        }
+    }
+
     func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {

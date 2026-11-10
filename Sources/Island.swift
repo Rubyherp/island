@@ -207,11 +207,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let entries: [(String, Selector, String)] = [
             ("Show Island", #selector(show), ""), ("Show Preview", #selector(showPreview), ""), ("Pin / unpin Island", #selector(pin), ""),
             ("Settings…", #selector(settings), ","), ("Welcome to Island", #selector(showWelcome), ""),
-            ("What’s New", #selector(showWhatsNew), ""), ("Quit Island", #selector(quit), "q")]
+            ("What’s New", #selector(showWhatsNew), ""), ("Check for Updates…", #selector(checkForUpdates), ""),
+            ("Quit Island", #selector(quit), "q")]
         for (title, action, key) in entries { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self }
         statusItem.menu = menu
         statusItem.isVisible = prefs.showMenuBarIcon
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.presentOnboardingIfNeeded() }
+        // One check at launch (checkForUpdates decides whether one is due), so the answer is
+        // ready before anyone opens the About pane.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.model.checkForUpdates() }
         let appMenu = NSMenu(); let submenu = NSMenu(); let top = NSMenuItem(); top.submenu = submenu; appMenu.addItem(top)
         for (title, action, key) in [("Show Island", #selector(show), "i"), ("Show Preview", #selector(showPreview), "p"), ("Pin / unpin Island", #selector(pin), "P")] {
             let item = submenu.addItem(withTitle: title, action: action, keyEquivalent: key); item.target = self
@@ -695,6 +699,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    @objc func checkForUpdates() {
+        model.checkForUpdates(force: true)
+        model.settingsSection = "About"
+        settings()
+    }
     @objc func showWelcome() { presentOnboarding(.welcome) }
     @objc func showWhatsNew() { presentOnboarding(.whatsNew) }
     @objc func quit() { NSApp.terminate(nil) }
