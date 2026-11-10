@@ -137,13 +137,17 @@ struct HUDTests {
 
     static func testTapRevival() {
         // A live tap needs nothing.
-        assert(!MediaKeyTapHealth.needsRevive(configured: true, trusted: true, enabled: true))
+        assert(MediaKeyTapHealth.action(configured: true, trusted: true, running: true, enabled: true) == .leave)
         // The port exists but the tap was switched off by the system: this is the state that made
         // volume and brightness keys pass straight through until Island was restarted.
-        assert(MediaKeyTapHealth.needsRevive(configured: true, trusted: true, enabled: false))
+        assert(MediaKeyTapHealth.action(configured: true, trusted: true, running: true, enabled: false) == .revive)
+        // A tap that was never built is started, not repaired — the difference is what keeps the
+        // diagnostics counter honest at launch.
+        assert(MediaKeyTapHealth.action(configured: true, trusted: true, running: false, enabled: false) == .start)
+        assert(MediaKeyTapHealth.action(configured: true, trusted: true, running: false, enabled: true) == .start)
         // Never fight the user's choice, and never build a tap that the system will refuse.
-        assert(!MediaKeyTapHealth.needsRevive(configured: false, trusted: true, enabled: false))
-        assert(!MediaKeyTapHealth.needsRevive(configured: true, trusted: false, enabled: false))
-        print("PASS: a tap the system disabled is revived, a disabled preference is respected")
+        assert(MediaKeyTapHealth.action(configured: false, trusted: true, running: true, enabled: false) == .leave)
+        assert(MediaKeyTapHealth.action(configured: true, trusted: false, running: false, enabled: false) == .leave)
+        print("PASS: a tap the system disabled is revived, a missing tap is started, a disabled preference is respected")
     }
 }

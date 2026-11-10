@@ -64,6 +64,7 @@ printf '\nVerifying…\n'
 ./scripts/test-access.sh
 ./scripts/test-hud.sh
 ./scripts/test-updates.sh
+./scripts/test-diagnostics.sh
 ./scripts/test-surfaces.sh
 ./scripts/test-clipboard.sh
 ./scripts/test-clipboard-images.sh

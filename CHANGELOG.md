@@ -11,6 +11,13 @@ Earlier releases are documented in the commit log.
 
 ### Added
 
+- **A Diagnostics pane that answers "why is it not working".** Settings → Diagnostics shows the
+  media-key tap by name — off, no permission, not installed, interrupted, listening — instead of one
+  green dot for five different states, counts how often macOS switched the tap off and Island put it
+  back, names the last overlay and the display it was drawn on, and copies the lot as plain text.
+  The tap is asked whether it is enabled, not whether its port exists, because those disagree
+  exactly when the keys go quiet.
+
 - **An island on every display.** A second monitor now keeps the same pill along its top; touching
   it hands the panel to that screen, and the display you left keeps its own pill. The pill is the
   same widget — artwork, timer, calendar, weather, downloads, mixer — because the wings were

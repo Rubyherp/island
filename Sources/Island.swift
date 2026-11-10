@@ -165,6 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.hudPresenter.show(kind, below: self.hudAnchor(for: kind), color: self.prefs.color,
                                    motion: self.prefs.motionDuration == 0 ? 0 : 0.18)
+            Diagnostics.shared.hud = HUDDiagnosis(label: kind.accessibilityLabel, at: Date(),
+                                                  screen: self.screen?.localizedName ?? "no display")
         }
         keyTap.handle = { [weak self] action in self?.handleSystemKey(action) ?? false }
         prefs.onChange = { [weak self] in
@@ -708,16 +710,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Remember that trust was held once, so a rebuild that invalidates it can say so instead
         // of looking like a permission that was never given.
         if !prefs.accessibilityGrantedBefore && AXIsProcessTrusted() { prefs.accessibilityGrantedBefore = true }
-        guard prefs.systemHUD else { keyTap.stop(); return }
         let trusted = AXIsProcessTrusted()
+        // Recorded before the early return: a disabled feature is a state worth reporting, and a
+        // report written only while the tap runs would leave the pane showing stale news.
+        Diagnostics.shared.tap.configured = prefs.systemHUD
+        Diagnostics.shared.tap.trusted = trusted
+        Diagnostics.shared.tap.running = keyTap.running
+        Diagnostics.shared.tap.enabled = keyTap.isEnabled
+        guard prefs.systemHUD else { keyTap.stop(); return }
         // The port surviving says nothing: macOS disables a tap on a slow callback, on lock and
         // on user input, and a disabled tap never delivers another event, so it has to be asked.
-        guard MediaKeyTapHealth.needsRevive(configured: prefs.systemHUD, trusted: trusted,
-                                            enabled: keyTap.isEnabled) else { return }
-        // A tap the system switched off is why a volume key can look dead until a restart, so the
-        // repair is worth a line in the system log for the next time it happens.
-        Self.log.notice("media key tap off; reviving (running: \(self.keyTap.running))")
-        keyTap.revive()
+        switch MediaKeyTapHealth.action(configured: prefs.systemHUD, trusted: trusted,
+                                        running: keyTap.running, enabled: keyTap.isEnabled) {
+        case .leave:
+            return
+        case .start:
+            // The first build of the session. Not a fault, so the diagnostics counter stays quiet.
+            _ = keyTap.start()
+        case .revive:
+            // A tap the system switched off is why a volume key can look dead until a restart, so
+            // the repair is worth a line in the system log for the next time it happens.
+            Self.log.notice("media key tap off; reviving (running: \(self.keyTap.running))")
+            keyTap.revive()
+            Diagnostics.shared.noteRevival()
+        }
+        Diagnostics.shared.tap.running = keyTap.running
+        Diagnostics.shared.tap.enabled = keyTap.isEnabled
     }
     func syncGlobalHotKey() {
         globalHotKey.sync(GlobalShortcutSpec.resolve(prefs.globalShortcut))
@@ -731,6 +749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     /// Returning false passes the key to macOS, so an unsupported control never goes dead.
     func handleSystemKey(_ action: MediaKeyTap.Action) -> Bool {
+        Diagnostics.shared.noteKey()
         switch action {
         case .volumeUp: return model.stepVolume(up: true)
         case .volumeDown: return model.stepVolume(up: false)
