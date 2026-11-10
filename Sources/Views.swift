@@ -336,55 +336,11 @@ struct IslandView: View {
         .frame(width: size.width, height: size.height)
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius))
     }
-    @ViewBuilder var compactLeading: some View {
-        if model.playing { coverArt(size: 22) }
-        else if model.session.running {
-            Image(systemName: "timer").font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
-        } else if model.showsCalendarActivity {
-            Image(systemName: "calendar").font(.system(size: 12, weight: .medium))
-                .foregroundStyle(model.calendarUrgent ? .orange : tint).frame(width: 25)
-        } else if model.showsWeatherActivity {
-            Image(systemName: model.weatherSymbol).font(.system(size: 12, weight: .medium))
-                .foregroundStyle(tint).frame(width: 25)
-        } else {
-            Image(systemName: model.awakeUntil != nil ? "cup.and.saucer.fill" : "waveform")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
-        }
+    var compactLeading: some View {
+        CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .leading)
     }
-    @ViewBuilder var compactTrailing: some View {
-        if model.calendarUrgent {
-            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(.orange).frame(width: 25)
-        } else if model.session.hasActivity {
-            HStack(spacing: 3) {
-                Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
-                Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
-            }.foregroundStyle(tint)
-        } else if model.playing {
-            PlaybackVisualizer(style: "Bars", playing: model.playing, visible: !model.expanded,
-                               reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                               color: musicTint, spectrum: model.spectrum).frame(width: 25, height: 20)
-        } else if model.showsCalendarActivity {
-            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).frame(width: 25)
-        } else if model.showsWeatherActivity {
-            Text(model.weatherTemperatureText).font(.system(size: 9, weight: .semibold, design: .rounded))
-                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
-        } else if model.showsDownloadsActivity {
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.down").font(.system(size: 8, weight: .semibold))
-                Text(model.leadDownload.flatMap {
-                    DownloadRules.percentText(bytes: $0.bytes, total: $0.total)
-                } ?? "…").font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
-            }.foregroundStyle(tint).frame(width: 25)
-        } else if model.showsMixerActivity {
-            Image(systemName: "slider.vertical.3").font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(tint).frame(width: 25)
-        } else {
-            Image(systemName: model.charging ? "bolt.fill" : (prefs.theme.motif == .catEars ? "pawprint.fill" : "circle.fill"))
-                .font(.system(size: prefs.theme.motif == .catEars && !model.charging ? 9 : 8))
-                .foregroundStyle(tint).frame(width: 25)
-        }
+    var compactTrailing: some View {
+        CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .trailing)
     }
     @ViewBuilder var headerDot: some View {
         switch prefs.theme.motif {
@@ -672,18 +628,7 @@ struct IslandView: View {
         }
     }
     func coverArt(size: CGFloat) -> some View {
-        Group {
-            if let artwork = model.artwork {
-                Image(nsImage: artwork).resizable().scaledToFill()
-            } else if let icon = model.playerIcon {
-                Image(nsImage: icon).resizable().scaledToFit().padding(4)
-            } else {
-                Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(tint)
-            }
-        }.frame(width: size, height: size)
-            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: size * 0.18))
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
-            .accessibilityLabel(model.artwork == nil ? "Music player icon" : "Album artwork for \(model.album)")
+        IslandCoverArt(model: model, tint: tint, size: size)
     }
     var shelfView: some View {
         ZStack {
@@ -1558,5 +1503,169 @@ struct ScreenshotsTabView: View {
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             if copied == item.id { copied = nil }
         }
+    }
+}
+
+
+/// Album artwork at a given size, shared by the panel's header and the compact wings so a second
+/// display's island shows the same picture, not an approximation of it.
+struct IslandCoverArt: View {
+    @ObservedObject var model: IslandState
+    let tint: Color
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let artwork = model.artwork {
+                Image(nsImage: artwork).resizable().scaledToFill()
+            } else if let icon = model.playerIcon {
+                Image(nsImage: icon).resizable().scaledToFit().padding(4)
+            } else {
+                Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(tint)
+            }
+        }.frame(width: size, height: size)
+            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: size * 0.18))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+            .accessibilityLabel(model.artwork == nil ? "Music player icon" : "Album artwork for \(model.album)")
+    }
+}
+
+/// The two wings of the compact island. Extracted so the mirrors on other displays draw exactly
+/// what the active display draws, instead of a second implementation that drifts.
+struct CompactWingView: View {
+    enum Side { case leading, trailing }
+    @ObservedObject var model: IslandState
+    @ObservedObject var prefs: Preferences
+    let tint: Color
+    let musicTint: Color
+    let side: Side
+
+    var body: some View {
+        switch side {
+        case .leading: leading
+        case .trailing: trailing
+        }
+    }
+
+    @ViewBuilder var leading: some View {
+        if model.playing { IslandCoverArt(model: model, tint: tint, size: 22) }
+        else if model.session.running {
+            Image(systemName: "timer").font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
+        } else if model.showsCalendarActivity {
+            Image(systemName: "calendar").font(.system(size: 12, weight: .medium))
+                .foregroundStyle(model.calendarUrgent ? .orange : tint).frame(width: 25)
+        } else if model.showsWeatherActivity {
+            Image(systemName: model.weatherSymbol).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(tint).frame(width: 25)
+        } else {
+            Image(systemName: model.awakeUntil != nil ? "cup.and.saucer.fill" : "waveform")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
+        }
+    }
+
+    @ViewBuilder var trailing: some View {
+        if model.calendarUrgent {
+            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
+                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(.orange).frame(width: 25)
+        } else if model.session.hasActivity {
+            HStack(spacing: 3) {
+                Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
+                Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+            }.foregroundStyle(tint)
+        } else if model.playing {
+            PlaybackVisualizer(style: "Bars", playing: model.playing, visible: true,
+                               reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                               color: musicTint, spectrum: model.spectrum).frame(width: 25, height: 20)
+        } else if model.showsCalendarActivity {
+            Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
+                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).frame(width: 25)
+        } else if model.showsWeatherActivity {
+            Text(model.weatherTemperatureText).font(.system(size: 9, weight: .semibold, design: .rounded))
+                .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
+        } else if model.showsDownloadsActivity {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.down").font(.system(size: 8, weight: .semibold))
+                Text(model.leadDownload.flatMap {
+                    DownloadRules.percentText(bytes: $0.bytes, total: $0.total)
+                } ?? "…").font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+            }.foregroundStyle(tint).frame(width: 25)
+        } else if model.showsMixerActivity {
+            Image(systemName: "slider.vertical.3").font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint).frame(width: 25)
+        } else {
+            Image(systemName: model.charging ? "bolt.fill" : (prefs.theme.motif == .catEars ? "pawprint.fill" : "circle.fill"))
+                .font(.system(size: prefs.theme.motif == .catEars && !model.charging ? 9 : 8))
+                .foregroundStyle(tint).frame(width: 25)
+        }
+    }
+}
+
+/// The island on a display that is not the active one: the same pill and the same wings, with one
+/// job — hand the panel over to this screen. It never expands in place, so there is exactly one live
+/// panel and no second copy of the model to keep in step.
+struct MirrorIslandView: View {
+    @ObservedObject var model: IslandState
+    @ObservedObject var prefs: Preferences
+    let placement: IslandPlacement
+    /// Hovering another display's island shows the preview, exactly as hovering the real one does;
+    /// only a click opens the panel. Hover used to expand, which made a pointer crossing the top
+    /// edge of a second monitor throw a full panel open there.
+    let onPreview: () -> Void
+    let onOpen: () -> Void
+    @State private var hoverWork: DispatchWorkItem?
+
+    private var tint: Color { prefs.color }
+    private var musicTint: Color { (prefs.artworkAdaptiveTint ? model.artworkTint : nil) ?? tint }
+
+    var body: some View {
+        let size = CompactBounce.size(restingWidth: pillWidth, topInset: placement.topInset, bounced: false)
+        ZStack {
+            UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15)
+                .fill(Color.black)
+            if placement.hasNotch && model.showsCompactActivity {
+                HStack(spacing: 0) {
+                    CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .leading)
+                        .frame(width: wing, height: size.height)
+                    Color.clear.frame(width: placement.notchWidth)
+                    CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .trailing)
+                        .frame(width: wing, height: size.height)
+                }
+            } else {
+                HStack {
+                    CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .leading)
+                        .frame(width: 32, height: size.height)
+                    Spacer(minLength: 0)
+                    CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .trailing)
+                        .frame(minWidth: 36).frame(height: size.height)
+                }.padding(.horizontal, 10)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hoverWork?.cancel(); hoverWork = nil
+            guard inside else { return }
+            // The same dwell the active island uses, so a pointer crossing the top edge on its way
+            // to somewhere else does not move the panel, and the preview it hands over to is the
+            // same one a hover on the real island produces.
+            let work = DispatchWorkItem(block: onPreview)
+            hoverWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+        }
+        .onTapGesture(perform: onOpen)
+        .help("Island on \(placement.displayName)")
+        .accessibilityLabel("Island on \(placement.displayName)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// The width the active island would have on this display: the notch plus its two wings, or
+    /// the 192pt pill when there is no notch to hang them from.
+    private var pillWidth: CGFloat {
+        guard placement.hasNotch else { return placement.compactWidth }
+        return placement.notchWidth + (model.showsCompactActivity ? model.wingWidth * 2 : 0)
+    }
+
+    private var wing: CGFloat {
+        max(25, (pillWidth - placement.notchWidth) / 2)
     }
 }

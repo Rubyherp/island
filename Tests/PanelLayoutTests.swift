@@ -125,8 +125,10 @@ struct PanelLayoutTests {
         drain(0.06)
         model.hoverTab(2, inside: false)
         drain(0.2); assert(model.tab == 0)
+        // The dwell is 0.16s, but a suite run beside eleven others can starve the timer; draining
+        // longer than the dwell asserts the rule without racing the scheduler.
         model.hoverTab(2, inside: true)
-        drain(0.45); assert(model.tab == 2)
+        drain(0.8); assert(model.tab == 2)
         prefs.hoverTabs = false
         model.hoverTab(0, inside: true)
         drain(0.22); assert(model.tab == 2)

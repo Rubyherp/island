@@ -19,7 +19,28 @@ Earlier releases are documented in the commit log.
   countdown or a weather refresh that came due while the lid was shut is correct on the first tick
   after it opens — the session reads its deadline, it does not count down per tick.
 
+### Fixed
+
+- **Hovering another display's island previews instead of throwing the panel open.** Every display
+  already keeps an island, and touching one hands the panel over; the hover used to arrive at full
+  size, so a pointer crossing the top edge of a second monitor opened the whole panel there. Hover
+  now hands over the same preview the island itself shows, and a click still opens it. Volume and
+  mute overlays follow the pointer's display, brightness stays on the built-in panel.
+
 ### Added
+
+- **A Diagnostics pane that answers "why is it not working".** Settings → Diagnostics shows the
+  media-key tap by name — off, no permission, not installed, interrupted, listening — instead of one
+  green dot for five different states, counts how often macOS switched the tap off and Island put it
+  back, names the last overlay and the display it was drawn on, and copies the lot as plain text.
+  The tap is asked whether it is enabled, not whether its port exists, because those disagree
+  exactly when the keys go quiet.
+
+- **An island on every display.** A second monitor now keeps the same pill along its top; touching
+  it hands the panel to that screen, and the display you left keeps its own pill. The pill is the
+  same widget — artwork, timer, calendar, weather, downloads, mixer — because the wings were
+  extracted once and both surfaces draw them. Volume overlays appear on the display under the
+  pointer; brightness stays on the built-in panel, which is the only screen those keys can change.
 
 - **A screenshot can be copied from the Shots section.** The button beside the eye copies the
   picture itself — PNG for fidelity, TIFF for the apps that still ask for it — so it pastes into a

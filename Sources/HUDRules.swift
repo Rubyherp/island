@@ -54,9 +54,21 @@ struct MediaKeyTracker {
 /// brightness key goes straight past Island. The only trustworthy answer comes from
 /// asking the tap itself, and a tap that cannot be re-enabled has to be rebuilt.
 enum MediaKeyTapHealth {
-    static func needsRevive(configured: Bool, trusted: Bool, enabled: Bool) -> Bool {
-        guard configured, trusted else { return false }
-        return !enabled
+    /// What the watchdog should do about the tap it just looked at.
+    ///
+    /// `start` and `revive` are separate on purpose: a tap that was never built is not an
+    /// interruption, and counting the first build as a repair would make every launch report a
+    /// fault that never happened.
+    enum Action: Equatable {
+        case leave
+        case start
+        case revive
+    }
+
+    static func action(configured: Bool, trusted: Bool, running: Bool, enabled: Bool) -> Action {
+        guard configured, trusted else { return .leave }
+        guard running else { return .start }
+        return enabled ? .leave : .revive
     }
 }
 

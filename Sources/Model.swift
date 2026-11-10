@@ -33,6 +33,9 @@ final class Preferences: ObservableObject {
     @Published var showBattery: Bool { didSet { save() } }
     @Published var preferredPlayer: String { didSet { save() } }
     @Published var screenID: String { didSet { save() } }
+    /// Every other display keeps a pill of its own. On by default because a second monitor with a
+    /// dead strip along its top reads as "the app forgot my screen".
+    @Published var islandsOnEveryDisplay: Bool { didSet { save() } }
     @Published var hapticsEnabled: Bool { didSet { save() } }
     @Published var hapticExpansion: Bool { didSet { save() } }
     @Published var hapticControls: Bool { didSet { save() } }
@@ -143,7 +146,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "systemHUD": false, "updateCheck": true, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "islandsOnEveryDisplay": true, "systemHUD": false, "updateCheck": true, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -181,6 +184,7 @@ final class Preferences: ObservableObject {
         showBattery = store.bool(forKey: "showBattery")
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
+        islandsOnEveryDisplay = store.bool(forKey: "islandsOnEveryDisplay")
         systemHUD = store.bool(forKey: "systemHUD")
         updateCheck = store.bool(forKey: "updateCheck")
         hudBrightness = store.bool(forKey: "hudBrightness")
@@ -227,7 +231,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "systemHUD": systemHUD, "updateCheck": updateCheck, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "islandsOnEveryDisplay": islandsOnEveryDisplay, "systemHUD": systemHUD, "updateCheck": updateCheck, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
