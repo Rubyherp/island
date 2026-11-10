@@ -16,6 +16,13 @@ Earlier releases are documented in the commit log.
   message or a document as an image rather than as a file path. The button ticks for a moment,
   because a copy is otherwise silent.
 
+### Added
+
+- **The build names itself.** The menu bar menu opens with `Island 1.13.4 (23) · a1b2c3d`, the
+  Settings sidebar footer shows the same, and `Island --version` prints it from a shell. The commit
+  is baked into `Info.plist` by `scripts/build.sh`, and a tree with uncommitted changes says
+  `-dirty` rather than pretending to be a release.
+
 ## [1.13.4] — 2026-11-08
 
 ### Added

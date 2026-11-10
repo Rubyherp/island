@@ -1,4 +1,24 @@
 import Foundation
+
+/// What the app calls itself.
+///
+/// A version alone cannot tell two local builds apart, and "is this the build I think it is?"
+/// has been a real question more than once. The build number and the commit make it answerable
+/// from anywhere the app shows its name.
+enum BuildIdentity {
+    /// `1.13.4 (23) · a1b2c3d` — the build and commit are dropped when unknown, so a plain
+    /// `swiftc` run of the sources still prints something sensible.
+    static func line(version: String, build: String, commit: String) -> String {
+        var text = version.isEmpty ? "dev" : version
+        let build = build.trimmingCharacters(in: .whitespaces)
+        if !build.isEmpty { text += " (\(build))" }
+        let commit = commit.trimmingCharacters(in: .whitespaces)
+        if !commit.isEmpty, commit != "unknown", commit != "dev" { text += " · \(commit)" }
+        return text
+    }
+}
+
+
 import CoreGraphics
 
 enum IslandPresentation: Int { case compact, preview, full }

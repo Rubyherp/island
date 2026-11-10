@@ -15,6 +15,14 @@ struct CoreTests {
         assert(HUDStep.step(99.9, up: true) == 100)
         assert(HUDStep.step(-4, up: true) == 6.25 && HUDStep.step(140, up: false) == 93.75, "Out-of-range readings are clamped")
         print("PASS: HUD volume/brightness steps, grid snapping, clamping at both ends")
+        // Identity: a version alone cannot tell two builds apart, so the build and commit are
+        // shown when they are known and quietly dropped when they are not.
+        assert(BuildIdentity.line(version: "1.13.4", build: "23", commit: "a1b2c3d") == "1.13.4 (23) · a1b2c3d")
+        assert(BuildIdentity.line(version: "1.13.4", build: "23", commit: "") == "1.13.4 (23)")
+        assert(BuildIdentity.line(version: "1.13.4", build: "23", commit: "unknown") == "1.13.4 (23)")
+        assert(BuildIdentity.line(version: "1.13.4", build: "", commit: "a1b2c3d-dirty") == "1.13.4 · a1b2c3d-dirty")
+        assert(BuildIdentity.line(version: "", build: "", commit: "") == "dev", "A bare source build still names itself")
+        print("PASS: the build identity names version, build and commit, and never invents one")
         // Bluetooth route changes already have a connect/disconnect HUD; don't stack a card.
         assert(!OutputAnnouncement.shouldEmitCard(bluetoothRoute: true, hudEnabled: true),
                "AirPods connect must not also emit a Sound output card")
