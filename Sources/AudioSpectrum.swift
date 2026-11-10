@@ -17,7 +17,10 @@ final class AudioSpectrum: ObservableObject {
     private var generation = 0
     private var lastSignal = Date.distantPast
     private var lastUpdate = Date.distantPast
-    private var watchdog: Timer?
+    /// The clock asks for a refresh once a second while a tap is live; there is no timer of its own
+    /// here, so the display going to sleep stops this along with everything else.
+    private var watching = false
+    private var watchingStatus = ""
 
     func update(player: String, playing: Bool, enabled: Bool) {
         let bundle = player == "Music" ? "com.apple.Music" : (player == "Spotify" ? "com.spotify.client" : (player == "Firefox" ? "org.mozilla.firefox" : ""))
@@ -34,20 +37,10 @@ final class AudioSpectrum: ObservableObject {
         target = next; generation += 1
         let revision = generation
         levels = Array(repeating: 0, count: 11); receivingAudio = false
-        watchdog?.invalidate(); watchdog = nil
+        watching = !next.isEmpty
+        watchingStatus = "Live \(scope)"
         status = !enabled ? "Beat reaction is off" : (next.isEmpty ? "Play music to start" : "Requesting \(scope)…")
-        if !next.isEmpty {
-            lastSignal = .distantPast; lastUpdate = Date()
-            watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                if Date().timeIntervalSince(self.lastUpdate) > 2 {
-                    self.levels = Array(repeating: 0, count: 11); self.receivingAudio = false
-                }
-                if Date().timeIntervalSince(self.lastSignal) > 3, self.status == "Live \(scope)" {
-                    self.receivingAudio = false; self.status = "Waiting for audible \(scope)"
-                }
-            }
-        }
+        if watching { lastSignal = .distantPast; lastUpdate = Date() }
         lifecycle.async { [weak self] in
             guard let self else { return }
             self.tearDown()
@@ -60,8 +53,21 @@ final class AudioSpectrum: ObservableObject {
         }
     }
     func retry() { target = "" }
+
+    /// Called by the app clock once a second. Levels nobody can see decay to zero, and a live tap
+    /// that has gone quiet says so instead of leaving a frozen bar chart on screen.
+    func tick() {
+        guard watching else { return }
+        if Date().timeIntervalSince(lastUpdate) > 2 {
+            levels = Array(repeating: 0, count: 11); receivingAudio = false
+        }
+        if Date().timeIntervalSince(lastSignal) > 3, status == watchingStatus {
+            receivingAudio = false; status = "Waiting for audible \(watchingStatus.replacingOccurrences(of: "Live ", with: ""))"
+        }
+    }
+
     func stop() {
-        target = ""; generation += 1; watchdog?.invalidate(); watchdog = nil
+        target = ""; generation += 1; watching = false
         levels = Array(repeating: 0, count: 11); receivingAudio = false
         lifecycle.async { [self] in tearDown() }
     }

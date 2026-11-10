@@ -213,7 +213,6 @@ final class ClipboardStore: ObservableObject {
     private let pasteboard: NSPasteboard
     private let fileURL: URL
     private let imagesURL: URL
-    private var timer: Timer?
     private var lastChange = -1
     private let queue = DispatchQueue(label: "local.island.clipboard")
 
@@ -228,7 +227,6 @@ final class ClipboardStore: ObservableObject {
         lastChange = pasteboard.changeCount
     }
 
-    deinit { timer?.invalidate() }
 
     static func defaultFileURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -240,21 +238,14 @@ final class ClipboardStore: ObservableObject {
 
     // MARK: - Recording
 
+    /// Recording is a state, not a timer: the app's one clock polls this at its own cadence.
     func setRecording(_ on: Bool) {
         guard on != recording else { return }
         recording = on
-        if on {
-            lastChange = pasteboard.changeCount
-            let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in self?.capture() }
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
-        } else {
-            timer?.invalidate()
-            timer = nil
-        }
+        if on { lastChange = pasteboard.changeCount }
     }
 
-    /// Called by the timer; also usable directly, which is what the tests do.
+    /// Called by the app's clock; also usable directly, which is what the tests do.
     func capture() {
         guard recording else { return }
         let change = pasteboard.changeCount

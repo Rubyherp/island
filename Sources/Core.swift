@@ -2183,6 +2183,62 @@ enum GlobalShortcutSpec: String, CaseIterable {
 /// When "Bounce on hover, click to open" is on, hovering the compact notch
 /// nudges it outward with a spring instead of opening the preview or full panel;
 /// clicking then expands the full panel.
+/// One clock for the app's periodic work.
+///
+/// The panel used to keep a timer per job — 1s for the session, 1.5s for the media-key watchdog,
+/// 0.75s for the clipboard, 30s for Bluetooth, 20 minutes for weather — so five wakeups were
+/// scheduled where one would do, and every one of them kept firing with the display asleep and
+/// nothing on screen to update. A single 1s tick asks this schedule which jobs are due; a sleeping
+/// display stops the clock, and the first tick after waking runs each job exactly once.
+struct TickSchedule {
+    enum Job: String, CaseIterable {
+        case session, hud, clipboard, spectrum, bluetooth, weather
+    }
+
+    /// Seconds between runs. `.session` is also the base rate of the one timer that drives them all.
+    static func interval(_ job: Job) -> TimeInterval {
+        switch job {
+        case .session: return 1
+        case .hud: return 1.5
+        // The clipboard used to poll at 0.75s; a 1s base tick cannot resolve finer than itself, and
+        // a copy noticed within a second is indistinguishable from one noticed within 0.75s.
+        case .clipboard: return 1
+        case .spectrum: return 1
+        case .bluetooth: return 30
+        case .weather: return 20 * 60
+        }
+    }
+
+    /// Timer callbacks arrive a few milliseconds either side of their deadline, and a job asked for
+    /// "1s later" at 0.999s would otherwise slip a whole extra tick.
+    static let tolerance: TimeInterval = 0.02
+
+    private var last: [Job: TimeInterval] = [:]
+    private(set) var asleep = false
+
+    /// Nothing is dated while asleep, so nothing is "missed" by it.
+    mutating func sleep() { asleep = true }
+
+    /// Waking runs every job once, however long the display was away — never once per interval it lasted.
+    mutating func wake(at now: TimeInterval) {
+        asleep = false
+        for job in Job.allCases { last[job] = now - Self.interval(job) }
+    }
+
+    /// The jobs whose cadence has elapsed. Each returned job is stamped as run at `now`.
+    mutating func due(_ now: TimeInterval) -> [Job] {
+        guard !asleep else { return [] }
+        var ready: [Job] = []
+        for job in Job.allCases {
+            let since = last[job] ?? -.greatestFiniteMagnitude
+            guard now - since >= Self.interval(job) - Self.tolerance else { continue }
+            last[job] = now
+            ready.append(job)
+        }
+        return ready
+    }
+}
+
 enum CompactBounce {
     static let widthDelta: CGFloat = 28
     static let heightDelta: CGFloat = 6

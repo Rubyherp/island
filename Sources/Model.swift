@@ -421,7 +421,6 @@ final class IslandState: ObservableObject {
     @Published var weatherSearching = false
     @Published var weatherError = ""
     let weatherClient = WeatherClient()
-    var weatherTimer: Timer?
     @Published var reminders: [ReminderSnapshot] = []
     @Published var reminderAccess: ReminderAccess = .notDetermined
     @Published var reminderError = ""
@@ -465,7 +464,6 @@ final class IslandState: ObservableObject {
     @Published var showingAwakeMenu = false
     @Published var showingOutputMenu = false
     @Published var completed = 0
-    var timer: Timer?
     var onActivity: ((ActivityCard) -> Void)?
     var onHUD: ((HUDKind) -> Void)?
     var onExpand: (() -> Void)?
@@ -566,9 +564,6 @@ final class IslandState: ObservableObject {
         weatherQuery = prefs.weatherCity.name
         #if !ISLAND_LAYOUT_TESTS
         refreshWeather()
-        let weatherTimer = Timer(timeInterval: 20 * 60, repeats: true) { [weak self] _ in self?.refreshWeather() }
-        self.weatherTimer = weatherTimer
-        RunLoop.main.add(weatherTimer, forMode: .common)
         #endif
         reminderStore.onChange = { [weak self] in
             guard let self else { return }
@@ -598,9 +593,6 @@ final class IslandState: ObservableObject {
             }
             mediaObservers.append(token)
         }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
     var clock: String { String(format: "%02d:%02d", session.remaining / 60, session.remaining % 60) }
     func syncAudio() {
@@ -1339,9 +1331,8 @@ final class IslandState: ObservableObject {
         bluetooth.stop()
         calendar.stop()
         reminderStore.stop()
-        weatherTimer?.invalidate()
         spectrum.stop()
-        persistTimer(); saveShelf(); stopAwake(); timer?.invalidate(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
+        persistTimer(); saveShelf(); stopAwake(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }
         mediaObservers.removeAll()
     }

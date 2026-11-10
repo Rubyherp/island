@@ -68,7 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let activityPresenter = ActivityPresenter()
     let hudPresenter = HudPresenter()
     let keyTap = MediaKeyTap()
-    var hudWatchdog: Timer?
+    var clock: Timer?
+    var schedule = TickSchedule()
+    var displayAsleep = false
+    var sleepObservers: [NSObjectProtocol] = []
     let shelfPreview = ShelfPreviewController()
     var settingsWindow: NSWindow?
     var onboardingWindow: NSWindow?
@@ -258,10 +261,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.hudPresenter.reassert()
             }
         }
-        // Accessibility trust can be granted while Island is already running, so the key tap is
-        // re-checked on a slow timer instead of only at launch.
-        let watchdog = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.syncSystemHUD() }
-        hudWatchdog = watchdog; RunLoop.main.add(watchdog, forMode: .common)
+        // One clock drives every periodic job: the session tick, the media-key watchdog, the
+        // clipboard, Bluetooth and weather. See `TickSchedule`, which owns the cadences.
+        startClock()
         syncSystemHUD()
         // Repair the agent at launch, so a copy that moved after it was enabled still opens at login.
         LoginItem.sync(enabled: prefs.launchAtLogin)
@@ -848,7 +850,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.reminderStore.refreshAccess()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
-    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); globalHotKey.stop(); hudWatchdog?.invalidate(); shelfPreview.close(); model.shutdown(); pointerWork?.cancel(); if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }; if let monitor { NSEvent.removeMonitor(monitor) } }
+    // MARK: - The one clock
+
+    /// One timer for the whole app. `TickSchedule` decides which jobs a tick owes, so a job that
+    /// wants 30 seconds costs nothing between ticks and nothing at all while the display sleeps.
+    func startClock() {
+        guard clock == nil else { return }
+        let timer = Timer(timeInterval: TickSchedule.interval(.session), repeats: true) { [weak self] _ in
+            self?.runDueJobs()
+        }
+        // A timer that may be a tenth of a second late lets the system batch wakeups with other work.
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        clock = timer
+        observeDisplaySleep()
+    }
+
+    func stopClock() {
+        clock?.invalidate()
+        clock = nil
+    }
+
+    func runDueJobs() {
+        let now = Date().timeIntervalSinceReferenceDate
+        for job in schedule.due(now) {
+            switch job {
+            case .session: model.tick()
+            case .hud: syncSystemHUD()
+            case .clipboard: model.clipboard.capture()
+            case .spectrum: model.spectrum.tick()
+            case .bluetooth: model.bluetooth.pollIfRunning()
+            case .weather: model.refreshWeather()
+            }
+        }
+    }
+
+    /// A sleeping display has nothing to draw and nobody to draw it for. Parking the clock is the
+    /// difference between an app that wakes the machine five times a second all night and one that
+    /// is actually asleep; on wake the first tick owes every job once.
+    func observeDisplaySleep() {
+        guard sleepObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification] {
+            sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.setDisplayAsleep(true)
+            })
+        }
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.setDisplayAsleep(false)
+            })
+        }
+    }
+
+    func setDisplayAsleep(_ asleep: Bool) {
+        guard asleep != displayAsleep else { return }
+        displayAsleep = asleep
+        if asleep {
+            schedule.sleep()
+            stopClock()
+            Self.log.notice("display asleep; clock parked")
+        } else {
+            schedule.wake(at: Date().timeIntervalSinceReferenceDate)
+            startClock()
+            // Everything that went stale while the lid was shut, in one pass.
+            runDueJobs()
+            Self.log.notice("display awake; clock resumed")
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { activityPresenter.dismiss(); hudPresenter.dismiss(); keyTap.stop(); globalHotKey.stop(); stopClock(); shelfPreview.close(); model.shutdown(); pointerWork?.cancel(); if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }; if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }; if let monitor { NSEvent.removeMonitor(monitor) } }
 }
 
 /// A pill on a display the panel is not on, and the geometry it was built for.
