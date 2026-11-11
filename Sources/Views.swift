@@ -540,22 +540,30 @@ struct IslandView: View {
                     Text(model.session.remaining == 0 ? "Take a breath." : (model.session.isBreak ? "Step away from the screen." : "Make room for one thing."))
                         .font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Button { model.toggleTimer() } label: {
-                        Label(model.session.running ? "Pause" : "Start", systemImage: model.session.running ? "pause.fill" : "play.fill")
+                        HStack(spacing: 6) {
+                            Image(systemName: model.session.running ? "pause.fill" : "play.fill")
+                            Text(model.session.running ? "Pause" : "Start")
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                             .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
                     }.buttonStyle(.plain)
                     if model.session.remaining == 0 && !model.session.isBreak {
                         Button { model.startBreak(5) } label: {
-                            Label("5m Break", systemImage: "cup.and.saucer.fill")
+                            HStack(spacing: 6) {
+                                Image(systemName: "cup.and.saucer.fill")
+                                Text("5m Break")
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
                                 .font(.system(size: 10, weight: .semibold))
-                                .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .padding(.horizontal, 8).padding(.vertical, 8)
                                 .background(tint.opacity(0.16), in: Capsule())
                                 .foregroundStyle(tint)
                         }
