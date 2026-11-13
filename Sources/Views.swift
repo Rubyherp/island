@@ -665,9 +665,9 @@ struct IslandView: View {
                     Text(model.session.remaining == 0 ? "Take a breath." : (model.session.isBreak ? "Step away from the screen." : "Make room for one thing."))
                         .font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Button { model.toggleTimer() } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Image(systemName: model.session.running ? "pause.fill" : "play.fill")
                             Text(model.session.running ? "Pause" : "Start")
                                 .lineLimit(1)
@@ -675,33 +675,75 @@ struct IslandView: View {
                         }
                             .font(.system(size: 11, weight: .semibold))
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .padding(.horizontal, 11).padding(.vertical, 7)
                             .background(prefs.theme.gradient, in: Capsule()).foregroundStyle(.black)
                     }.buttonStyle(.plain)
                     if model.session.remaining == 0 && !model.session.isBreak {
                         Button { model.startBreak(5) } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 4) {
                                 Image(systemName: "cup.and.saucer.fill")
                                 Text("5m Break")
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                             }
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 9.5, weight: .semibold))
                                 .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 8).padding(.vertical, 8)
+                                .padding(.horizontal, 8).padding(.vertical, 7)
                                 .background(tint.opacity(0.16), in: Capsule())
                                 .foregroundStyle(tint)
                         }
                         .buttonStyle(.plain)
                         .help("Start a 5-minute break")
+                    } else {
+                        HStack(spacing: 3) {
+                            Button { model.adjustTimerMinutes(by: -5) } label: {
+                                Text("-5m")
+                                    .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(model.session.remaining > 5 * 60 ? 0.8 : 0.35))
+                                    .padding(.horizontal, 6)
+                                    .frame(height: 22)
+                                    .background(Color.white.opacity(0.06), in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(model.session.remaining <= 60)
+                            .help("Subtract 5 minutes")
+
+                            Button { model.adjustTimerMinutes(by: 5) } label: {
+                                Text("+5m")
+                                    .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(tint)
+                                    .padding(.horizontal, 6)
+                                    .frame(height: 22)
+                                    .background(tint.opacity(0.13), in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Add 5 minutes")
+                        }
                     }
                     iconButton("arrow.counterclockwise", title: "Reset timer") { model.resetTimer() }
                 }
-                HStack(spacing: 5) {
-                    Text("\(model.completed) done")
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(.gray)
-                        .fixedSize()
+                HStack(spacing: 4.5) {
+                    if model.focusDailyStats.sessions > 0 {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 7.5, weight: .semibold))
+                                .foregroundStyle(tint)
+                            Text("\(model.focusDailyStats.sessions) today (\(model.focusDailyStats.minutes)m)")
+                                .font(.system(size: 8, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .fixedSize()
+                        }
+                        .help("\(model.completed) total sessions completed all-time")
+                    } else {
+                        Text("\(model.completed) done")
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(.gray)
+                            .fixedSize()
+                    }
                     Text("·")
                         .font(.system(size: 8.5))
                         .foregroundStyle(.gray.opacity(0.5))
@@ -918,31 +960,22 @@ struct IslandView: View {
                                     if ImageActions.isImage(url) {
                                         iconButton("text.viewfinder", title: "Copy text from image (OCR)") {
                                             let target = model.resolveShelfFile(url) ?? url
-                                            ImageActions.extractTextToClipboard(from: target) { msg in
+                                            ImageActions.extractTextToClipboard(from: target, onText: { text in
+                                                if model.clipboard.recording { model.clipboard.record(text) }
+                                            }) { msg in
                                                 model.setShelfNotice(msg)
                                                 model.showGestureHint(msg)
                                             }
                                         }
-                                        if url.pathExtension.lowercased() != "png" {
-                                            iconButton("photo.badge.arrow.down", title: "Convert \(url.lastPathComponent) to PNG") {
-                                                let target = model.resolveShelfFile(url) ?? url
-                                                if let png = ImageActions.convertToPNG(target) {
-                                                    model.addFiles([png])
-                                                    model.showGestureHint("Saved \(png.lastPathComponent)")
-                                                }
-                                            }
-                                        } else {
-                                            iconButton("arrow.down.right.and.arrow.up.left", title: "Create 50% scaled copy of \(url.lastPathComponent)") {
-                                                let target = model.resolveShelfFile(url) ?? url
-                                                if let scaled = ImageActions.resizeHalf(target) {
-                                                    model.addFiles([scaled])
-                                                    model.showGestureHint("Saved \(scaled.lastPathComponent)")
-                                                }
-                                            }
-                                        }
+                                    }
+                                    iconButton("doc.on.doc", title: "Copy \(url.lastPathComponent) to clipboard") {
+                                        model.copySingleFileToPasteboard(url)
+                                    }
+                                    iconButton("eye", title: "Quick Look \(url.lastPathComponent) (Space)") {
+                                        model.previewFile(url)
                                     }
                                     iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
-                                    iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") {
+                                    iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent) in Finder") {
                                         if let target = model.resolveShelfFile(url) {
                                             NSWorkspace.shared.activateFileViewerSelecting([target])
                                         } else {
@@ -951,6 +984,38 @@ struct IslandView: View {
                                     }
                                     iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
                                 }.padding(4).background(model.shelfSelection.contains(url) ? tint.opacity(0.13) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                                .contextMenu {
+                                    Button("Quick Look") { model.previewFile(url) }
+                                    Button("Open") { model.openFile(url) }
+                                    Button("Reveal in Finder") {
+                                        if let target = model.resolveShelfFile(url) {
+                                            NSWorkspace.shared.activateFileViewerSelecting([target])
+                                        } else {
+                                            model.setShelfNotice("File no longer on disk")
+                                        }
+                                    }
+                                    Divider()
+                                    Button("Copy File") { model.copySingleFileToPasteboard(url) }
+                                    Button("Copy File Path") { model.copySingleFilePath(url) }
+                                    if ImageActions.isImage(url) {
+                                        Button("Copy Text from Image (OCR)") {
+                                            let target = model.resolveShelfFile(url) ?? url
+                                            ImageActions.extractTextToClipboard(from: target, onText: { text in
+                                                if model.clipboard.recording { model.clipboard.record(text) }
+                                            }) { msg in
+                                                model.setShelfNotice(msg)
+                                                model.showGestureHint(msg)
+                                            }
+                                        }
+                                    }
+                                    Button("Share via AirDrop…") {
+                                        if let target = model.resolveShelfFile(url) {
+                                            model.airDropFiles([target])
+                                        }
+                                    }
+                                    Divider()
+                                    Button("Remove from Shelf") { model.removeFile(url) }
+                                }
                                 .onDrag {
                                     let target = model.resolveShelfFile(url) ?? url
                                     return NSItemProvider(contentsOf: target) ?? NSItemProvider()
@@ -1233,7 +1298,10 @@ struct IslandView: View {
                          onSelect: { model.selectClipboardEntry($0) },
                          onPreview: { model.onPreviewImage?($0) },
                          onOCR: { url in
-                             ImageActions.extractTextToClipboard(from: url) { msg in
+                             ImageActions.extractTextToClipboard(from: url, onText: { text in
+                                 if model.clipboard.recording { model.clipboard.record(text) }
+                             }) { msg in
+                                 model.feedback(.control)
                                  model.showGestureHint(msg)
                              }
                          },
@@ -2108,12 +2176,17 @@ struct ClipboardTabView: View {
     var focusRevision: Int = 0
 
     @State private var copied: UUID?
+    @State private var ocrCopied: UUID?
     @State private var query = ""
+    @State private var pinnedOnly = false
     @State private var selectedID: UUID?
     @FocusState private var filterFocused: Bool
 
     private var entries: [ClipboardEntry] { store.entries }
-    private var visibleEntries: [ClipboardEntry] { ClipboardRules.filtered(entries, query: query) }
+    private var pinnedCount: Int { entries.filter(\.pinned).count }
+    private var visibleEntries: [ClipboardEntry] {
+        ClipboardRules.filtered(entries, query: query, pinnedOnly: pinnedOnly)
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -2136,8 +2209,10 @@ struct ClipboardTabView: View {
                 filterBar
                 if visibleEntries.isEmpty {
                     VStack(spacing: 4) {
-                        Text("No matches for “\(query)”").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                        Text("Try a shorter keyword.").font(.system(size: 9)).foregroundStyle(.gray)
+                        Text(pinnedOnly && query.isEmpty ? "No pinned items yet" : "No matches for “\(query)”")
+                            .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        Text(pinnedOnly && query.isEmpty ? "Click the pin icon on any item to keep it at the top." : "Try a shorter keyword.")
+                            .font(.system(size: 9)).foregroundStyle(.gray)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     // Ticked so "4m ago" ages while the panel is open instead of
@@ -2157,12 +2232,20 @@ struct ClipboardTabView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                         ? "\(entries.count) kept · 1–5 quick copy"
+                    Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !pinnedOnly
+                         ? "\(entries.count) kept\(pinnedCount > 0 ? " (\(pinnedCount) pinned)" : "") · 1–5 quick copy"
                          : "\(visibleEntries.count) of \(entries.count)")
                         .font(.system(size: 9)).foregroundStyle(.gray)
                     Spacer(minLength: 2)
-                    Button("Clear", action: store.clear).font(.system(size: 10))
+                    Button("Clear") {
+                        if entries.allSatisfy(\.pinned) {
+                            store.clearAll()
+                        } else {
+                            store.clear()
+                        }
+                    }
+                    .font(.system(size: 10))
+                    .help(entries.contains(where: \.pinned) && !entries.allSatisfy(\.pinned) ? "Clear unpinned history (keeps pinned items)" : "Clear clipboard history")
                     Button("Off", action: onToggle).font(.system(size: 10)).foregroundStyle(.gray)
                 }.buttonStyle(.plain)
             }
@@ -2207,11 +2290,38 @@ struct ClipboardTabView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear filter")
             }
+            if pinnedCount > 0 || pinnedOnly {
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        pinnedOnly.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 7.5, weight: .bold))
+                        Text("\(pinnedCount)")
+                            .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(pinnedOnly ? .black : tint)
+                    .padding(.horizontal, 6)
+                    .frame(height: 16)
+                    .background(pinnedOnly ? tint : tint.opacity(0.14), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(pinnedOnly ? "Show all clipboard items" : "Show only pinned items (\(pinnedCount))")
+                .accessibilityLabel("Toggle pinned items filter")
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: 21)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
         .onChange(of: query) { _, _ in
+            selectedID = visibleEntries.first?.id
+        }
+        .onChange(of: pinnedOnly) { _, _ in
+            if pinnedOnly && pinnedCount == 0 { pinnedOnly = false }
             selectedID = visibleEntries.first?.id
         }
         .onChange(of: focusRevision) { _, _ in
@@ -2271,14 +2381,18 @@ struct ClipboardTabView: View {
             if let imageURL {
                 Button {
                     onOCR?(imageURL)
+                    ocrCopied = entry.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                        if ocrCopied == entry.id { ocrCopied = nil }
+                    }
                 } label: {
-                    Image(systemName: "text.viewfinder")
+                    Image(systemName: ocrCopied == entry.id ? "checkmark" : "text.viewfinder")
                         .font(.system(size: 9.5, weight: .semibold))
                         .frame(width: 14, height: 14)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.gray)
+                .foregroundStyle(ocrCopied == entry.id ? tint : .gray)
                 .help("Copy text from image (OCR)")
                 .accessibilityLabel("Copy text from image")
 
@@ -2366,6 +2480,30 @@ struct ClipboardTabView: View {
         .onHover { inside in
             if inside { selectedID = entry.id }
             else if selectedID == entry.id { selectedID = nil }
+        }
+        .contextMenu {
+            Button("Copy") { copy(entry) }
+            Button(entry.pinned ? "Unpin" : "Pin to Top") {
+                store.togglePin(entry)
+                if pinnedOnly && entry.pinned && pinnedCount <= 1 {
+                    pinnedOnly = false
+                }
+            }
+            if let imageURL {
+                Button("Copy Text from Image (OCR)") { onOCR?(imageURL) }
+                Button("Quick Look") { onPreview?(imageURL) }
+            }
+            if !entry.isImage, let cleanSpec = ClipboardRules.smartClean(entry.text) {
+                Button("\(cleanSpec.label) & Copy") { onClean?(entry) }
+            }
+            if let webURL {
+                Button("Open Link") { NSWorkspace.shared.open(webURL) }
+            }
+            if let onSaveToShelf {
+                Button("Save to Shelf") { onSaveToShelf(entry) }
+            }
+            Divider()
+            Button("Delete") { store.remove(entry) }
         }
         .modifier(ClipboardImageDrag(url: imageURL))
     }

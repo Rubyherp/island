@@ -139,14 +139,20 @@ enum ClipboardRules {
         pasteOnClick && trusted && !optionHeld
     }
 
-    /// Filters clipboard history by query (case- and diacritic-insensitive) while
-    /// preserving pinned-first ordering. Empty or whitespace queries return the full list.
-    static func filtered(_ entries: [ClipboardEntry], query: String) -> [ClipboardEntry] {
+    /// Filters clipboard history by query (case- and diacritic-insensitive) and optional pinned-only mode
+    /// while preserving pinned-first ordering.
+    static func filtered(_ entries: [ClipboardEntry], query: String, pinnedOnly: Bool = false) -> [ClipboardEntry] {
+        let base = pinnedOnly ? entries.filter(\.pinned) : entries
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return entries }
-        return entries.filter {
+        guard !trimmed.isEmpty else { return base }
+        return base.filter {
             $0.text.localizedStandardContains(trimmed) || $0.preview.localizedStandardContains(trimmed)
         }
+    }
+
+    /// Removes all unpinned entries while preserving pinned favorites.
+    static func clearingUnpinned(_ entries: [ClipboardEntry]) -> [ClipboardEntry] {
+        ordered(entries.filter(\.pinned))
     }
 
     /// Moves the highlighted entry up (`delta < 0`) or down (`delta > 0`) inside the visible list.
@@ -426,6 +432,12 @@ final class ClipboardStore: ObservableObject {
     }
 
     func clear() {
+        entries = ClipboardRules.clearingUnpinned(entries)
+        discardImages()
+        persist()
+    }
+
+    func clearAll() {
         entries = []
         discardImages(all: true)
         persist()

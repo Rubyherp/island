@@ -496,12 +496,14 @@ final class IslandState: ObservableObject {
     @Published var showingOutputMenu = false
     @Published var showingTelemetryMenu = false
     @Published var completed = 0
+    @Published var focusDailyStats = FocusDailyStats.current(from: nil)
     var onActivity: ((ActivityCard) -> Void)?
     var onHUD: ((HUDKind) -> Void)?
     var onExpand: (() -> Void)?
     var onSettings: (() -> Void)?
     var onCollapse: (() -> Void)?
     var onPreview: (() -> Void)?
+    var onAutoPeek: ((TimeInterval) -> Void)?
     var polls = 0
     var mediaBusy = false
     var nativeProbeAt: Date?
@@ -509,6 +511,8 @@ final class IslandState: ObservableObject {
     var lastVolumeWrite = Date.distantPast
     var fileIcons: [URL: NSImage] = [:]
     var batteryWatch = BatteryWatch()
+    var spikeWatch = SystemSpikeWatch()
+    var autoPeekedMeetings = Set<String>()
     let spectrum = AudioSpectrum()
     let audioOutputs = AudioOutputs()
     let bluetooth = BluetoothMonitor()
@@ -588,7 +592,15 @@ final class IslandState: ObservableObject {
             if let output = self.audioOutputs.selected {
                 let bluetoothRoute = output.isBluetooth || self.audioOutputs.previous?.isBluetooth == true
                 if OutputAnnouncement.shouldEmitCard(bluetoothRoute: bluetoothRoute, hudEnabled: self.prefs.systemHUD) {
-                    self.emitActivity(ActivityCard(kind: .output, title: "Sound output changed", detail: output.name))
+                    let btBattery = self.peripheralBatteries.first(where: {
+                        output.name.localizedCaseInsensitiveContains($0.name) || $0.name.localizedCaseInsensitiveContains(output.name)
+                    })?.battery
+                    let detailText = btBattery.map { "\(output.name) · \($0)" } ?? output.name
+                    self.emitActivity(ActivityCard(kind: .output,
+                                                   title: "Sound output changed",
+                                                   detail: detailText,
+                                                   customSymbol: output.symbol,
+                                                   actionLabel: "Mixer"))
                 }
             }
             self.refreshVolume(force: true)
@@ -601,6 +613,12 @@ final class IslandState: ObservableObject {
             tab = section
         }
         completed = prefs.store.integer(forKey: "completed")
+        if let rawStats = prefs.store.data(forKey: "focusDailyStats"),
+           let decoded = try? JSONDecoder().decode(FocusDailyStats.self, from: rawStats) {
+            focusDailyStats = FocusDailyStats.current(from: decoded)
+        } else {
+            focusDailyStats = FocusDailyStats.current(from: nil)
+        }
         calendar.onChange = { [weak self] in
             guard let self else { return }
             if self.calendarEvents != self.calendar.events { self.calendarEvents = self.calendar.events }
@@ -722,12 +740,37 @@ final class IslandState: ObservableObject {
                 } else {
                     completed += 1
                     prefs.store.set(completed, forKey: "completed")
+                    let finishedMinutes = max(1, session.duration / 60)
+                    focusDailyStats = focusDailyStats.recordingSession(minutes: finishedMinutes, now: now)
+                    if let data = try? JSONEncoder().encode(focusDailyStats) {
+                        prefs.store.set(data, forKey: "focusDailyStats")
+                    }
                     if prefs.sound { NSSound.beep() }
                     notice = "Session complete. Time for a break."
-                    emitActivity(ActivityCard(kind: .timer, title: "Focus complete", detail: "Take a break · Click to open your timer"))
+                    emitActivity(ActivityCard(kind: .timer,
+                                              title: "Focus complete (\(finishedMinutes)m)",
+                                              detail: "\(focusDailyStats.sessions) today · \(focusDailyStats.minutes)m focused",
+                                              actionLabel: "Break"))
                 }
             }
             persistTimer()
+        }
+        let topAppLabel = telemetry.topCPUApps.first.map { "\($0.name) (\($0.value))" }
+        if let spike = spikeWatch.update(cpuPercent: cpuPercent, tempC: cpuTempC, topApp: topAppLabel, now: now) {
+            switch spike {
+            case .highCPU(let pct, let topApp):
+                emitActivity(ActivityCard(kind: .system,
+                                          title: "High CPU load · \(pct)%",
+                                          detail: topApp ?? "Sustained processor activity",
+                                          customSymbol: "cpu.fill",
+                                          actionLabel: "Inspect"))
+            case .highTemp(let deg, let topApp):
+                emitActivity(ActivityCard(kind: .system,
+                                          title: "SoC running warm · \(deg)°C",
+                                          detail: topApp ?? "Sustained thermal load",
+                                          customSymbol: "thermometer.high",
+                                          actionLabel: "Inspect"))
+            }
         }
         if let end = awakeUntil, !awakeIndefinite {
             awakeMinutes = max(0, Int(ceil(end.timeIntervalSinceNow / 60)))
@@ -754,6 +797,19 @@ final class IslandState: ObservableObject {
                                       title: "\(event.displayTitle) \(CalendarPlanner.relativeLabel(for: event, now: now))",
                                       detail: detail, url: url,
                                       calendarURL: CalendarLinker.url(for: event)))
+        }
+        // Smart 2-minute meeting auto-peek when a joinable video meeting is about to start
+        if prefs.calendarCompact, calendarAccess == .granted,
+           let next = nextEvent,
+           !autoPeekedMeetings.contains(next.id),
+           CalendarPlanner.meetingURL(for: next) != nil {
+            let untilStart = next.start.timeIntervalSince(now)
+            if untilStart > 0 && untilStart <= 120 {
+                autoPeekedMeetings.insert(next.id)
+                if presentation == .compact {
+                    onAutoPeek?(5.0)
+                }
+            }
         }
     }
     /// Recomputes the three visible events and the compact badge without touching EventKit.
@@ -806,6 +862,12 @@ final class IslandState: ObservableObject {
         feedback(.control)
         session.startBreak(minutes: minutes, now: Date())
         focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
+        notice = ""
+        persistTimer()
+    }
+    func adjustTimerMinutes(by delta: Int) {
+        feedback(.control)
+        session.adjustMinutes(by: delta, now: Date())
         notice = ""
         persistTimer()
     }
