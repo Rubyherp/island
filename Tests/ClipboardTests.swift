@@ -199,6 +199,14 @@ struct ClipboardTests {
         assert(ClipboardRules.smartClean(prettyJSON!.cleaned)?.cleaned == compactJSON, "Multiline JSON minifies")
         assert(ClipboardRules.smartClean("hello   \t  world\n\n\n\nnext")?.cleaned == "hello world\n\nnext",
                "Messy whitespace normalizes")
+        var pinSamples = [
+            ClipboardEntry(text: "pinned item", pinned: true),
+            ClipboardEntry(text: "unpinned item", pinned: false)
+        ]
+        assert(ClipboardRules.filtered(pinSamples, query: "", pinnedOnly: true).map(\.text) == ["pinned item"],
+               "pinnedOnly filter returns only pinned items")
+        pinSamples = ClipboardRules.clearingUnpinned(pinSamples)
+        assert(pinSamples.map(\.text) == ["pinned item"], "clearingUnpinned preserves pinned items")
         print("PASS: capture honours the switch, excludes sensitive pasteboards, and copying back never duplicates")
     }
 }

@@ -70,16 +70,27 @@ struct NativeFilePreview: NSViewRepresentable {
 
 struct ShelfPreviewView: View {
     @ObservedObject var controller: ShelfPreviewController
+    @State private var copied = false
     var body: some View {
         VStack(spacing: 0) {
             if controller.urls.indices.contains(controller.index) {
                 let url = controller.urls[controller.index]
-                HStack {
+                HStack(spacing: 8) {
                     Text(url.lastPathComponent).lineLimit(1)
                     Spacer()
-                    Button { controller.index -= 1 } label: { Image(systemName: "chevron.left") }.disabled(controller.index == 0).accessibilityLabel("Previous preview")
-                    Text("\(controller.index + 1) / \(controller.urls.count)").monospacedDigit()
-                    Button { controller.index += 1 } label: { Image(systemName: "chevron.right") }.disabled(controller.index + 1 >= controller.urls.count).accessibilityLabel("Next preview")
+                    if controller.urls.count > 1 {
+                        Button { controller.index = max(0, controller.index - 1) } label: { Image(systemName: "chevron.left") }.disabled(controller.index == 0).accessibilityLabel("Previous preview")
+                        Text("\(controller.index + 1) / \(controller.urls.count)").monospacedDigit()
+                        Button { controller.index = min(controller.urls.count - 1, controller.index + 1) } label: { Image(systemName: "chevron.right") }.disabled(controller.index + 1 >= controller.urls.count).accessibilityLabel("Next preview")
+                    }
+                    Button(copied ? "Copied" : "Copy") {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.writeObjects([url as NSURL])
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+                    }
+                    Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                     Button("Open") { NSWorkspace.shared.open(url) }
                 }.padding(12)
                 NativeFilePreview(url: url).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,6 +164,41 @@ extension IslandState {
         if shelfSelection.isEmpty, let first = files.first { shelfSelection = [first]; shelfAnchor = first }
         let available = availableSelection()
         if !available.isEmpty { onShelfPreview?(available) }
+    }
+    func previewFile(_ url: URL) {
+        guard let resolved = resolveShelfFile(url) else {
+            setShelfNotice("File no longer on disk")
+            return
+        }
+        shelfSelection = [resolved]
+        shelfAnchor = resolved
+        onShelfPreview?([resolved])
+    }
+    @discardableResult
+    func copySingleFileToPasteboard(_ url: URL) -> Bool {
+        guard let resolved = resolveShelfFile(url) else {
+            setShelfNotice("File no longer on disk")
+            return false
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects([resolved as NSURL])
+        feedback(.control)
+        setShelfNotice("Copied \(resolved.lastPathComponent)")
+        return true
+    }
+    @discardableResult
+    func copySingleFilePath(_ url: URL) -> Bool {
+        guard let resolved = resolveShelfFile(url) else {
+            setShelfNotice("File no longer on disk")
+            return false
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(resolved.path, forType: .string)
+        feedback(.control)
+        setShelfNotice("Copied path")
+        return true
     }
     func removeSelection() {
         let selected = shelfSelection

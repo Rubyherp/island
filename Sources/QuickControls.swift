@@ -93,6 +93,7 @@ extension IslandView {
                                     hasDownloads: !model.downloads.isEmpty,
                                     hasFocusActivity: model.session.hasActivity,
                                     hasCalendarPeek: prefs.calendarCompact && model.peekEvent != nil,
+                                    calendarUrgent: model.calendarUrgent,
                                     isWatching: model.screenWatcher.isStreaming)
         return VStack(spacing: 10) {
             switch kind {

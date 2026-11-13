@@ -139,9 +139,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activityPresenter.onAction = { [weak self] card in
             guard let self else { return }
             switch card.kind {
-            case .timer: self.model.openTab(IslandTab.focus.rawValue)
-            case .output: self.model.settingsSection = "Now Playing"; self.settings()
-            case .power: self.model.settingsSection = "Appearance"; self.settings()
+            case .timer:
+                if card.actionLabel == "Break" && !self.model.session.running {
+                    self.model.startBreak(5)
+                }
+                self.model.openTab(IslandTab.focus.rawValue)
+            case .output:
+                self.model.openTab(IslandTab.mixer.rawValue)
+            case .power, .system:
+                self.model.openTab(IslandTab.system.rawValue)
             case .calendar:
                 if let url = card.url { self.model.openMeeting(url) }
                 else if let url = card.calendarURL { NSWorkspace.shared.open(url) }
@@ -162,6 +168,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // must not be held for a fixed two seconds: the closing delay decides.
         model.onExpand = { [weak self] in self?.presentPanel(grace: false) }
         model.onPreview = { [weak self] in self?.showPreview() }
+        model.onAutoPeek = { [weak self] duration in
+            guard let self, self.model.presentation == .compact else { return }
+            self.showUntil = Date().addingTimeInterval(max(1.5, duration))
+            self.setPresentation(.preview)
+            self.panel.orderFrontRegardless()
+            self.trackPointer()
+        }
         model.onCollapse = { [weak self] in self?.collapse() }
         model.onSettings = { [weak self] in self?.settings() }
         model.onHUD = { [weak self] kind in
@@ -269,7 +282,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LoginItem.sync(enabled: prefs.launchAtLogin)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             if event.type == .scrollWheel { return self?.handleScroll(event) == true ? nil : event }
-            if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
+            if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow {
+                if [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
+                if event.keyCode == 123 && self.shelfPreview.index > 0 { self.shelfPreview.index -= 1; return nil }
+                if event.keyCode == 124 && self.shelfPreview.index + 1 < self.shelfPreview.urls.count { self.shelfPreview.index += 1; return nil }
+            }
             if let self, event.window === self.panel, self.model.presentation == .full {
                 let editing = self.panel.firstResponder is NSTextView
                 let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)

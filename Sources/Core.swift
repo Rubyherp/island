@@ -3112,6 +3112,82 @@ struct FocusSession: Codable {
         if remaining == 0 { deadline = nil; return true }
         return false
     }
+    mutating func adjustMinutes(by deltaMinutes: Int, now: Date = Date()) {
+        let deltaSeconds = deltaMinutes * 60
+        if deadline != nil { _ = tick(now: now) }
+        let newRemaining = min(180 * 60, max(60, remaining + deltaSeconds))
+        let newDuration = min(180 * 60, max(newRemaining, max(60, duration + deltaSeconds)))
+        remaining = newRemaining
+        duration = newDuration
+        if deadline != nil {
+            deadline = now.addingTimeInterval(Double(remaining))
+        }
+    }
+}
+
+struct FocusDailyStats: Codable, Equatable {
+    var dateKey: String
+    var sessions: Int
+    var minutes: Int
+
+    static func dayKey(for date: Date = Date(), calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 2026, parts.month ?? 1, parts.day ?? 1)
+    }
+
+    static func current(from stored: FocusDailyStats?, now: Date = Date(), calendar: Calendar = .current) -> FocusDailyStats {
+        let today = dayKey(for: now, calendar: calendar)
+        if let stored, stored.dateKey == today {
+            return stored
+        }
+        return FocusDailyStats(dateKey: today, sessions: 0, minutes: 0)
+    }
+
+    func recordingSession(minutes addedMinutes: Int, now: Date = Date(), calendar: Calendar = .current) -> FocusDailyStats {
+        var base = Self.current(from: self, now: now, calendar: calendar)
+        base.sessions += 1
+        base.minutes += max(1, addedMinutes)
+        return base
+    }
+}
+
+/// Edge-triggered detector for sustained runaway CPU load or high SoC temperature.
+struct SystemSpikeWatch {
+    enum Alert: Equatable {
+        case highCPU(percent: Int, topApp: String?)
+        case highTemp(celsius: Int, topApp: String?)
+    }
+
+    private(set) var consecutiveHighCPU = 0
+    private(set) var consecutiveHighTemp = 0
+    private(set) var lastAlertAt: Date = .distantPast
+    static let requiredTicks = 15
+    static let cooldown: TimeInterval = 600
+
+    mutating func update(cpuPercent: Int, tempC: Int, topApp: String?, now: Date = Date()) -> Alert? {
+        if cpuPercent >= 90 {
+            consecutiveHighCPU += 1
+        } else if cpuPercent < 75 {
+            consecutiveHighCPU = 0
+        }
+        if tempC >= 92 {
+            consecutiveHighTemp += 1
+        } else if tempC < 82 {
+            consecutiveHighTemp = 0
+        }
+        guard now.timeIntervalSince(lastAlertAt) >= Self.cooldown else { return nil }
+        if consecutiveHighTemp >= Self.requiredTicks {
+            consecutiveHighTemp = 0
+            lastAlertAt = now
+            return .highTemp(celsius: tempC, topApp: topApp)
+        }
+        if consecutiveHighCPU >= Self.requiredTicks {
+            consecutiveHighCPU = 0
+            lastAlertAt = now
+            return .highCPU(percent: cpuPercent, topApp: topApp)
+        }
+        return nil
+    }
 }
 
 enum FocusTaskPlanner {
@@ -3570,8 +3646,10 @@ enum PeekKind: Equatable {
 
 enum PeekPlanner {
     static func kind(playing: Bool, hasPlayer: Bool, hasDownloads: Bool,
-                     hasFocusActivity: Bool, hasCalendarPeek: Bool, isWatching: Bool = false) -> PeekKind {
+                     hasFocusActivity: Bool, hasCalendarPeek: Bool,
+                     calendarUrgent: Bool = false, isWatching: Bool = false) -> PeekKind {
         if isWatching { return .watch }
+        if calendarUrgent && hasCalendarPeek { return .calendar }
         if playing { return .music }
         if hasDownloads { return .download }
         if hasFocusActivity { return .focus }

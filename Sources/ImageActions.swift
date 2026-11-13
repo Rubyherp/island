@@ -57,7 +57,9 @@ enum ImageActions {
     }
 
     /// Runs macOS Vision `VNRecognizeTextRequest` on an image URL and copies recognized text to the pasteboard.
-    static func extractTextToClipboard(from url: URL, completion: @escaping (String) -> Void) {
+    static func extractTextToClipboard(from url: URL,
+                                       onText: ((String) -> Void)? = nil,
+                                       completion: @escaping (String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let handler = VNImageRequestHandler(url: url, options: [:])
             let request = VNRecognizeTextRequest()
@@ -71,6 +73,7 @@ enum ImageActions {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
                 let joined = lines.joined(separator: "\n")
+                let wordCount = joined.split(whereSeparator: \.isWhitespace).count
                 DispatchQueue.main.async {
                     if joined.isEmpty {
                         completion("No text found in image")
@@ -78,7 +81,12 @@ enum ImageActions {
                         let pb = NSPasteboard.general
                         pb.clearContents()
                         pb.setString(joined, forType: .string)
-                        completion("Copied \(lines.count) \(lines.count == 1 ? "line" : "lines") of text (OCR)")
+                        onText?(joined)
+                        if wordCount > 0 {
+                            completion("Copied \(wordCount) \(wordCount == 1 ? "word" : "words") (OCR)")
+                        } else {
+                            completion("Copied \(lines.count) \(lines.count == 1 ? "line" : "lines") (OCR)")
+                        }
                     }
                 }
             } catch {

@@ -1280,5 +1280,36 @@ struct CoreTests {
                                          currentTab: IslandTab.clipboard.rawValue, displayTabs: [0, 8]) == .quickPasteClipboard(2))
         assert(KeyboardNavigation.action(characters: "2", command: false, option: false, editingText: true,
                                          currentTab: IslandTab.clipboard.rawValue, displayTabs: [0, 8]) == nil)
+
+        // FocusSession adjustMinutes, FocusDailyStats, SystemSpikeWatch, and PeekPlanner calendarUrgent
+        var session = FocusSession(duration: 25 * 60, remaining: 25 * 60)
+        session.adjustMinutes(by: 5)
+        assert(session.duration == 30 * 60 && session.remaining == 30 * 60)
+        session.adjustMinutes(by: -10)
+        assert(session.duration == 20 * 60 && session.remaining == 20 * 60)
+        let nowDate = Date(timeIntervalSince1970: 1_700_000_000)
+        var daily = FocusDailyStats.current(from: nil, now: nowDate)
+        assert(daily.sessions == 0 && daily.minutes == 0)
+        daily = daily.recordingSession(minutes: 25, now: nowDate)
+        daily = daily.recordingSession(minutes: 50, now: nowDate)
+        assert(daily.sessions == 2 && daily.minutes == 75)
+        let nextDay = nowDate.addingTimeInterval(86_400 * 2)
+        let rolled = FocusDailyStats.current(from: daily, now: nextDay)
+        assert(rolled.sessions == 0 && rolled.minutes == 0, "FocusDailyStats resets on a new day")
+
+        var spike = SystemSpikeWatch()
+        for step in 1..<SystemSpikeWatch.requiredTicks {
+            assert(spike.update(cpuPercent: 95, tempC: 60, topApp: "Xcode", now: nowDate.addingTimeInterval(Double(step))) == nil)
+        }
+        let alert = spike.update(cpuPercent: 95, tempC: 60, topApp: "Xcode (95%)", now: nowDate.addingTimeInterval(20))
+        assert(alert == .highCPU(percent: 95, topApp: "Xcode (95%)"))
+        // Cooldown prevents immediate repeat
+        for step in 21...40 {
+            assert(spike.update(cpuPercent: 95, tempC: 60, topApp: "Xcode", now: nowDate.addingTimeInterval(Double(step))) == nil)
+        }
+        assert(PeekPlanner.kind(playing: true, hasPlayer: true, hasDownloads: false,
+                                hasFocusActivity: false, hasCalendarPeek: true,
+                                calendarUrgent: true, isWatching: false) == .calendar,
+               "Urgent calendar event outranks music in PeekPlanner")
     }
 }
