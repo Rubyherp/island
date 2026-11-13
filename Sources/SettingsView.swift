@@ -264,9 +264,24 @@ struct SettingsView: View {
                     : "Every other screen keeps a pill that opens the panel there. Only one display is connected, so this does nothing yet.",
                        value: $prefs.islandsOnEveryDisplay)
                 Divider()
-                toggle("Battery percentage", detail: "Show charge status in the expanded panel.", value: $prefs.showBattery)
-                Divider()
                 toggle("Activity beside the notch", detail: "Small artwork and audio bars stay visible while music plays. Idle width still matches your notch.", value: $prefs.compactActivity)
+            }
+            card("HARDWARE & BATTERIES") {
+                toggle("Mac battery percentage", detail: "Show built-in battery charge status in the header and hover preview.", value: $prefs.showBattery)
+                Divider()
+                toggle("AirPods & Bluetooth batteries", detail: "Show connected or nearby accessory battery levels (L/R/Case) in the header and preview.", value: $prefs.showBluetoothBattery)
+                Divider()
+                toggle("CPU load", detail: "Show live processor usage percentage inline in the header and preview.", value: $prefs.showCPU)
+                Divider()
+                toggle("GPU load", detail: "Show live graphics utilization percentage inline in the header and preview.", value: $prefs.showGPU)
+                Divider()
+                toggle("Memory (RAM)", detail: "Show system memory usage percentage inline in the header and preview.", value: $prefs.showRAM)
+                Divider()
+                toggle("Fan speed (RPM)", detail: model.hasFans ? "Show cooling fan RPM inline in the header and preview." : "Show cooling fan RPM inline when supported by your Mac.", value: $prefs.showFanSpeed)
+                Divider()
+                toggle("CPU temperature (°C)", detail: "Show live processor die temperature inline in the header and preview.", value: $prefs.showTemp)
+                Divider()
+                toggle("Network throughput (↓/↑)", detail: "Show live network download speed inline in the header and preview.", value: $prefs.showNetwork)
             }
             card("SYSTEM HUD") {
                 toggle("Island HUDs", detail: "Volume, mute, brightness, battery, and Bluetooth draw Island’s overlay. Volume, mute, and brightness keys need Accessibility; Island applies those changes itself.", value: $prefs.systemHUD)

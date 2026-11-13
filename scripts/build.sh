@@ -65,7 +65,7 @@ sign_path() {
 mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
 cp Assets/Island.icns "$APP/Contents/Resources/Island.icns"
-xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$PWD/build/ModuleCache" Sources/*.swift -parse-as-library -O -o "$APP/Contents/MacOS/Island" -framework AppKit -framework SwiftUI -framework IOKit -framework CoreAudio -framework QuartzCore -framework Accelerate -framework QuickLookUI -framework QuickLookThumbnailing -framework EventKit
+xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$PWD/build/ModuleCache" Sources/*.swift -parse-as-library -O -o "$APP/Contents/MacOS/Island" -framework AppKit -framework SwiftUI -framework IOKit -framework CoreAudio -framework QuartzCore -framework Accelerate -framework QuickLookUI -framework QuickLookThumbnailing -framework EventKit -framework ScreenCaptureKit -framework CoreMedia -framework AVFoundation -framework Vision -framework PDFKit -framework CoreWLAN
 xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -O Browser/Host/main.swift -o "$APP/Contents/MacOS/IslandBrowserHost"
 sign_path "$APP/Contents/MacOS/IslandBrowserHost"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -90,6 +90,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSCalendarsFullAccessUsageDescription</key><string>Island shows your next meeting in the notch. It reads event titles, times, and locations and never changes your calendar.</string>
 <key>NSRemindersUsageDescription</key><string>Island shows incomplete reminders and lets them be marked complete from the notch. It never edits titles, due dates, or lists.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Island shows incomplete reminders and lets them be marked complete from the notch. It never edits titles, due dates, or lists.</string>
+<key>NSCameraUsageDescription</key><string>Island shows an on-demand camera mirror in the notch when you open Mirror mode. Video is never recorded or sent anywhere.</string>
+<key>NSMicrophoneUsageDescription</key><string>Island shows a live microphone level meter while Mirror mode is open so you can check your audio before a call.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

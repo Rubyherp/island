@@ -92,6 +92,15 @@ struct MixerTests {
         _ = muteLevels.set(65, for: "com.spotify.client")
         assert(muteLevels.toggleMute(for: "com.spotify.client") == 0 && muteLevels.isMuted("com.spotify.client"))
         assert(abs(muteLevels.toggleMute(for: "com.spotify.client") - 65) < 0.01 && !muteLevels.isMuted("com.spotify.client"))
+        _ = muteLevels.set(80, for: "com.apple.Safari")
+        muteLevels.toggleSolo(for: "com.spotify.client", activeIDs: ["com.spotify.client", "com.apple.Safari"])
+        assert(muteLevels.soloedID == "com.spotify.client")
+        assert(muteLevels.isMuted("com.apple.Safari") && !muteLevels.isMuted("com.spotify.client"))
+        muteLevels.toggleSolo(for: "com.spotify.client", activeIDs: ["com.spotify.client", "com.apple.Safari"])
+        assert(muteLevels.soloedID == nil)
+        assert(abs(muteLevels.level(for: "com.apple.Safari") - 80) < 0.01)
+        muteLevels.resetAll()
+        assert(muteLevels.isEmpty && muteLevels.level(for: "com.spotify.client") == 100 && muteLevels.level(for: "com.apple.Safari") == 100)
         print("PASS: levels persist through a JSON blob, fractional values included, and bad data is ignored")
     }
 

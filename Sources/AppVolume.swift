@@ -27,6 +27,7 @@ final class AppVolumeMixer: ObservableObject {
     /// Whether any app has a level saved. Keeps the scan going when nothing is
     /// tapped yet, so a saved level applies the moment that app starts playing.
     @Published private(set) var hasLevels = false
+    @Published private(set) var soloedAppID: String? = nil
 
     private struct Tap {
         let object: AudioObjectID
@@ -111,6 +112,25 @@ final class AppVolumeMixer: ObservableObject {
         }
     }
 
+    func toggleSolo(for bundleID: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let activeIDs = self.lastRunning.map(\.id)
+            self.levels.toggleSolo(for: bundleID, activeIDs: activeIDs)
+            self.persist()
+            self.scan()
+        }
+    }
+
+    func resetAll() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.levels.resetAll()
+            self.persist()
+            self.scan()
+        }
+    }
+
     func activateApp(_ app: MixerApp) {
         if let running = NSRunningApplication(processIdentifier: app.pid) {
             running.activate(options: [])
@@ -149,10 +169,12 @@ final class AppVolumeMixer: ObservableObject {
         }
         let empty = rows.isEmpty
         let hasLevels = !levels.isEmpty
+        let soloID = levels.soloedID
         DispatchQueue.main.async { [weak self] in
             self?.apps = rows
             self?.status = empty ? "No app is playing sound" : ""
             self?.hasLevels = hasLevels
+            self?.soloedAppID = soloID
         }
     }
 

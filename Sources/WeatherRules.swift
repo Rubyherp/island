@@ -43,6 +43,7 @@ enum WeatherDecoding {
             let weather_code: Int
             let is_day: Int
             let wind_speed_10m: Double
+            let uv_index: Double?
         }
         struct Hourly: Decodable {
             let time: [String]
@@ -57,6 +58,9 @@ enum WeatherDecoding {
             let temperature_2m_max: [Double]
             let temperature_2m_min: [Double]
             let precipitation_probability_max: [Int]?
+            let sunrise: [String]?
+            let sunset: [String]?
+            let uv_index_max: [Double]?
         }
         let timezone: String
         let current: Current
@@ -99,7 +103,8 @@ enum WeatherDecoding {
             humidity: response.current.relative_humidity_2m,
             code: response.current.weather_code,
             isDay: response.current.is_day == 1,
-            wind: response.current.wind_speed_10m)
+            wind: response.current.wind_speed_10m,
+            uvIndex: response.current.uv_index)
 
         // Open-Meteo sends one array per series. Trusting their lengths to
         // agree would index out of bounds the first time a series is short, so
@@ -130,7 +135,13 @@ enum WeatherDecoding {
                 high: response.daily.temperature_2m_max[index],
                 low: response.daily.temperature_2m_min[index],
                 precipitation: response.daily.precipitation_probability_max
-                    .flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? 0)
+                    .flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? 0,
+                sunrise: response.daily.sunrise
+                    .flatMap { $0.indices.contains(index) ? $0[index] : nil },
+                sunset: response.daily.sunset
+                    .flatMap { $0.indices.contains(index) ? $0[index] : nil },
+                uvIndexMax: response.daily.uv_index_max
+                    .flatMap { $0.indices.contains(index) ? $0[index] : nil })
         }
 
         // A payload that decodes but describes no hours and no days is not a

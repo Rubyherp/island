@@ -174,6 +174,52 @@ extension IslandState {
         feedback(.control)
         notice = "Copied \(available.count) file\(available.count == 1 ? "" : "s")"
     }
+    func copySelectionPaths() {
+        let targets = shelfSelection.isEmpty ? files : selectedFiles
+        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        guard !available.isEmpty else {
+            notice = "No available paths to copy."
+            return
+        }
+        let joined = available.map(\.path).joined(separator: "\n")
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(joined, forType: .string)
+        feedback(.control)
+        notice = "Copied \(available.count) path\(available.count == 1 ? "" : "s")"
+        showGestureHint(notice)
+    }
+    var canMergeSelectionToPDF: Bool {
+        let targets = shelfSelection.isEmpty ? files : selectedFiles
+        let valid = targets.filter { ImageActions.isPDFOrImage($0) }
+        return valid.count >= 2 || (valid.count == 1 && ImageActions.isImage(valid[0]))
+    }
+    func mergeSelectionToPDF() {
+        let targets = shelfSelection.isEmpty ? files : selectedFiles
+        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        let valid = available.filter { ImageActions.isPDFOrImage($0) }
+        guard !valid.isEmpty else {
+            notice = "Select images or PDFs to merge."
+            return
+        }
+        notice = "Building PDF…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let mergedURL = ImageActions.mergeToPDF(valid)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let mergedURL {
+                    self.addFiles([mergedURL])
+                    self.shelfSelection = [mergedURL]
+                    self.shelfAnchor = mergedURL
+                    self.feedback(.control)
+                    self.notice = "Saved \(mergedURL.lastPathComponent)"
+                    self.showGestureHint(self.notice)
+                } else {
+                    self.notice = "Couldn’t merge to PDF."
+                }
+            }
+        }
+    }
     func archiveSelection() {
         let targets = shelfSelection.isEmpty ? files : selectedFiles
         let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available

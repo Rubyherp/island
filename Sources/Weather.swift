@@ -42,9 +42,9 @@ struct WeatherClient {
         components.queryItems = [
             URLQueryItem(name: "latitude", value: String(city.latitude)),
             URLQueryItem(name: "longitude", value: String(city.longitude)),
-            URLQueryItem(name: "current", value: "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"),
+            URLQueryItem(name: "current", value: "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,uv_index"),
             URLQueryItem(name: "hourly", value: "temperature_2m,weather_code,precipitation_probability,is_day"),
-            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
+            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max"),
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "forecast_days", value: "4")
         ]
@@ -94,6 +94,7 @@ struct WeatherTabView: View {
     let onSettings: () -> Void
     let onRefresh: () -> Void
     var onToggleUnit: (() -> Void)? = nil
+    @State private var showingDetails = false
 
     var body: some View {
         Group {
@@ -114,26 +115,83 @@ struct WeatherTabView: View {
         let hours = WeatherPlanner.nextHours(snapshot)
         let days = WeatherPlanner.nextDays(snapshot)
         let first = snapshot.daily.first
+        let uvValue = snapshot.current.uvIndex ?? first?.uvIndexMax
+        let sunEvent = WeatherPlanner.nextSunEvent(currentISO: snapshot.current.time,
+                                                   sunriseISO: first?.sunrise,
+                                                   sunsetISO: first?.sunset)
         return VStack(spacing: 6) {
             HStack(spacing: 10) {
                 Image(systemName: WeatherCode.symbol(snapshot.current.code, isDay: snapshot.current.isDay))
                     .font(.system(size: 30, weight: .light)).foregroundStyle(tint).frame(width: 36)
                     .accessibilityLabel(WeatherCode.condition(snapshot.current.code))
                 VStack(alignment: .leading, spacing: 1) {
-                    Button {
-                        onToggleUnit?()
-                    } label: {
-                        Text(WeatherPlanner.temperature(snapshot.current.temperature, unit: unit))
-                            .font(.system(size: 27, weight: .light, design: .rounded)).monospacedDigit()
-                            .foregroundStyle(.white)
-                            .contentShape(Rectangle())
+                    HStack(spacing: 6) {
+                        Button {
+                            onToggleUnit?()
+                        } label: {
+                            Text(WeatherPlanner.temperature(snapshot.current.temperature, unit: unit))
+                                .font(.system(size: 27, weight: .light, design: .rounded)).monospacedDigit()
+                                .foregroundStyle(.white)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Click to switch between °C and °F")
+
+                        Button {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                showingDetails.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if let uvValue {
+                                    HStack(spacing: 2) {
+                                        Image(systemName: "sun.max.fill")
+                                            .font(.system(size: 7.5, weight: .semibold))
+                                            .foregroundStyle(uvColor(uvValue))
+                                        Text(WeatherPlanner.uvText(uvValue))
+                                            .font(.system(size: 8, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white.opacity(0.9))
+                                    }
+                                }
+                                if let sunEvent {
+                                    if uvValue != nil {
+                                        Text("·").font(.system(size: 8)).foregroundStyle(.gray)
+                                    }
+                                    HStack(spacing: 2) {
+                                        Image(systemName: sunEvent.symbol)
+                                            .font(.system(size: 7.5, weight: .semibold))
+                                            .foregroundStyle(.orange)
+                                        Text(sunEvent.time)
+                                            .font(.system(size: 8, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white.opacity(0.9))
+                                    }
+                                }
+                                if uvValue == nil && sunEvent == nil {
+                                    Image(systemName: showingDetails ? "clock" : "sun.and.horizon.fill")
+                                        .font(.system(size: 7.5, weight: .semibold))
+                                        .foregroundStyle(tint)
+                                    Text(showingDetails ? "Forecast" : "Details")
+                                        .font(.system(size: 8, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(showingDetails ? tint.opacity(0.22) : Color.white.opacity(0.06), in: Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(showingDetails ? tint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 0.6)
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help(showingDetails ? "Click to show hourly & 3-day forecast" : "Click to inspect UV Index, Sunrise/Sunset & conditions")
                     }
-                    .buttonStyle(.plain)
-                    .help("Click to switch between °C and °F")
                     Text("\(WeatherCode.condition(snapshot.current.code)) · \(WeatherPlanner.humidityText(snapshot.current.humidity)) · \(WeatherPlanner.windText(snapshot.current.wind, unit: unit))")
                         .font(.system(size: 9.5)).foregroundStyle(.gray).lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 3) {
                     Button(action: onSettings) {
                         Text(snapshot.city).font(.system(size: 10, weight: .semibold)).lineLimit(1)
@@ -164,48 +222,133 @@ struct WeatherTabView: View {
                 }
             }.frame(height: 48)
 
-            HStack(spacing: 0) {
-                ForEach(hours) { hour in
-                    VStack(spacing: 2) {
-                        Text(WeatherPlanner.hourLabel(hour.time)).font(.system(size: 8, weight: .medium)).foregroundStyle(.gray)
-                        Image(systemName: WeatherCode.symbol(hour.code, isDay: hour.isDay)).font(.system(size: 11)).foregroundStyle(tint)
-                            .accessibilityLabel(WeatherCode.condition(hour.code))
-                        Text(WeatherPlanner.temperature(hour.temperature, unit: unit))
-                            .font(.system(size: 9, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(.white)
-                        if hour.precipitation > 0 {
-                            HStack(spacing: 1) {
-                                Image(systemName: "drop.fill").font(.system(size: 6))
-                                Text("\(hour.precipitation)%").font(.system(size: 7, weight: .medium)).monospacedDigit()
-                            }.foregroundStyle(.gray)
-                        }
-                    }.frame(maxWidth: .infinity)
-                        .help("\(WeatherCode.condition(hour.code)) · \(hour.precipitation)% chance")
-                }
-                if !hours.isEmpty && !days.isEmpty {
-                    Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 30)
-                }
-                ForEach(days) { day in
-                    VStack(spacing: 2) {
-                        Text(WeatherPlanner.weekday(day.date, timezone: snapshot.timezone))
-                            .font(.system(size: 8, weight: .medium)).foregroundStyle(.gray)
-                        Image(systemName: WeatherCode.symbol(day.code, isDay: true)).font(.system(size: 11)).foregroundStyle(tint)
-                            .accessibilityLabel(WeatherCode.condition(day.code))
-                        HStack(spacing: 2) {
-                            Text(WeatherPlanner.temperature(day.high, unit: unit)).foregroundStyle(.white)
-                            Text(WeatherPlanner.temperature(day.low, unit: unit)).foregroundStyle(.gray)
-                        }.font(.system(size: 9, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-                        if day.precipitation > 0 {
-                            HStack(spacing: 1) {
-                                Image(systemName: "drop.fill").font(.system(size: 6))
-                                Text("\(day.precipitation)%").font(.system(size: 7, weight: .medium)).monospacedDigit()
-                            }.foregroundStyle(.gray)
-                        }
-                    }.frame(maxWidth: .infinity)
-                        .help("\(WeatherCode.condition(day.code)) · \(day.precipitation)% chance")
-                }
-            }.frame(height: 46)
+            if showingDetails {
+                conditionsDetailStrip(snapshot, firstDay: first)
+                    .frame(height: 46)
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(hours) { hour in
+                        VStack(spacing: 2) {
+                            Text(WeatherPlanner.hourLabel(hour.time)).font(.system(size: 8, weight: .medium)).foregroundStyle(.gray)
+                            Image(systemName: WeatherCode.symbol(hour.code, isDay: hour.isDay)).font(.system(size: 11)).foregroundStyle(tint)
+                                .accessibilityLabel(WeatherCode.condition(hour.code))
+                            Text(WeatherPlanner.temperature(hour.temperature, unit: unit))
+                                .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(.white)
+                            if hour.precipitation > 0 {
+                                HStack(spacing: 1) {
+                                    Image(systemName: "drop.fill").font(.system(size: 6))
+                                    Text("\(hour.precipitation)%").font(.system(size: 7, weight: .medium)).monospacedDigit()
+                                }.foregroundStyle(.gray)
+                            }
+                        }.frame(maxWidth: .infinity)
+                            .help("\(WeatherCode.condition(hour.code)) · \(hour.precipitation)% chance")
+                    }
+                    if !hours.isEmpty && !days.isEmpty {
+                        Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 30)
+                    }
+                    ForEach(days) { day in
+                        VStack(spacing: 2) {
+                            Text(WeatherPlanner.weekday(day.date, timezone: snapshot.timezone))
+                                .font(.system(size: 8, weight: .medium)).foregroundStyle(.gray)
+                            Image(systemName: WeatherCode.symbol(day.code, isDay: true)).font(.system(size: 11)).foregroundStyle(tint)
+                                .accessibilityLabel(WeatherCode.condition(day.code))
+                            HStack(spacing: 2) {
+                                Text(WeatherPlanner.temperature(day.high, unit: unit)).foregroundStyle(.white)
+                                Text(WeatherPlanner.temperature(day.low, unit: unit)).foregroundStyle(.gray)
+                            }.font(.system(size: 9, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+                            if day.precipitation > 0 {
+                                HStack(spacing: 1) {
+                                    Image(systemName: "drop.fill").font(.system(size: 6))
+                                    Text("\(day.precipitation)%").font(.system(size: 7, weight: .medium)).monospacedDigit()
+                                }.foregroundStyle(.gray)
+                            }
+                        }.frame(maxWidth: .infinity)
+                            .help("\(WeatherCode.condition(day.code)) · \(day.precipitation)% chance")
+                    }
+                }.frame(height: 46)
+            }
         }
+    }
+
+    private func conditionsDetailStrip(_ snapshot: WeatherSnapshot, firstDay: WeatherSnapshot.Day?) -> some View {
+        let currentUV = snapshot.current.uvIndex ?? firstDay?.uvIndexMax ?? 0
+        let maxUV = firstDay?.uvIndexMax ?? currentUV
+        let sunrise = WeatherPlanner.sunTimeLabel(firstDay?.sunrise) ?? "--:--"
+        let sunset = WeatherPlanner.sunTimeLabel(firstDay?.sunset) ?? "--:--"
+        let rainMax = firstDay?.precipitation ?? 0
+        return HStack(spacing: 5) {
+            weatherDetailCard(
+                icon: "sun.max.fill",
+                title: "UV INDEX",
+                value: "\(Int(currentUV.rounded())) · \(WeatherPlanner.uvCategory(currentUV))",
+                subtitle: "Peak today: \(Int(maxUV.rounded()))",
+                color: uvColor(currentUV)
+            )
+            weatherDetailCard(
+                icon: "sunrise.fill",
+                title: "SUNRISE",
+                value: sunrise,
+                subtitle: "Sunset \(sunset)",
+                color: .orange
+            )
+            weatherDetailCard(
+                icon: "wind",
+                title: "WIND & HUMIDITY",
+                value: WeatherPlanner.windText(snapshot.current.wind, unit: unit),
+                subtitle: "Humidity \(WeatherPlanner.humidityText(snapshot.current.humidity))",
+                color: tint
+            )
+            weatherDetailCard(
+                icon: "thermometer.medium",
+                title: "FEELS LIKE",
+                value: WeatherPlanner.temperature(snapshot.current.apparent, unit: unit),
+                subtitle: "Rain chance \(rainMax)%",
+                color: tint
+            )
+        }
+    }
+
+    private func weatherDetailCard(icon: String, title: String, value: String, subtitle: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 7.5, weight: .semibold))
+                    .foregroundStyle(color)
+                Text(title)
+                    .font(.system(size: 7, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(.gray)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(subtitle)
+                .font(.system(size: 7.5))
+                .monospacedDigit()
+                .foregroundStyle(.gray)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6)
+        )
+    }
+
+    private func uvColor(_ uv: Double) -> Color {
+        if uv < 3 { return .green }
+        if uv < 6 { return .yellow }
+        if uv < 8 { return .orange }
+        return .red
     }
 
     private var empty: some View {

@@ -190,6 +190,15 @@ struct ClipboardTests {
         let hex3 = ClipboardRules.detectedHexColor(in: "#f0a")
         assert(hex3?.hex == "#FF00AA")
         assert(ClipboardRules.detectedHexColor(in: "#12345") == nil)
+        let dirtyURL = "https://example.com/item?id=42&utm_source=twitter&fbclid=abc123"
+        assert(ClipboardRules.smartClean(dirtyURL)?.cleaned == "https://example.com/item?id=42",
+               "smartClean strips tracking query params while preserving meaningful params")
+        let compactJSON = "{\"a\":2,\"b\":1}"
+        let prettyJSON = ClipboardRules.smartClean(compactJSON)
+        assert(prettyJSON != nil && prettyJSON!.cleaned.contains("\n"), "Compact JSON pretty-prints")
+        assert(ClipboardRules.smartClean(prettyJSON!.cleaned)?.cleaned == compactJSON, "Multiline JSON minifies")
+        assert(ClipboardRules.smartClean("hello   \t  world\n\n\n\nnext")?.cleaned == "hello world\n\nnext",
+               "Messy whitespace normalizes")
         print("PASS: capture honours the switch, excludes sensitive pasteboards, and copying back never duplicates")
     }
 }

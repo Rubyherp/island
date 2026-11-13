@@ -9,6 +9,8 @@ import Foundation
 struct MixerLevels: Equatable {
     private(set) var values: [String: Double] = [:]
     private(set) var preMuteValues: [String: Double] = [:]
+    private(set) var soloedID: String? = nil
+    private(set) var preSoloValues: [String: Double] = [:]
 
     init() {}
 
@@ -64,6 +66,41 @@ struct MixerLevels: Equatable {
             _ = set(0, for: bundleID)
             return 0
         }
+    }
+
+    /// Solos `bundleID` (muting all other active audio apps while keeping their pre-solo levels) or un-solos if already soloed.
+    mutating func toggleSolo(for bundleID: String, activeIDs: [String]) {
+        if soloedID == bundleID {
+            soloedID = nil
+            for (id, saved) in preSoloValues {
+                _ = set(saved, for: id)
+            }
+            preSoloValues.removeAll()
+        } else {
+            if soloedID == nil {
+                preSoloValues.removeAll()
+                for id in activeIDs {
+                    preSoloValues[id] = level(for: id)
+                }
+            }
+            soloedID = bundleID
+            let targetSolo = preSoloValues[bundleID] ?? level(for: bundleID)
+            _ = set(targetSolo >= 10 ? targetSolo : 100, for: bundleID)
+            for id in activeIDs where id != bundleID {
+                if preSoloValues[id] == nil {
+                    preSoloValues[id] = level(for: id)
+                }
+                _ = set(0, for: id)
+            }
+        }
+    }
+
+    /// Clears all custom levels, mutes, and solo states back to 100% untouched.
+    mutating func resetAll() {
+        values.removeAll()
+        preMuteValues.removeAll()
+        soloedID = nil
+        preSoloValues.removeAll()
     }
 
     func encode() -> Data? {

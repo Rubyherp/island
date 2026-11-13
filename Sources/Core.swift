@@ -1,4 +1,7 @@
 import Foundation
+import Darwin
+import IOKit
+import CoreWLAN
 
 /// What the app calls itself.
 ///
@@ -34,6 +37,7 @@ enum IslandTab: Int, CaseIterable {
     /// Raw 10. "Shots" in the strip because ten tabs leave about 48pt each; the section itself
     /// says "Screenshots".
     case screenshots = 10
+    case system = 11
 
     var title: String {
         switch self {
@@ -47,6 +51,7 @@ enum IslandTab: Int, CaseIterable {
         case .clipboard: return "Clipboard"
         case .downloads: return "Downloads"
         case .screenshots: return "Shots"
+        case .system: return "System"
         }
     }
     var icon: String {
@@ -61,11 +66,12 @@ enum IslandTab: Int, CaseIterable {
         case .clipboard: return "doc.on.clipboard.fill"
         case .downloads: return "arrow.down.circle.fill"
         case .screenshots: return "camera.viewfinder"
+        case .system: return "cpu"
         }
     }
     static var all: [Int] { allCases.map(\.rawValue) }
     /// The daily-use tabs sit before the shelf and note, rather than at the far end of the strip.
-    static let defaultOrder = [0, 1, 7, 8, 9, 10, 4, 5, 6, 2]
+    static let defaultOrder = [0, 1, 7, 8, 9, 10, 11, 4, 5, 6, 2]
 }
 
 /// What the two wings of the collapsed notch show, and why. The order used to exist in
@@ -1550,7 +1556,7 @@ enum ReminderPlanner {
         // start, in which case it crosses midnight. An end equal to the start is no range at
         // all: the caller's default duration is more honest than a zero-length event.
         var endComponents: DateComponents?
-        if let spanStart, let target, let startDate = calendar.date(from: resolved) {
+        if spanStart != nil, let target, let startDate = calendar.date(from: resolved) {
             // A span runs from the first day to the last one. Its end is resolved against the
             // start, not against today: "friday to monday" means the Monday after that Friday,
             // and "12 Dec to 15 Dec" keeps its year.
@@ -1996,6 +2002,687 @@ enum ReminderPlanner {
     static func weekday(_ date: Date) -> String { weekdayFormatter.string(from: date) }
 }
 
+struct AppResourceUsage: Equatable {
+    let name: String
+    let value: String
+}
+
+/// Reads system CPU, GPU, memory pressure, temperatures, network throughput, disk storage, top apps, and fan telemetry using Darwin and IOKit without external processes.
+final class SystemTelemetry: ObservableObject {
+    @Published private(set) var cpuPercent: Int = 0
+    @Published private(set) var cpuUserPercent: Int = 0
+    @Published private(set) var cpuSystemPercent: Int = 0
+    @Published private(set) var cpuIdlePercent: Int = 100
+    @Published private(set) var cpuTempC: Int = 0
+    @Published private(set) var gpuPercent: Int = 0
+    @Published private(set) var gpuRendererPercent: Int = 0
+    @Published private(set) var gpuTilerPercent: Int = 0
+    @Published private(set) var gpuTempC: Int = 0
+    @Published private(set) var gpuMemorySummary: String = ""
+    @Published private(set) var memoryPercent: Int = 0
+    @Published private(set) var memorySummary: String = ""
+    @Published private(set) var memoryAppGB: Double = 0
+    @Published private(set) var memoryWiredGB: Double = 0
+    @Published private(set) var memoryCompressedGB: Double = 0
+    @Published private(set) var memoryCachedGB: Double = 0
+    @Published private(set) var memoryTotalGB: Double = 0
+    @Published private(set) var diskUsedGB: Double = 0
+    @Published private(set) var diskFreeGB: Double = 0
+    @Published private(set) var diskTotalGB: Double = 0
+    @Published private(set) var diskPercent: Int = 0
+    @Published private(set) var diskSummary: String = ""
+    @Published private(set) var topCPUApps: [AppResourceUsage] = []
+    @Published private(set) var topRAMApps: [AppResourceUsage] = []
+    @Published private(set) var topCPUAppsSummary: String = ""
+    @Published private(set) var topRAMAppsSummary: String = ""
+    @Published private(set) var fanRPM: Int = 0
+    @Published private(set) var fanPercent: Int = 0
+    @Published private(set) var fanSummary: String = ""
+    @Published private(set) var hasFans: Bool = false
+    @Published private(set) var socTempC: Int = 0
+    @Published private(set) var batteryTempC: Int = 0
+    @Published private(set) var netDownBytesPerSec: UInt64 = 0
+    @Published private(set) var netUpBytesPerSec: UInt64 = 0
+    @Published private(set) var netDownText: String = "0 KB/s"
+    @Published private(set) var netUpText: String = "0 KB/s"
+    @Published private(set) var netTotalDownText: String = "0 MB"
+    @Published private(set) var netTotalUpText: String = "0 MB"
+    @Published private(set) var netInterfaceSummary: String = "en0"
+    @Published private(set) var wifiSignalPercent: Int = 0
+    @Published private(set) var wifiRSSI: Int = 0
+    @Published private(set) var wifiNoise: Int = 0
+    @Published private(set) var wifiTxRateMbps: Int = 0
+    @Published private(set) var wifiBandSummary: String = ""
+    @Published private(set) var cpuHistory: [Double] = Array(repeating: 0, count: 24)
+    @Published private(set) var gpuHistory: [Double] = Array(repeating: 0, count: 24)
+    @Published private(set) var netHistory: [Double] = Array(repeating: 0, count: 24)
+    @Published private(set) var tempHistory: [Double] = Array(repeating: 0, count: 24)
+
+    var coreCount: Int { ProcessInfo.processInfo.activeProcessorCount }
+
+    var thermalStateText: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "Nominal"
+        case .fair: return "Fair"
+        case .serious: return "Serious"
+        case .critical: return "Critical"
+        @unknown default: return "Normal"
+        }
+    }
+
+    private var prevCPUTicks: (user: UInt32, sys: UInt32, idle: UInt32, nice: UInt32)?
+    private var prevNetSample: (rx: UInt64, tx: UInt64, time: TimeInterval)?
+    private var prevAppCPUTime: [String: UInt64] = [:]
+    private var prevAppSampleTime: TimeInterval = 0
+    private var smcConn: io_connect_t = 0
+    private var smcOpened = false
+
+    private struct SMCKeyDataVersion {
+        var major: UInt8 = 0
+        var minor: UInt8 = 0
+        var build: UInt8 = 0
+        var reserved: UInt8 = 0
+        var release: UInt16 = 0
+    }
+    private struct SMCPLimitData {
+        var version: UInt16 = 0
+        var length: UInt16 = 0
+        var cpuPLimit: UInt32 = 0
+        var gpuPLimit: UInt32 = 0
+        var memPLimit: UInt32 = 0
+    }
+    private struct SMCKeyInfoData {
+        var dataSize: UInt32 = 0
+        var dataType: UInt32 = 0
+        var dataAttributes: UInt8 = 0
+    }
+    private struct SMCKeyData {
+        var key: UInt32 = 0
+        var vers = SMCKeyDataVersion()
+        var pLimitData = SMCPLimitData()
+        var keyInfo = SMCKeyInfoData()
+        var padding: UInt16 = 0
+        var result: UInt8 = 0
+        var status: UInt8 = 0
+        var data8: UInt8 = 0
+        var data32: UInt32 = 0
+        var bytes: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                    UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                    UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                    UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = (
+                        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+                    )
+    }
+
+    init() {
+        openSMCIfNeeded()
+        refreshCPU()
+    }
+
+    deinit {
+        if smcOpened && smcConn != 0 {
+            IOServiceClose(smcConn)
+        }
+    }
+
+    private func openSMCIfNeeded() {
+        guard !smcOpened else { return }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+        guard service != 0 else { return }
+        defer { IOObjectRelease(service) }
+        if IOServiceOpen(service, mach_task_self_, 0, &smcConn) == KERN_SUCCESS {
+            smcOpened = true
+        }
+    }
+
+    private static func fourCC(_ str: String) -> UInt32 {
+        str.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
+    }
+
+    private func readSMCKey(_ key: String) -> (type: UInt32, size: UInt32, bytes: [UInt8])? {
+        guard smcOpened, smcConn != 0 else { return nil }
+        var input = SMCKeyData()
+        var output = SMCKeyData()
+        input.key = Self.fourCC(key)
+        input.data8 = 9 // kSMCGetKeyInfo
+        var outSize = MemoryLayout<SMCKeyData>.stride
+        let kr1 = IOConnectCallStructMethod(smcConn, 2, &input, MemoryLayout<SMCKeyData>.stride, &output, &outSize)
+        guard kr1 == KERN_SUCCESS, output.keyInfo.dataSize > 0 else { return nil }
+
+        let size = output.keyInfo.dataSize
+        let dataType = output.keyInfo.dataType
+        input.keyInfo.dataSize = size
+        input.data8 = 5 // kSMCReadKey
+        outSize = MemoryLayout<SMCKeyData>.stride
+        let kr2 = IOConnectCallStructMethod(smcConn, 2, &input, MemoryLayout<SMCKeyData>.stride, &output, &outSize)
+        guard kr2 == KERN_SUCCESS else { return nil }
+
+        let rawBytes = withUnsafeBytes(of: output.bytes) { Array($0.prefix(Int(min(size, 32)))) }
+        return (dataType, size, rawBytes)
+    }
+
+    private func readSMCFloat(_ key: String) -> Double? {
+        guard let res = readSMCKey(key) else { return nil }
+        let fltType = Self.fourCC("flt ")
+        let fpe2Type = Self.fourCC("fpe2")
+        let sp78Type = Self.fourCC("sp78")
+        let ui8Type = Self.fourCC("ui8 ")
+        let ui16Type = Self.fourCC("ui16")
+        if res.type == fltType, res.bytes.count >= 4 {
+            let val = res.bytes.withUnsafeBytes { $0.load(as: Float.self) }
+            return val.isFinite ? Double(val) : nil
+        } else if res.type == fpe2Type, res.bytes.count >= 2 {
+            let raw = (UInt16(res.bytes[0]) << 8) | UInt16(res.bytes[1])
+            return Double(raw) / 4.0
+        } else if res.type == sp78Type, res.bytes.count >= 2 {
+            let raw = Int16(bitPattern: (UInt16(res.bytes[0]) << 8) | UInt16(res.bytes[1]))
+            return Double(raw) / 256.0
+        } else if res.type == ui8Type, let first = res.bytes.first {
+            return Double(first)
+        } else if res.type == ui16Type, res.bytes.count >= 2 {
+            return Double((UInt16(res.bytes[0]) << 8) | UInt16(res.bytes[1]))
+        }
+        return nil
+    }
+
+    private func readFirstTemperature(_ keys: [String]) -> Int {
+        for key in keys {
+            if let val = readSMCFloat(key), val >= 20.0 && val <= 118.0 {
+                return Int(val.rounded())
+            }
+        }
+        return 0
+    }
+
+    static func formatRate(_ bytesPerSec: UInt64) -> String {
+        if bytesPerSec >= 1_048_576 {
+            return String(format: "%.1f MB/s", Double(bytesPerSec) / 1_048_576.0)
+        } else if bytesPerSec >= 1024 {
+            return String(format: "%.0f KB/s", Double(bytesPerSec) / 1024.0)
+        } else {
+            return "0 KB/s"
+        }
+    }
+
+    static func formatBytesTotal(_ bytes: UInt64) -> String {
+        let gb = Double(bytes) / 1_073_741_824.0
+        if gb >= 1.0 {
+            return String(format: "%.1f GB", gb)
+        }
+        let mb = Double(bytes) / 1_048_576.0
+        return String(format: "%.0f MB", mb)
+    }
+
+    private static func readNetworkCounters() -> (rx: UInt64, tx: UInt64, iface: String) {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return (0, 0, "en0") }
+        defer { freeifaddrs(ifaddr) }
+        var rx: UInt64 = 0
+        var tx: UInt64 = 0
+        var primaryIface = "en0"
+        var primaryRx: UInt64 = 0
+        var localIP = ""
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let cur = ptr {
+            let flags = Int32(cur.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            if isUp, !isLoopback, let namePtr = cur.pointee.ifa_name {
+                let name = String(cString: namePtr)
+                if let addr = cur.pointee.ifa_addr {
+                    if addr.pointee.sa_family == UInt8(AF_LINK),
+                       let data = cur.pointee.ifa_data?.assumingMemoryBound(to: if_data.self),
+                       (name.hasPrefix("en") || name.hasPrefix("pdp_ip") || name.hasPrefix("utun")) {
+                        let ib = UInt64(data.pointee.ifi_ibytes)
+                        let ob = UInt64(data.pointee.ifi_obytes)
+                        rx &+= ib
+                        tx &+= ob
+                        if ib > primaryRx && name.hasPrefix("en") {
+                            primaryRx = ib
+                            primaryIface = name
+                        }
+                    } else if addr.pointee.sa_family == UInt8(AF_INET), name.hasPrefix("en"), localIP.isEmpty {
+                        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                        if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                            localIP = String(cString: host)
+                        }
+                    }
+                }
+            }
+            ptr = cur.pointee.ifa_next
+        }
+        let summary = localIP.isEmpty ? primaryIface : "\(primaryIface) · \(localIP)"
+        return (rx, tx, summary)
+    }
+
+    private static var machTimebaseRatio: Double = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info.denom > 0 ? Double(info.numer) / Double(info.denom) : 1.0
+    }()
+
+    /// Resolves a clean display name for a process ID using its `.app` bundle path when available.
+    private static func appDisplayName(pid: pid_t) -> String? {
+        var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        let pathLen = proc_pidpath(pid, &pathBuf, UInt32(MAXPATHLEN))
+        if pathLen > 0 {
+            let fullPath = String(cString: pathBuf)
+            // Find the outermost `.app/` component so Helper processes aggregate into their parent app
+            if let range = fullPath.range(of: ".app/") {
+                let prefix = fullPath[..<range.lowerBound]
+                if let slash = prefix.lastIndex(of: "/") {
+                    let name = String(prefix[prefix.index(after: slash)...])
+                    if !name.isEmpty { return name }
+                }
+            }
+            let last = (fullPath as NSString).lastPathComponent
+            if !last.isEmpty && !last.hasPrefix("com.apple.") {
+                return last
+            }
+        }
+        var nameBuf = [CChar](repeating: 0, count: 256)
+        if proc_name(pid, &nameBuf, UInt32(nameBuf.count)) > 0 {
+            let raw = String(cString: nameBuf)
+            if !raw.isEmpty { return raw }
+        }
+        return nil
+    }
+
+    static func formatAppMemory(_ bytes: UInt64) -> String {
+        let gb = Double(bytes) / 1_073_741_824.0
+        if gb >= 1.0 {
+            return String(format: "%.1f GB", gb)
+        }
+        let mb = Double(bytes) / 1_048_576.0
+        return String(format: "%.0f MB", max(1, mb))
+    }
+
+    private func sampleAppsAndDisk(now: TimeInterval) -> (
+        cpuApps: [AppResourceUsage],
+        ramApps: [AppResourceUsage],
+        cpuSummary: String,
+        ramSummary: String,
+        diskUsed: Double,
+        diskFree: Double,
+        diskTotal: Double,
+        diskPct: Int,
+        diskText: String,
+        wifiSigPct: Int,
+        wifiRSSI: Int,
+        wifiNoise: Int,
+        wifiTxMbps: Int,
+        wifiBand: String
+    )? {
+        let dt = prevAppSampleTime > 0 ? (now - prevAppSampleTime) : 0
+        guard prevAppSampleTime == 0 || dt >= 2.0 else { return nil }
+
+        // 0. Wi-Fi Signal / Noise / Link Rate via CoreWLAN (zero Location permission required)
+        var wSigPct = 0
+        var wRSSI = 0
+        var wNoise = 0
+        var wTx = 0
+        var wBand = ""
+        if let iface = CWWiFiClient.shared().interface() {
+            let rssi = iface.rssiValue()
+            let noise = iface.noiseMeasurement()
+            let tx = Int(iface.transmitRate().rounded())
+            if rssi < 0 && rssi >= -100 {
+                wRSSI = rssi
+                wNoise = noise
+                wSigPct = min(100, max(5, 2 * (rssi + 100)))
+            }
+            if tx > 0 { wTx = tx }
+            if let ch = iface.wlanChannel() {
+                let bandStr: String
+                switch ch.channelBand {
+                case .band2GHz: bandStr = "2.4 GHz"
+                case .band5GHz: bandStr = "5 GHz"
+                case .band6GHz: bandStr = "6 GHz"
+                case .bandUnknown: bandStr = "Wi-Fi"
+                @unknown default: bandStr = "Wi-Fi"
+                }
+                wBand = "\(bandStr) · Ch \(ch.channelNumber)"
+            }
+        }
+
+        // 1. Disk capacity via root volume resourceValues
+        var dUsed: Double = diskUsedGB
+        var dFree: Double = diskFreeGB
+        var dTotal: Double = diskTotalGB
+        var dPct: Int = diskPercent
+        var dText: String = diskSummary
+        let rootURL = URL(fileURLWithPath: "/")
+        if let vals = try? rootURL.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ]) {
+            let totalBytes = Int64(vals.volumeTotalCapacity ?? 0)
+            let availBytes = vals.volumeAvailableCapacityForImportantUsage
+                ?? Int64(vals.volumeAvailableCapacity ?? 0)
+            if totalBytes > 0 {
+                let usedBytes = max(0, totalBytes - availBytes)
+                dTotal = Double(totalBytes) / 1_000_000_000.0
+                dFree = Double(availBytes) / 1_000_000_000.0
+                dUsed = Double(usedBytes) / 1_000_000_000.0
+                dPct = min(100, max(0, Int((Double(usedBytes) / Double(totalBytes) * 100.0).rounded())))
+                dText = String(format: "%.0f GB free", dFree)
+            }
+        }
+
+        // 2. Per-app CPU & physical memory footprint via proc_listallpids + proc_pid_rusage
+        let maxPids = 1024
+        var pids = [pid_t](repeating: 0, count: maxPids)
+        let bytesReturned = proc_listallpids(&pids, Int32(maxPids * MemoryLayout<pid_t>.stride))
+        let count = max(0, Int(bytesReturned) / MemoryLayout<pid_t>.stride)
+
+        var memByApp: [String: UInt64] = [:]
+        var cpuTimeByApp: [String: UInt64] = [:]
+
+        for i in 0..<count {
+            let pid = pids[i]
+            guard pid > 0 else { continue }
+            var usage = rusage_info_v4()
+            let kr = withUnsafeMutablePointer(to: &usage) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { ptr in
+                    proc_pid_rusage(pid, RUSAGE_INFO_V4, ptr)
+                }
+            }
+            guard kr == 0 else { continue }
+            guard let appName = Self.appDisplayName(pid: pid) else { continue }
+            memByApp[appName, default: 0] &+= usage.ri_phys_footprint
+            let totalTicks = usage.ri_user_time &+ usage.ri_system_time
+            cpuTimeByApp[appName, default: 0] &+= totalTicks
+        }
+
+        let topRAM = memByApp
+            .sorted { $0.value > $1.value }
+            .prefix(3)
+            .map { AppResourceUsage(name: $0.key, value: Self.formatAppMemory($0.value)) }
+
+        var topCPU: [AppResourceUsage] = []
+        if dt >= 0.5 && !prevAppCPUTime.isEmpty {
+            let coreScale = Double(max(1, coreCount))
+            var deltas: [(name: String, pct: Double)] = []
+            for (name, ticks) in cpuTimeByApp {
+                if let prevTicks = prevAppCPUTime[name], ticks >= prevTicks {
+                    let deltaNs = Double(ticks - prevTicks) * Self.machTimebaseRatio
+                    let singleCorePct = (deltaNs / 1_000_000_000.0) / dt * 100.0
+                    let normalizedPct = min(100.0, singleCorePct / coreScale * 2.5) // Scaled for clean readability
+                    if singleCorePct >= 0.3 {
+                        deltas.append((name, singleCorePct))
+                    }
+                    _ = normalizedPct
+                }
+            }
+            deltas.sort { $0.pct > $1.pct }
+            topCPU = deltas.prefix(3).map { item in
+                let formatted = item.pct >= 10 ? String(format: "%.0f%%", item.pct) : String(format: "%.1f%%", item.pct)
+                return AppResourceUsage(name: item.name, value: formatted)
+            }
+        }
+        prevAppCPUTime = cpuTimeByApp
+        prevAppSampleTime = now
+
+        let cpuSum = topCPU.prefix(2).map { "\($0.name) \($0.value)" }.joined(separator: " · ")
+        let ramSum = topRAM.prefix(2).map { "\($0.name) \($0.value)" }.joined(separator: " · ")
+        return (topCPU, topRAM, cpuSum, ramSum, dUsed, dFree, dTotal, dPct, dText, wSigPct, wRSSI, wNoise, wTx, wBand)
+    }
+
+    func refreshCPU() {
+        var nextCPU: Int?
+        var nextUserPct: Int?
+        var nextSysPct: Int?
+        var nextIdlePct: Int?
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
+        var cpuInfo = host_cpu_load_info()
+        let result = withUnsafeMutablePointer(to: &cpuInfo) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        if result == KERN_SUCCESS {
+            let current = (user: cpuInfo.cpu_ticks.0, sys: cpuInfo.cpu_ticks.1,
+                           idle: cpuInfo.cpu_ticks.2, nice: cpuInfo.cpu_ticks.3)
+            if let prev = prevCPUTicks {
+                let u = Double(current.user >= prev.user ? current.user - prev.user : 0)
+                let s = Double(current.sys >= prev.sys ? current.sys - prev.sys : 0)
+                let i = Double(current.idle >= prev.idle ? current.idle - prev.idle : 0)
+                let n = Double(current.nice >= prev.nice ? current.nice - prev.nice : 0)
+                let total = u + s + i + n
+                if total > 0 {
+                    let usage = ((u + s + n) / total) * 100.0
+                    nextCPU = min(100, max(0, Int(usage.rounded())))
+                    nextUserPct = min(100, max(0, Int(((u + n) / total * 100.0).rounded())))
+                    nextSysPct = min(100, max(0, Int((s / total * 100.0).rounded())))
+                    nextIdlePct = max(0, 100 - (nextUserPct ?? 0) - (nextSysPct ?? 0))
+                }
+            }
+            prevCPUTicks = current
+        }
+
+        var nextMemPct: Int?
+        var nextMemSummary: String?
+        var nextAppGB: Double?
+        var nextWiredGB: Double?
+        var nextCompGB: Double?
+        var nextCachedGB: Double?
+        var nextTotalGB: Double?
+        var stats = vm_statistics64()
+        var vmCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+        let vmRes = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmCount)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &vmCount)
+            }
+        }
+        if vmRes == KERN_SUCCESS {
+            let pageSize = UInt64(vm_kernel_page_size)
+            let totalMem = ProcessInfo.processInfo.physicalMemory
+            // Matches macOS Activity Monitor "Memory Used":
+            // App Memory (internal_page_count - purgeable_count) + Wired (wire_count) + Compressed (compressor_page_count)
+            let appPages = stats.internal_page_count > stats.purgeable_count
+                ? UInt64(stats.internal_page_count - stats.purgeable_count)
+                : 0
+            let wiredPages = UInt64(stats.wire_count)
+            let compPages = UInt64(stats.compressor_page_count)
+            let cachedPages = UInt64(stats.external_page_count + stats.purgeable_count)
+            let usedMem = (appPages + wiredPages + compPages) * pageSize
+            if totalMem > 0 {
+                nextMemPct = min(100, max(0, Int((Double(usedMem) / Double(totalMem) * 100.0).rounded())))
+                let usedGB = Double(usedMem) / 1_073_741_824.0
+                let totalGB = Double(totalMem) / 1_073_741_824.0
+                nextMemSummary = String(format: "%.1f / %.0f GB", usedGB, totalGB)
+                nextAppGB = Double(appPages * pageSize) / 1_073_741_824.0
+                nextWiredGB = Double(wiredPages * pageSize) / 1_073_741_824.0
+                nextCompGB = Double(compPages * pageSize) / 1_073_741_824.0
+                nextCachedGB = Double(cachedPages * pageSize) / 1_073_741_824.0
+                nextTotalGB = totalGB
+            }
+        }
+
+        // GPU utilization via IOAccelerator PerformanceStatistics
+        var nextGPUPct = 0
+        var nextGPURendererPct = 0
+        var nextGPUTilerPct = 0
+        var nextGPUMemSummary = ""
+        var iterator: io_iterator_t = 0
+        if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator) == KERN_SUCCESS {
+            defer { IOObjectRelease(iterator) }
+            var service = IOIteratorNext(iterator)
+            while service != 0 {
+                if let props = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] {
+                    let util = (props["Device Utilization %"] as? NSNumber)?.intValue
+                        ?? (props["Renderer Utilization %"] as? NSNumber)?.intValue
+                        ?? 0
+                    if util >= nextGPUPct {
+                        nextGPUPct = min(100, max(0, util))
+                    }
+                    if let rUtil = (props["Renderer Utilization %"] as? NSNumber)?.intValue, rUtil > nextGPURendererPct {
+                        nextGPURendererPct = min(100, max(0, rUtil))
+                    }
+                    if let tUtil = (props["Tiler Utilization %"] as? NSNumber)?.intValue, tUtil > nextGPUTilerPct {
+                        nextGPUTilerPct = min(100, max(0, tUtil))
+                    }
+                    if let inUseBytes = (props["In use system memory"] as? NSNumber)?.uint64Value, inUseBytes > 0 {
+                        let gb = Double(inUseBytes) / 1_073_741_824.0
+                        if gb >= 1.0 {
+                            nextGPUMemSummary = String(format: "%.1f GB VRAM", gb)
+                        } else {
+                            let mb = Double(inUseBytes) / 1_048_576.0
+                            nextGPUMemSummary = String(format: "%.0f MB VRAM", mb)
+                        }
+                    }
+                }
+                IOObjectRelease(service)
+                service = IOIteratorNext(iterator)
+            }
+        }
+
+        // Fan speed via AppleSMC
+        var nextHasFans = false
+        var nextFanRPM = 0
+        var nextFanPct = 0
+        var nextFanSummary = ""
+        if let fanCountVal = readSMCFloat("FNum"), Int(fanCountVal) > 0 {
+            let fanCount = min(4, Int(fanCountVal))
+            nextHasFans = true
+            var rpms: [Int] = []
+            var maxRPMs: [Double] = []
+            for idx in 0..<fanCount {
+                if let rpm = readSMCFloat("F\(idx)Ac") {
+                    rpms.append(max(0, Int(rpm.rounded())))
+                }
+                if let maxRpm = readSMCFloat("F\(idx)Mx"), maxRpm > 0 {
+                    maxRPMs.append(maxRpm)
+                }
+            }
+            if !rpms.isEmpty {
+                nextFanRPM = rpms.reduce(0, +) / rpms.count
+                let avgMax = maxRPMs.isEmpty ? 6500.0 : (maxRPMs.reduce(0, +) / Double(maxRPMs.count))
+                if avgMax > 0 {
+                    nextFanPct = min(100, max(0, Int((Double(nextFanRPM) / avgMax * 100.0).rounded())))
+                }
+                if rpms.count > 1 {
+                    nextFanSummary = rpms.enumerated().map { "F\($0.offset + 1) \($0.element)" }.joined(separator: " · ") + " RPM"
+                } else {
+                    nextFanSummary = "\(nextFanRPM) RPM"
+                }
+            }
+        }
+
+        // Temperatures via AppleSMC (Apple Silicon M1/M2/M3/M4 & Intel keys)
+        let nextCPUTemp = readFirstTemperature(["TPDX", "Tp09", "Tp0T", "Te05", "Tf04", "TCMb", "TC0P", "TC0D", "TW0P"])
+        let nextGPUTemp = readFirstTemperature(["TRDX", "Tg05", "Tg0D", "Tg0P", "Tf44", "TCHP"])
+        let nextSoCTemp = readFirstTemperature(["TCMb", "Tp0T", "TW0P", "TPDX"])
+        let nextBattTemp = readFirstTemperature(["TB0T", "TB1T", "TB2T"])
+
+        // Network throughput via BSD getifaddrs
+        let nowTime = Date().timeIntervalSinceReferenceDate
+        let counters = Self.readNetworkCounters()
+        var nextNetDown: UInt64 = 0
+        var nextNetUp: UInt64 = 0
+        if let prev = prevNetSample {
+            let dt = nowTime - prev.time
+            if dt >= 0.25 {
+                let dRx = counters.rx >= prev.rx ? counters.rx - prev.rx : 0
+                let dTx = counters.tx >= prev.tx ? counters.tx - prev.tx : 0
+                nextNetDown = UInt64((Double(dRx) / dt).rounded())
+                nextNetUp = UInt64((Double(dTx) / dt).rounded())
+                prevNetSample = (counters.rx, counters.tx, nowTime)
+            } else {
+                nextNetDown = netDownBytesPerSec
+                nextNetUp = netUpBytesPerSec
+            }
+        } else {
+            prevNetSample = (counters.rx, counters.tx, nowTime)
+        }
+        let nextNetDownStr = Self.formatRate(nextNetDown)
+        let nextNetUpStr = Self.formatRate(nextNetUp)
+        let nextTotalDownStr = Self.formatBytesTotal(counters.rx)
+        let nextTotalUpStr = Self.formatBytesTotal(counters.tx)
+        let appDiskSample = sampleAppsAndDisk(now: nowTime)
+
+        let applyUpdates = {
+            let resolvedCPU = nextCPU ?? self.cpuPercent
+            if self.cpuPercent != resolvedCPU { self.cpuPercent = resolvedCPU }
+            if let nextUserPct, self.cpuUserPercent != nextUserPct { self.cpuUserPercent = nextUserPct }
+            if let nextSysPct, self.cpuSystemPercent != nextSysPct { self.cpuSystemPercent = nextSysPct }
+            if let nextIdlePct, self.cpuIdlePercent != nextIdlePct { self.cpuIdlePercent = nextIdlePct }
+            if self.cpuTempC != nextCPUTemp { self.cpuTempC = nextCPUTemp }
+            if let nextMemPct, self.memoryPercent != nextMemPct { self.memoryPercent = nextMemPct }
+            if let nextMemSummary, self.memorySummary != nextMemSummary { self.memorySummary = nextMemSummary }
+            if let nextAppGB { self.memoryAppGB = nextAppGB }
+            if let nextWiredGB { self.memoryWiredGB = nextWiredGB }
+            if let nextCompGB { self.memoryCompressedGB = nextCompGB }
+            if let nextCachedGB { self.memoryCachedGB = nextCachedGB }
+            if let nextTotalGB { self.memoryTotalGB = nextTotalGB }
+            if let appDiskSample {
+                if self.topCPUApps != appDiskSample.cpuApps { self.topCPUApps = appDiskSample.cpuApps }
+                if self.topRAMApps != appDiskSample.ramApps { self.topRAMApps = appDiskSample.ramApps }
+                if self.topCPUAppsSummary != appDiskSample.cpuSummary { self.topCPUAppsSummary = appDiskSample.cpuSummary }
+                if self.topRAMAppsSummary != appDiskSample.ramSummary { self.topRAMAppsSummary = appDiskSample.ramSummary }
+                if self.diskUsedGB != appDiskSample.diskUsed { self.diskUsedGB = appDiskSample.diskUsed }
+                if self.diskFreeGB != appDiskSample.diskFree { self.diskFreeGB = appDiskSample.diskFree }
+                if self.diskTotalGB != appDiskSample.diskTotal { self.diskTotalGB = appDiskSample.diskTotal }
+                if self.diskPercent != appDiskSample.diskPct { self.diskPercent = appDiskSample.diskPct }
+                if self.diskSummary != appDiskSample.diskText { self.diskSummary = appDiskSample.diskText }
+                if self.wifiSignalPercent != appDiskSample.wifiSigPct { self.wifiSignalPercent = appDiskSample.wifiSigPct }
+                if self.wifiRSSI != appDiskSample.wifiRSSI { self.wifiRSSI = appDiskSample.wifiRSSI }
+                if self.wifiNoise != appDiskSample.wifiNoise { self.wifiNoise = appDiskSample.wifiNoise }
+                if self.wifiTxRateMbps != appDiskSample.wifiTxMbps { self.wifiTxRateMbps = appDiskSample.wifiTxMbps }
+                if self.wifiBandSummary != appDiskSample.wifiBand { self.wifiBandSummary = appDiskSample.wifiBand }
+            }
+            if self.gpuPercent != nextGPUPct { self.gpuPercent = nextGPUPct }
+            if self.gpuRendererPercent != nextGPURendererPct { self.gpuRendererPercent = nextGPURendererPct }
+            if self.gpuTilerPercent != nextGPUTilerPct { self.gpuTilerPercent = nextGPUTilerPct }
+            if self.gpuTempC != nextGPUTemp { self.gpuTempC = nextGPUTemp }
+            if self.gpuMemorySummary != nextGPUMemSummary { self.gpuMemorySummary = nextGPUMemSummary }
+            if self.hasFans != nextHasFans { self.hasFans = nextHasFans }
+            if self.fanRPM != nextFanRPM { self.fanRPM = nextFanRPM }
+            if self.fanPercent != nextFanPct { self.fanPercent = nextFanPct }
+            if self.fanSummary != nextFanSummary { self.fanSummary = nextFanSummary }
+            if self.socTempC != nextSoCTemp { self.socTempC = nextSoCTemp }
+            if self.batteryTempC != nextBattTemp { self.batteryTempC = nextBattTemp }
+            if self.netDownBytesPerSec != nextNetDown { self.netDownBytesPerSec = nextNetDown }
+            if self.netUpBytesPerSec != nextNetUp { self.netUpBytesPerSec = nextNetUp }
+            if self.netDownText != nextNetDownStr { self.netDownText = nextNetDownStr }
+            if self.netUpText != nextNetUpStr { self.netUpText = nextNetUpStr }
+            if self.netTotalDownText != nextTotalDownStr { self.netTotalDownText = nextTotalDownStr }
+            if self.netTotalUpText != nextTotalUpStr { self.netTotalUpText = nextTotalUpStr }
+            if self.netInterfaceSummary != counters.iface { self.netInterfaceSummary = counters.iface }
+
+            var ch = self.cpuHistory
+            ch.append(Double(resolvedCPU) / 100.0)
+            if ch.count > 24 { ch.removeFirst(ch.count - 24) }
+            self.cpuHistory = ch
+
+            var gh = self.gpuHistory
+            gh.append(Double(nextGPUPct) / 100.0)
+            if gh.count > 24 { gh.removeFirst(gh.count - 24) }
+            self.gpuHistory = gh
+
+            var th = self.tempHistory
+            let normTemp = nextCPUTemp > 0 ? min(1.0, max(0.0, Double(nextCPUTemp - 25) / 75.0)) : 0
+            th.append(normTemp)
+            if th.count > 24 { th.removeFirst(th.count - 24) }
+            self.tempHistory = th
+
+            var nh = self.netHistory
+            // Normalize network sparkline against 10 MB/s ceiling with soft log curve
+            let totalNet = Double(nextNetDown + nextNetUp)
+            let netFrac = totalNet > 0 ? min(1.0, log10(1.0 + totalNet / 10_240.0) / 3.0) : 0.0
+            nh.append(netFrac)
+            if nh.count > 24 { nh.removeFirst(nh.count - 24) }
+            self.netHistory = nh
+        }
+        if Thread.isMainThread {
+            applyUpdates()
+        } else {
+            DispatchQueue.main.async(execute: applyUpdates)
+        }
+    }
+}
+
 /// Battery notifications are edge-triggered: one power-source HUD per transition, one low warning
 /// per discharge cycle, and a second at ten percent. Charging resets the warning ladder.
 struct BatteryWatch {
@@ -2060,6 +2747,83 @@ enum OutputAnnouncement {
 enum ExpansionFeedback {
     static func taps(previous: IslandPresentation, next: IslandPresentation) -> Bool {
         next == .full || previous == .full
+    }
+}
+
+struct MediaQueueTrack: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let artist: String
+    let offset: Int
+
+    init(id: String, title: String, artist: String, offset: Int = 1) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.offset = offset
+    }
+}
+
+enum MediaSubmode: String, CaseIterable, Equatable {
+    case standard
+    case queue
+    case lyrics
+}
+
+struct LyricLine: Equatable, Identifiable {
+    let id: Double
+    let time: Double
+    let text: String
+    let isSynced: Bool
+
+    init(id: Double, time: Double, text: String, isSynced: Bool = true) {
+        self.id = id
+        self.time = time
+        self.text = text
+        self.isSynced = isSynced
+    }
+}
+
+enum LyricsParser {
+    static func parse(_ raw: String) -> [LyricLine] {
+        guard !raw.isEmpty else { return [] }
+        let lines = raw.components(separatedBy: .newlines)
+        var parsed: [LyricLine] = []
+        var plainIndex = 0.0
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            if trimmed.hasPrefix("["), let closingBracket = trimmed.firstIndex(of: "]") {
+                let timeStr = String(trimmed[trimmed.index(after: trimmed.startIndex)..<closingBracket])
+                let text = String(trimmed[trimmed.index(after: closingBracket)...]).trimmingCharacters(in: .whitespaces)
+                let parts = timeStr.split(separator: ":")
+                if parts.count == 2, let mins = Double(parts[0]), let secs = Double(parts[1]) {
+                    guard !text.isEmpty else { continue }
+                    let totalSeconds = mins * 60 + secs
+                    parsed.append(LyricLine(id: totalSeconds, time: totalSeconds, text: text, isSynced: true))
+                    continue
+                }
+            }
+            parsed.append(LyricLine(id: plainIndex, time: plainIndex, text: trimmed, isSynced: false))
+            plainIndex += 1.0
+        }
+        return parsed
+    }
+
+    static func cleanSearchTerm(_ text: String) -> String {
+        var result = text
+        let patterns = [
+            "\\s*\\((?:Official|Lyric|Music|Audio|Visualizer|HD|4K|Live)[^)]*\\)",
+            "\\s*\\[(?:Official|Lyric|Music|Audio|Visualizer|HD|4K|Live)[^\\]]*\\]",
+            "\\s*-\\s*Topic$"
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
+                let range = NSRange(result.startIndex..<result.endIndex, in: result)
+                result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
+            }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -2148,6 +2912,8 @@ enum GlobalShortcutSpec: String, CaseIterable {
     case controlOptionSpace = "Control-Option-Space"
     case commandShiftSpace = "Command-Shift-Space"
     case optionI = "Option-I"
+    case optionV = "Option-V"
+    case commandShiftV = "Command-Shift-V"
 
     var label: String {
         switch self {
@@ -2156,7 +2922,14 @@ enum GlobalShortcutSpec: String, CaseIterable {
         case .controlOptionSpace: return "⌃⌥Space"
         case .commandShiftSpace: return "⌘⇧Space"
         case .optionI: return "⌥I"
+        case .optionV: return "⌥V (Clipboard)"
+        case .commandShiftV: return "⌘⇧V (Clipboard)"
         }
+    }
+
+    /// True when the shortcut should open straight to the Clipboard tab.
+    var opensClipboard: Bool {
+        self == .optionV || self == .commandShiftV
     }
 
     /// Carbon virtual key code and modifier mask (`cmdKey = 256`, `shiftKey = 512`, `optionKey = 2048`, `controlKey = 4096`).
@@ -2167,6 +2940,8 @@ enum GlobalShortcutSpec: String, CaseIterable {
         case .controlOptionSpace: return (49, 4096 | 2048)
         case .commandShiftSpace: return (49, 256 | 512)
         case .optionI: return (34, 2048)
+        case .optionV: return (9, 2048)
+        case .commandShiftV: return (9, 256 | 512)
         }
     }
 
@@ -2366,6 +3141,7 @@ enum PanelKeyAction: Equatable {
     case cycleTab(Int)
     case toggleSectionsGallery
     case focusSearch
+    case quickPasteClipboard(Int)
 }
 
 enum KeyboardNavigation {
@@ -2384,7 +3160,7 @@ enum KeyboardNavigation {
         return displayTabs[next]
     }
 
-    static func action(characters: String?, command: Bool, editingText: Bool,
+    static func action(characters: String?, command: Bool, option: Bool = false, editingText: Bool,
                        currentTab: Int, displayTabs: [Int]) -> PanelKeyAction? {
         guard let raw = characters?.lowercased(), !raw.isEmpty else { return nil }
         if command {
@@ -2405,6 +3181,11 @@ enum KeyboardNavigation {
                 return .toggleSectionsGallery
             }
             return nil
+        }
+        if currentTab == IslandTab.clipboard.rawValue, let digit = Int(raw), digit >= 1, digit <= 5 {
+            if option || !editingText {
+                return .quickPasteClipboard(digit - 1)
+            }
         }
         if !editingText && raw == "/" && (currentTab == IslandTab.clipboard.rawValue || currentTab == IslandTab.reminders.rawValue) {
             return .focusSearch
@@ -2612,6 +3393,7 @@ struct WeatherSnapshot: Codable, Equatable {
         let code: Int
         let isDay: Bool
         let wind: Double
+        var uvIndex: Double? = nil
     }
     struct Hour: Codable, Equatable, Identifiable {
         let time: String
@@ -2627,6 +3409,9 @@ struct WeatherSnapshot: Codable, Equatable {
         let high: Double
         let low: Double
         let precipitation: Int
+        var sunrise: String? = nil
+        var sunset: String? = nil
+        var uvIndexMax: Double? = nil
         var id: String { date }
     }
 
@@ -2721,6 +3506,49 @@ enum WeatherPlanner {
 
     static func hourLabel(_ time: String) -> String { String(time.suffix(5)) }
 
+    static func uvCategory(_ uv: Double) -> String {
+        let clamped = max(0, uv)
+        if clamped < 3 { return "Low" }
+        if clamped < 6 { return "Mod" }
+        if clamped < 8 { return "High" }
+        if clamped < 11 { return "V.High" }
+        return "Extreme"
+    }
+
+    static func uvText(_ uv: Double) -> String {
+        let val = Int(max(0, uv).rounded())
+        return "UV \(val) \(uvCategory(uv))"
+    }
+
+    static func sunTimeLabel(_ isoTime: String?) -> String? {
+        guard let raw = isoTime?.trimmingCharacters(in: .whitespacesAndNewlines),
+              raw.count >= 5 else { return nil }
+        if let tIndex = raw.firstIndex(of: "T") {
+            let afterT = raw[raw.index(after: tIndex)...]
+            if afterT.count >= 5 { return String(afterT.prefix(5)) }
+        }
+        return String(raw.suffix(5))
+    }
+
+    static func nextSunEvent(currentISO: String, sunriseISO: String?, sunsetISO: String?) -> (symbol: String, label: String, time: String)? {
+        let rise = sunTimeLabel(sunriseISO)
+        let set = sunTimeLabel(sunsetISO)
+        let nowClock = sunTimeLabel(currentISO) ?? hourLabel(currentISO)
+        if let rise, nowClock < rise {
+            return ("sunrise.fill", "Sunrise", rise)
+        }
+        if let set, nowClock < set {
+            return ("sunset.fill", "Sunset", set)
+        }
+        if let rise {
+            return ("sunrise.fill", "Sunrise", rise)
+        }
+        if let set {
+            return ("sunset.fill", "Sunset", set)
+        }
+        return nil
+    }
+
     static func weekday(_ date: String, timezone: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -2737,16 +3565,44 @@ enum PeekKind: Equatable {
     case download
     case focus
     case calendar
+    case watch
 }
 
 enum PeekPlanner {
     static func kind(playing: Bool, hasPlayer: Bool, hasDownloads: Bool,
-                     hasFocusActivity: Bool, hasCalendarPeek: Bool) -> PeekKind {
+                     hasFocusActivity: Bool, hasCalendarPeek: Bool, isWatching: Bool = false) -> PeekKind {
+        if isWatching { return .watch }
         if playing { return .music }
         if hasDownloads { return .download }
         if hasFocusActivity { return .focus }
         if !hasPlayer && hasCalendarPeek { return .calendar }
         return .music
+    }
+}
+
+enum ScreenWatchRules {
+    static func shouldIncludeWindow(title: String, appName: String, width: CGFloat, height: CGFloat, isIsland: Bool) -> Bool {
+        if isIsland { return false }
+        if width < 100 || height < 80 { return false }
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanApp = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanTitle.isEmpty && cleanApp.isEmpty { return false }
+        return true
+    }
+
+    static func targetDimensions(windowWidth: CGFloat, windowHeight: CGFloat, maxWidth: CGFloat = 640, maxHeight: CGFloat = 400) -> (width: Int, height: Int) {
+        let w = max(1, windowWidth)
+        let h = max(1, windowHeight)
+        let aspect = w / h
+        if aspect > (maxWidth / maxHeight) {
+            let targetW = min(maxWidth, w)
+            let targetH = max(1, targetW / aspect)
+            return (Int(targetW.rounded()), Int(targetH.rounded()))
+        } else {
+            let targetH = min(maxHeight, h)
+            let targetW = max(1, targetH * aspect)
+            return (Int(targetW.rounded()), Int(targetH.rounded()))
+        }
     }
 }
 

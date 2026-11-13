@@ -272,9 +272,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let self, let previewWindow = self.shelfPreview.window, event.window === previewWindow, [49, 53].contains(event.keyCode) { self.shelfPreview.close(); return nil }
             if let self, event.window === self.panel, self.model.presentation == .full {
                 let editing = self.panel.firstResponder is NSTextView
-                let command = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                let command = flags == .command
+                let option = flags == .option
                 if let nav = KeyboardNavigation.action(characters: event.charactersIgnoringModifiers,
                                                        command: command,
+                                                       option: option,
                                                        editingText: editing,
                                                        currentTab: self.model.tab,
                                                        displayTabs: self.model.displayTabs) {
@@ -287,6 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                     case .focusSearch:
                         self.model.focusActiveTabInput()
+                    case .quickPasteClipboard(let index):
+                        self.model.quickPasteClipboardIndex(index)
                     }
                     return nil
                 }
@@ -297,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if event.keyCode == 53, event.window === self?.panel {
+                if self?.model.showingTelemetryMenu == true { self?.model.showingTelemetryMenu = false; return nil }
                 if self?.model.showingAwakeMenu == true { self?.model.showingAwakeMenu = false; return nil }
                 if self?.model.showingOutputMenu == true { self?.model.showingOutputMenu = false; return nil }
                 if self?.model.showingSections == true { self?.model.showingSections = false; return nil }
@@ -493,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.hoveredTab = nil; model.tabHoverWork?.cancel()
         // The hover preview stays silent; only the full panel opening or closing taps back.
         if ExpansionFeedback.taps(previous: previous, next: presentation) { model.feedback(.expansion) }
-        if presentation != .full { model.showingAwakeMenu = false; model.showingOutputMenu = false; panel.makeFirstResponder(nil); panel.resignKey() }
+        if presentation != .full { model.showingAwakeMenu = false; model.showingOutputMenu = false; model.showingTelemetryMenu = false; panel.makeFirstResponder(nil); panel.resignKey() }
         let targetVisible = visibleFrame(presentation: presentation)
         if duration == 0 {
             model.transitioning = false
@@ -745,8 +751,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         globalHotKey.sync(GlobalShortcutSpec.resolve(prefs.globalShortcut))
     }
     func toggleViaShortcut() {
+        let spec = GlobalShortcutSpec.resolve(prefs.globalShortcut)
         if GlobalShortcutSpec.shouldExpand(from: model.presentation) {
+            if spec.opensClipboard {
+                model.selectTab(IslandTab.clipboard.rawValue)
+            }
             presentPanel(grace: true)
+        } else if spec.opensClipboard && model.tab != IslandTab.clipboard.rawValue {
+            model.selectTab(IslandTab.clipboard.rawValue)
+            panel.makeKey()
         } else {
             collapse()
         }
@@ -792,6 +805,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func collapse() { model.pinned = false; intent.suppressUntilExit = true; showUntil = .distantPast; setPresentation(.compact) }
     @objc func pin() { model.pinned.toggle(); if model.pinned { show() } }
     @objc func settings() {
+        collapse()
         if settingsWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 640), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)

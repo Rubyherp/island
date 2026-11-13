@@ -53,6 +53,8 @@ extension IslandState {
         artworkKey = item.key
         playerIcon = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "org.mozilla.firefox" }?.icon
         if changed {
+            if mediaSubmode == .lyrics { refreshLyrics() }
+            if mediaSubmode == .queue { refreshQueue() }
             let key = item.key
             // Fixed YouTube thumbnail origin; never fetch arbitrary page-supplied URLs.
             let url = URL(string: "https://i.ytimg.com/vi/\(item.id)/mqdefault.jpg")!
