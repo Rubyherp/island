@@ -236,6 +236,78 @@ struct CoreTests {
         assert(changes.contains(.connected(replacement)))
         assert(changes.contains(.disconnected(airpods)))
         assert(changes.count == 3)
+
+        // Split AirPods battery (L, R, Case) parsing and breakdown
+        let airpodsSplitJSON = """
+        {"SPBluetoothDataType":[{"device_connected":[{"AirPods Pro 2":{"device_address":"11:22","device_batteryLevelLeft":"80%","device_batteryLevelRight":"70%","device_batteryLevelCase":"50%","device_minorType":"Headphones"}}]}]}
+        """
+        let splitDevices = BluetoothPlanner.connected(fromJSON: Data(airpodsSplitJSON.utf8))!
+        let splitAirPods = splitDevices.first!
+        assert(splitAirPods.battery == "L 80% · R 70%")
+        assert(splitAirPods.batteryLeft == "80%")
+        assert(splitAirPods.batteryRight == "70%")
+        assert(splitAirPods.batteryCase == "50%")
+        assert(splitAirPods.breakdown == "L: 80% · R: 70% · Case: 50%")
+
+        let airpodsEqualJSON = """
+        {"SPBluetoothDataType":[{"device_connected":[{"AirPods":{"device_address":"33:44","device_batteryLevelLeft":"90%","device_batteryLevelRight":"90%","device_batteryLevelCase":"100%","device_minorType":"Headphones"}}],"device_not_connected":[{"XN🦄":{"device_address":"55:66","device_batteryLevelLeft":"80%","device_batteryLevelRight":"80%","device_batteryLevelCase":"53%","device_minorType":"Headphones"}},{"WH-1000XM5":{"device_address":"77:88","device_minorType":"Headset"}}]}]}
+        """
+        let equalDevices = BluetoothPlanner.connected(fromJSON: Data(airpodsEqualJSON.utf8))!
+        let equalAirPods = equalDevices.first!
+        assert(equalAirPods.battery == "90%" && equalAirPods.isConnected)
+        assert(equalAirPods.breakdown == "Pods: 90% · Case: 100%")
+        let allBluetooth = BluetoothPlanner.allDevices(fromJSON: Data(airpodsEqualJSON.utf8))!
+        assert(allBluetooth.count == 2, "Includes connected devices plus nearby battery-reporting devices")
+        let nearbyPods = allBluetooth.first { $0.name == "XN🦄" }!
+        assert(!nearbyPods.isConnected && nearbyPods.battery == "80%" && nearbyPods.breakdown == "Pods: 80% · Case: 53%" && nearbyPods.symbol == "airpodspro")
+
+        // System telemetry
+        let telemetry = SystemTelemetry()
+        telemetry.refreshCPU()
+        telemetry.refreshCPU()
+        assert(telemetry.cpuPercent >= 0 && telemetry.cpuPercent <= 100)
+        assert(telemetry.gpuPercent >= 0 && telemetry.gpuPercent <= 100)
+        assert(telemetry.memoryPercent > 0 && telemetry.memoryPercent <= 100)
+        assert(!telemetry.memorySummary.isEmpty)
+        assert(telemetry.fanRPM >= 0)
+        assert(telemetry.fanPercent >= 0 && telemetry.fanPercent <= 100)
+
+        // Media enhancements: Lyrics & Queue
+        let sampleLRC = """
+        [00:01.00] First line
+        [00:03.00]   
+        [00:04.50] Second line
+        [00:10.25] Third line
+        """
+        let parsedLRC = LyricsParser.parse(sampleLRC)
+        assert(parsedLRC.count == 3, "Empty timestamp lines are skipped")
+        assert(parsedLRC[0].text == "First line" && parsedLRC[0].isSynced)
+        assert(abs(parsedLRC[0].time - 1.0) < 0.01)
+        assert(parsedLRC[1].text == "Second line" && parsedLRC[1].isSynced)
+        assert(abs(parsedLRC[1].time - 4.5) < 0.01)
+        assert(parsedLRC[2].text == "Third line" && parsedLRC[2].isSynced)
+        assert(abs(parsedLRC[2].time - 10.25) < 0.01)
+
+        let plainLyrics = """
+        Plain line one
+        Plain line two
+        """
+        let parsedPlain = LyricsParser.parse(plainLyrics)
+        assert(parsedPlain.count == 2)
+        assert(parsedPlain[0].text == "Plain line one" && parsedPlain[0].time == 0.0 && !parsedPlain[0].isSynced)
+        assert(parsedPlain[1].text == "Plain line two" && parsedPlain[1].time == 1.0 && !parsedPlain[1].isSynced)
+
+        assert(LyricsParser.cleanSearchTerm("Chandelier (Official Video)") == "Chandelier")
+        assert(LyricsParser.cleanSearchTerm("Sia - Topic") == "Sia")
+
+        assert(LyricsParser.parse("   \n\n  ").isEmpty)
+
+        let queueTrack = MediaQueueTrack(id: "1", title: "Song A", artist: "Artist B", offset: 2)
+        assert(queueTrack.title == "Song A" && queueTrack.offset == 2)
+        assert(MediaSubmode.standard.rawValue == "standard")
+        assert(MediaSubmode.queue.rawValue == "queue")
+        assert(MediaSubmode.lyrics.rawValue == "lyrics")
+
         print("PASS: Bluetooth JSON parsing, device symbols, battery text, connect and disconnect diffs")
         // Calendar: the list is chronological, all-day events never count down, and only one
         // alert fires per event inside the five-minute lead window.
@@ -331,8 +403,8 @@ struct CoreTests {
         assert(!CalendarPlanner.isJoinable(allDayLink, now: calendarNow), "All-day entries never turn into Join buttons")
         assert(CalendarPlanner.meetingURL(for: event("plain", 10 * 60)) == nil)
         assert(CalendarPlanner.detail(for: running, now: calendarNow).contains("Until"))
-        assert(IslandTab.defaultOrder == [0, 1, 7, 8, 9, 10, 4, 5, 6, 2],
-               "Mixer, Clipboard and Downloads sit beside Music, Tasks near Weather")
+        assert(IslandTab.defaultOrder == [0, 1, 7, 8, 9, 10, 11, 4, 5, 6, 2],
+               "Mixer, Clipboard, Downloads, Shots and System sit beside Music, Tasks near Weather")
         assert(IslandTab(rawValue: 5)?.title == "Weather" && IslandTab(rawValue: 5)?.icon == "cloud.sun.fill")
         assert(IslandTab(rawValue: 6)?.title == "Tasks" && IslandTab(rawValue: 6)?.icon == "checklist")
         assert(IslandTab(rawValue: 4)?.title == "Calendar" && IslandTab(rawValue: 3) == nil,
@@ -342,8 +414,10 @@ struct CoreTests {
         assert(IslandTab(rawValue: 9)?.title == "Downloads" && IslandTab(rawValue: 9)?.icon == "arrow.down.circle.fill")
         assert(IslandTab(rawValue: 10)?.title == "Shots" && IslandTab(rawValue: 10)?.icon == "camera.viewfinder",
                "Screenshots is raw 10 and says Shots in the strip")
-        assert(IslandTab(rawValue: 3) == nil, "Raw 3 stays retired even after three more tabs")
-        assert(IslandTab.all.count == 10, "Ten sections, no duplicates")
+        assert(IslandTab(rawValue: 11)?.title == "System" && IslandTab(rawValue: 11)?.icon == "cpu",
+               "System is raw 11")
+        assert(IslandTab(rawValue: 3) == nil, "Raw 3 stays retired even after more tabs")
+        assert(IslandTab.all.count == 11, "Eleven sections, no duplicates")
         // Per-app volume: full is untouched by design, and the slider curve is monotonic.
         assert(!MixerVolume.wantsTap(percent: 100), "An app at full is never tapped")
         assert(MixerVolume.wantsTap(percent: 99) && MixerVolume.wantsTap(percent: 0))
@@ -393,6 +467,13 @@ struct CoreTests {
         assert(WeatherCode.symbol(80, isDay: true) == "cloud.sun.rain.fill" && WeatherCode.symbol(80, isDay: false) == "cloud.moon.rain.fill")
         assert(WeatherCode.symbol(82, isDay: true) == "cloud.heavyrain.fill")
         assert(WeatherCity.singapore.displayName == "Singapore")
+        assert(WeatherPlanner.uvCategory(2.1) == "Low" && WeatherPlanner.uvCategory(4.5) == "Mod" && WeatherPlanner.uvCategory(7.2) == "High" && WeatherPlanner.uvCategory(9.0) == "V.High" && WeatherPlanner.uvCategory(11.5) == "Extreme")
+        assert(WeatherPlanner.uvText(6.4) == "UV 6 High")
+        assert(WeatherPlanner.sunTimeLabel("2026-11-02T06:51") == "06:51")
+        let nextSet = WeatherPlanner.nextSunEvent(currentISO: "2026-11-02T14:20", sunriseISO: "2026-11-02T06:51", sunsetISO: "2026-11-02T18:54")
+        assert(nextSet?.symbol == "sunset.fill" && nextSet?.time == "18:54")
+        let nextRise = WeatherPlanner.nextSunEvent(currentISO: "2026-11-02T05:30", sunriseISO: "2026-11-02T06:51", sunsetISO: "2026-11-02T18:54")
+        assert(nextRise?.symbol == "sunrise.fill" && nextRise?.time == "06:51")
         print("PASS: weather units, WMO icons/conditions, current-hour filtering and weekday labels")
         // Reminders: overdue first, dated before undated, completed hidden, human due labels.
         var noonComponents = Calendar.current.dateComponents([.year, .month, .day], from: Date())
@@ -625,6 +706,18 @@ struct CoreTests {
         assert(PeekPlanner.kind(playing: false, hasPlayer: true, hasDownloads: true, hasFocusActivity: true, hasCalendarPeek: true) == .download)
         assert(PeekPlanner.kind(playing: false, hasPlayer: true, hasDownloads: false, hasFocusActivity: true, hasCalendarPeek: true) == .focus)
         assert(PeekPlanner.kind(playing: false, hasPlayer: false, hasDownloads: false, hasFocusActivity: false, hasCalendarPeek: true) == .calendar)
+        assert(PeekPlanner.kind(playing: true, hasPlayer: true, hasDownloads: true, hasFocusActivity: true, hasCalendarPeek: true, isWatching: true) == .watch)
+
+        // Screen watch rules: window filtering & target dimensions
+        assert(!ScreenWatchRules.shouldIncludeWindow(title: "Island", appName: "Island", width: 400, height: 300, isIsland: true))
+        assert(!ScreenWatchRules.shouldIncludeWindow(title: "Mini", appName: "App", width: 50, height: 50, isIsland: false))
+        assert(!ScreenWatchRules.shouldIncludeWindow(title: "", appName: "", width: 500, height: 400, isIsland: false))
+        assert(ScreenWatchRules.shouldIncludeWindow(title: "Terminal", appName: "Terminal", width: 800, height: 600, isIsland: false))
+
+        let dims1 = ScreenWatchRules.targetDimensions(windowWidth: 1920, windowHeight: 1080, maxWidth: 640, maxHeight: 400)
+        assert(dims1.width == 640 && dims1.height == 360)
+        let dims2 = ScreenWatchRules.targetDimensions(windowWidth: 500, windowHeight: 1000, maxWidth: 640, maxHeight: 400)
+        assert(dims2.height == 400 && dims2.width == 200)
         // 6. Keep Awake duration badges.
         assert(AwakeDuration.badgeText(minutes: 30, indefinite: false) == "30m")
         assert(AwakeDuration.badgeText(minutes: 90, indefinite: false) == "1h30m")
@@ -1162,5 +1255,30 @@ struct CoreTests {
         assert(TickSchedule.interval(.hud) > TickSchedule.interval(.session))
         assert(TickSchedule.interval(.bluetooth) == 30)
         assert(TickSchedule.interval(.weather) == 1200)
+
+        // SystemTelemetry rate formatting, app memory, disk capacity, and rolling sparkline buffers
+        assert(SystemTelemetry.formatRate(0) == "0 KB/s")
+        assert(SystemTelemetry.formatRate(512 * 1024) == "512 KB/s")
+        assert(SystemTelemetry.formatRate(UInt64(2.5 * 1024 * 1024)) == "2.5 MB/s")
+        assert(SystemTelemetry.formatAppMemory(450 * 1_048_576) == "450 MB")
+        assert(SystemTelemetry.formatAppMemory(UInt64(1.6 * 1_073_741_824)) == "1.6 GB")
+        let telemetry = SystemTelemetry()
+        assert(telemetry.cpuHistory.count == 24)
+        assert(telemetry.gpuHistory.count == 24)
+        assert(telemetry.netHistory.count == 24)
+        assert(telemetry.memoryPercent > 0 && telemetry.memoryPercent <= 100)
+        assert(telemetry.diskTotalGB > 0)
+        assert(!telemetry.topRAMApps.isEmpty)
+
+        // Clipboard quick-paste keyboard shortcuts & global shortcut spec
+        assert(GlobalShortcutSpec.optionV.opensClipboard)
+        assert(GlobalShortcutSpec.commandShiftV.opensClipboard)
+        assert(!GlobalShortcutSpec.optionSpace.opensClipboard)
+        assert(KeyboardNavigation.action(characters: "2", command: false, option: false, editingText: false,
+                                         currentTab: IslandTab.clipboard.rawValue, displayTabs: [0, 8]) == .quickPasteClipboard(1))
+        assert(KeyboardNavigation.action(characters: "3", command: false, option: true, editingText: true,
+                                         currentTab: IslandTab.clipboard.rawValue, displayTabs: [0, 8]) == .quickPasteClipboard(2))
+        assert(KeyboardNavigation.action(characters: "2", command: false, option: false, editingText: true,
+                                         currentTab: IslandTab.clipboard.rawValue, displayTabs: [0, 8]) == nil)
     }
 }

@@ -5,14 +5,48 @@ struct BluetoothDevice: Equatable, Identifiable {
     let name: String
     let minorType: String
     let battery: String?
+    let batteryLeft: String?
+    let batteryRight: String?
+    let batteryCase: String?
+    let isConnected: Bool
 
-    var detail: String { battery.map { "Connected · \($0)" } ?? "Connected" }
+    init(id: String, name: String, minorType: String, battery: String?,
+         batteryLeft: String? = nil, batteryRight: String? = nil, batteryCase: String? = nil,
+         isConnected: Bool = true) {
+        self.id = id
+        self.name = name
+        self.minorType = minorType
+        self.battery = battery
+        self.batteryLeft = batteryLeft
+        self.batteryRight = batteryRight
+        self.batteryCase = batteryCase
+        self.isConnected = isConnected
+    }
+
+    var detail: String {
+        let prefix = isConnected ? "Connected" : "Nearby"
+        return battery.map { "\(prefix) · \($0)" } ?? prefix
+    }
+
+    var breakdown: String? {
+        var parts: [String] = []
+        if let l = batteryLeft, let r = batteryRight {
+            if l == r { parts.append("Pods: \(l)") }
+            else { parts.append("L: \(l)"); parts.append("R: \(r)") }
+        } else if let b = battery {
+            parts.append(b)
+        }
+        if let c = batteryCase {
+            parts.append("Case: \(c)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     var symbol: String {
         let name = name.lowercased()
         let type = minorType.lowercased()
         if name.contains("airpods max") { return "airpodsmax" }
-        if name.contains("airpods") { return "airpodspro" }
+        if name.contains("airpods") || batteryCase != nil { return "airpodspro" }
         if name.contains("keyboard") || type.contains("keyboard") { return "keyboard" }
         if name.contains("mouse") || type.contains("mouse") { return "computermouse" }
         if name.contains("trackpad") || type.contains("trackpad") { return "trackpad" }
@@ -45,9 +79,55 @@ enum BluetoothPlanner {
         for section in sections {
             guard let connected = section["device_connected"] else { continue }
             if let list = connected as? [[String: Any]] {
-                for entry in list { devices += parse(entry) }
+                for entry in list { devices += parse(entry, isConnected: true) }
             } else if let dictionary = connected as? [String: Any] {
-                devices += parse(dictionary)
+                devices += parse(dictionary, isConnected: true)
+            }
+        }
+        return devices
+    }
+
+    /// Returns connected devices plus any nearby/paired devices that report battery levels (such as AirPods in case).
+    static func allDevices(fromJSON data: Data) -> [BluetoothDevice]? {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              let root = object as? [String: Any],
+              let raw = root["SPBluetoothDataType"] else { return nil }
+        let sections: [[String: Any]]
+        if let list = raw as? [[String: Any]] {
+            sections = list
+        } else if let single = raw as? [String: Any] {
+            sections = [single]
+        } else {
+            return nil
+        }
+        var devices: [BluetoothDevice] = []
+        var seenIDs = Set<String>()
+        for section in sections {
+            if let connected = section["device_connected"] {
+                let parsed: [BluetoothDevice]
+                if let list = connected as? [[String: Any]] {
+                    parsed = list.flatMap { parse($0, isConnected: true) }
+                } else if let dictionary = connected as? [String: Any] {
+                    parsed = parse(dictionary, isConnected: true)
+                } else {
+                    parsed = []
+                }
+                for dev in parsed where seenIDs.insert(dev.id).inserted {
+                    devices.append(dev)
+                }
+            }
+            if let notConnected = section["device_not_connected"] {
+                let parsed: [BluetoothDevice]
+                if let list = notConnected as? [[String: Any]] {
+                    parsed = list.flatMap { parse($0, isConnected: false) }
+                } else if let dictionary = notConnected as? [String: Any] {
+                    parsed = parse(dictionary, isConnected: false)
+                } else {
+                    parsed = []
+                }
+                for dev in parsed where dev.battery != nil && seenIDs.insert(dev.id).inserted {
+                    devices.append(dev)
+                }
             }
         }
         return devices
@@ -65,14 +145,42 @@ enum BluetoothPlanner {
         return connected + disconnected
     }
 
-    private static func parse(_ entry: [String: Any]) -> [BluetoothDevice] {
+    private static func parse(_ entry: [String: Any], isConnected: Bool = true) -> [BluetoothDevice] {
         var devices: [BluetoothDevice] = []
         for (name, raw) in entry {
             guard let details = raw as? [String: Any] else { continue }
             let address = details["device_address"] as? String ?? name
             let minorType = details["device_minorType"] as? String ?? ""
-            devices.append(BluetoothDevice(id: address, name: name, minorType: minorType,
-                                           battery: batteryLevel(details)))
+            let left = details["device_batteryLevelLeft"] as? String
+            let right = details["device_batteryLevelRight"] as? String
+            let caseLevel = details["device_batteryLevelCase"] as? String
+            let main = details["device_batteryLevel"] as? String ?? details["device_batteryLevelMain"] as? String
+
+            let batterySummary: String?
+            if let main {
+                batterySummary = main
+            } else if let left, let right {
+                batterySummary = (left == right) ? left : "L \(left) · R \(right)"
+            } else if let left {
+                batterySummary = left
+            } else if let right {
+                batterySummary = right
+            } else if let caseLevel {
+                batterySummary = caseLevel
+            } else {
+                batterySummary = nil
+            }
+
+            devices.append(BluetoothDevice(
+                id: address,
+                name: name,
+                minorType: minorType,
+                battery: batterySummary,
+                batteryLeft: left,
+                batteryRight: right,
+                batteryCase: caseLevel,
+                isConnected: isConnected
+            ))
         }
         return devices
     }
@@ -89,6 +197,8 @@ enum BluetoothPlanner {
 /// devices that were already connected at launch do not produce a HUD.
 final class BluetoothMonitor {
     var onChange: (([BluetoothPlanner.Change]) -> Void)?
+    var onDevicesChanged: (([BluetoothDevice]) -> Void)?
+    private(set) var devices: [BluetoothDevice] = []
     private(set) var isRunning = false
 
     private let queue = DispatchQueue(label: "local.island.bluetooth", qos: .utility)
@@ -122,7 +232,11 @@ final class BluetoothMonitor {
     /// waiting for the next profile poll.
     func refresh() { poll() }
 
-    func stop() { isRunning = false }
+    func stop() {
+        isRunning = false
+        devices = []
+        onDevicesChanged?([])
+    }
 
     deinit { stop() }
 
@@ -135,11 +249,14 @@ final class BluetoothMonitor {
             DispatchQueue.main.async {
                 self.busy = false
                 guard self.isRunning, let data,
-                      let devices = BluetoothPlanner.connected(fromJSON: data) else { return }
-                let changes = BluetoothPlanner.changes(previous: self.known, current: devices)
+                      let connected = BluetoothPlanner.connected(fromJSON: data) else { return }
+                let all = BluetoothPlanner.allDevices(fromJSON: data) ?? connected
+                let changes = BluetoothPlanner.changes(previous: self.known, current: connected)
                 var next: [String: BluetoothDevice] = [:]
-                for device in devices { next[device.id] = device }
+                for device in connected { next[device.id] = device }
                 self.known = next
+                self.devices = all
+                self.onDevicesChanged?(all)
                 if self.seeded { self.onChange?(changes) }
                 self.seeded = true
             }

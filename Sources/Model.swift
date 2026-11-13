@@ -31,6 +31,13 @@ final class Preferences: ObservableObject {
     @Published var downloadsAutoShelf: Bool { didSet { save() } }
     @Published var globalShortcut: String { didSet { save() } }
     @Published var showBattery: Bool { didSet { save() } }
+    @Published var showBluetoothBattery: Bool { didSet { save() } }
+    @Published var showCPU: Bool { didSet { save() } }
+    @Published var showGPU: Bool { didSet { save() } }
+    @Published var showRAM: Bool { didSet { save() } }
+    @Published var showFanSpeed: Bool { didSet { save() } }
+    @Published var showNetwork: Bool { didSet { save() } }
+    @Published var showTemp: Bool { didSet { save() } }
     @Published var preferredPlayer: String { didSet { save() } }
     @Published var screenID: String { didSet { save() } }
     /// Every other display keeps a pill of its own. On by default because a second monitor with a
@@ -101,7 +108,8 @@ final class Preferences: ObservableObject {
             ("mixerTabV1", .mixer, 2),
             ("clipboardTabV1", .clipboard, 3),
             ("downloadsTabV1", .downloads, 4),
-            ("screenshotsTabV1", .screenshots, 5)
+            ("screenshotsTabV1", .screenshots, 5),
+            ("systemTabV1", .system, 6)
         ]
         for migration in tabMigrations where !store.bool(forKey: migration.key) {
             let rawValue = migration.tab.rawValue
@@ -146,7 +154,7 @@ final class Preferences: ObservableObject {
             focusPresets = FocusPreset.defaults(focusMinutes: max(1, store.object(forKey: "focusMinutes") as? Int ?? 25))
         }
         store.register(defaults: ["hapticsEnabled": true, "hapticExpansion": true, "hapticControls": true, "hapticVolume": true, "scrollVolume": true, "swipeTracks": true, "compactGestures": true, "reverseVolume": false, "reverseTracks": false, "gestureSensitivity": 1.0, "hapticStyle": "Subtle"])
-        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "preferredPlayer": "Automatic", "screenID": "auto", "islandsOnEveryDisplay": true, "systemHUD": false, "updateCheck": true, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
+        store.register(defaults: ["hasOnboarded": false, "lastWhatsNewVersion": "", "cornerControls": true, "cornerShortcutTab": -1, "hover": true, "hoverBounce": false, "hoverTabs": true, "openDelay": 0.0, "closeDelay": 0.7, "animation": 0.12, "reduceMotion": false, "accent": "Mint", "focusMinutes": 25, "sound": true, "rememberFiles": true, "clipboardPaste": false, "downloadsAutoShelf": false, "globalShortcut": GlobalShortcutSpec.off.rawValue, "showBattery": true, "showBluetoothBattery": true, "showCPU": true, "showGPU": false, "showRAM": false, "showFanSpeed": false, "showNetwork": false, "showTemp": false, "preferredPlayer": "Automatic", "screenID": "auto", "islandsOnEveryDisplay": true, "systemHUD": false, "updateCheck": true, "hudBrightness": true, "launchAtLogin": false, "showMenuBarIcon": true, "artworkAdaptiveTint": true, "accessibilityGrantedBefore": false])
         hapticsEnabled = store.bool(forKey: "hapticsEnabled")
         hapticExpansion = store.bool(forKey: "hapticExpansion")
         hapticControls = store.bool(forKey: "hapticControls")
@@ -182,6 +190,13 @@ final class Preferences: ObservableObject {
         let savedShortcut = store.string(forKey: "globalShortcut") ?? GlobalShortcutSpec.off.rawValue
         globalShortcut = GlobalShortcutSpec(rawValue: savedShortcut)?.rawValue ?? GlobalShortcutSpec.off.rawValue
         showBattery = store.bool(forKey: "showBattery")
+        showBluetoothBattery = store.bool(forKey: "showBluetoothBattery")
+        showCPU = store.bool(forKey: "showCPU")
+        showGPU = store.bool(forKey: "showGPU")
+        showRAM = store.bool(forKey: "showRAM")
+        showFanSpeed = store.bool(forKey: "showFanSpeed")
+        showNetwork = store.bool(forKey: "showNetwork")
+        showTemp = store.bool(forKey: "showTemp")
         preferredPlayer = store.string(forKey: "preferredPlayer") ?? "Automatic"
         screenID = store.string(forKey: "screenID") ?? "auto"
         islandsOnEveryDisplay = store.bool(forKey: "islandsOnEveryDisplay")
@@ -231,7 +246,7 @@ final class Preferences: ObservableObject {
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
-        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "preferredPlayer": preferredPlayer, "screenID": screenID, "islandsOnEveryDisplay": islandsOnEveryDisplay, "systemHUD": systemHUD, "updateCheck": updateCheck, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
+        let values: [String: Any] = ["hapticsEnabled": hapticsEnabled, "hapticExpansion": hapticExpansion, "hapticControls": hapticControls, "hapticVolume": hapticVolume, "scrollVolume": scrollVolume, "swipeTracks": swipeTracks, "compactGestures": compactGestures, "reverseVolume": reverseVolume, "reverseTracks": reverseTracks, "gestureSensitivity": gestureSensitivity, "hapticStyle": hapticStyle, "hover": hoverEnabled, "hoverTabs": hoverTabs, "openDelay": openDelay, "closeDelay": closeDelay, "animation": animationSpeed, "reduceMotion": reduceMotion, "accent": accent, "focusMinutes": focusMinutes, "sound": sound, "rememberFiles": rememberFiles, "clipboardHistory": clipboardHistory, "showBattery": showBattery, "showBluetoothBattery": showBluetoothBattery, "showCPU": showCPU, "showGPU": showGPU, "showRAM": showRAM, "showFanSpeed": showFanSpeed, "showNetwork": showNetwork, "showTemp": showTemp, "preferredPlayer": preferredPlayer, "screenID": screenID, "islandsOnEveryDisplay": islandsOnEveryDisplay, "systemHUD": systemHUD, "updateCheck": updateCheck, "hudBrightness": hudBrightness, "launchAtLogin": launchAtLogin, "showMenuBarIcon": showMenuBarIcon, "artworkAdaptiveTint": artworkAdaptiveTint, "accessibilityGrantedBefore": accessibilityGrantedBefore, "cornerShortcutTab": cornerShortcutTab, "hasOnboarded": hasOnboarded, "lastWhatsNewVersion": lastWhatsNewVersion]
         for (key, value) in values { store.set(value, forKey: key) }
         onChange?()
     }
@@ -353,6 +368,8 @@ final class IslandState: ObservableObject {
         hoveredMixerApp = nil
         showingAwakeMenu = false
         showingOutputMenu = false
+        showingTelemetryMenu = false
+        cameraMirror.stop()
         tabBeforeShortcut = nil
         if tab != defaultTab { tab = defaultTab }
     }
@@ -381,6 +398,11 @@ final class IslandState: ObservableObject {
     @Published var completedDownloads: [CompletedDownload] = []
     private var transferSink: AnyCancellable?
     private var completedTransferSink: AnyCancellable?
+    private var watcherSink: AnyCancellable?
+    private var mirrorSink: AnyCancellable?
+    private var telemetrySink: AnyCancellable?
+    private var focusAudioSink: AnyCancellable?
+    let focusAudio = FocusSoundscapeManager()
     @Published var hoveredTab: Int?
     /// The mixer row under the pointer. The wheel trims that row; with the
     /// pointer between rows it scrolls the list instead.
@@ -445,6 +467,13 @@ final class IslandState: ObservableObject {
     @Published var favorite: Bool?
     @Published var favoritePending = false
     @Published var playback = PlaybackTiming()
+    @Published var mediaSubmode: MediaSubmode = .standard
+    @Published var upcomingQueue: [MediaQueueTrack] = []
+    @Published var playlistName = ""
+    @Published var currentLyrics: [LyricLine] = []
+    @Published var lyricsLoading = false
+    @Published var queueLoading = false
+    var lyricsCache: [String: [LyricLine]] = [:]
     var mediaTrackID = ""
     @Published var album = ""
     @Published var artwork: NSImage? {
@@ -463,6 +492,7 @@ final class IslandState: ObservableObject {
     @Published var awakeTargetMinutes: Int?
     @Published var showingAwakeMenu = false
     @Published var showingOutputMenu = false
+    @Published var showingTelemetryMenu = false
     @Published var completed = 0
     var onActivity: ((ActivityCard) -> Void)?
     var onHUD: ((HUDKind) -> Void)?
@@ -480,8 +510,33 @@ final class IslandState: ObservableObject {
     let spectrum = AudioSpectrum()
     let audioOutputs = AudioOutputs()
     let bluetooth = BluetoothMonitor()
+    let telemetry = SystemTelemetry()
+    @Published var bluetoothDevices: [BluetoothDevice] = []
+    var peripheralBatteries: [BluetoothDevice] {
+        bluetoothDevices.filter { $0.battery != nil }
+    }
+    @Published var cpuPercent: Int = 0
+    @Published var cpuTempC: Int = 0
+    @Published var gpuPercent: Int = 0
+    @Published var gpuTempC: Int = 0
+    @Published var gpuMemorySummary: String = ""
+    @Published var memoryPercent: Int = 0
+    @Published var memorySummary: String = ""
+    @Published var fanRPM: Int = 0
+    @Published var fanPercent: Int = 0
+    @Published var fanSummary: String = ""
+    @Published var hasFans: Bool = false
+    @Published var netDownBytesPerSec: UInt64 = 0
+    @Published var netUpBytesPerSec: UInt64 = 0
+    @Published var netDownText: String = "0 KB/s"
+    @Published var netUpText: String = "0 KB/s"
+    @Published var cpuHistory: [Double] = Array(repeating: 0, count: 24)
+    @Published var gpuHistory: [Double] = Array(repeating: 0, count: 24)
+    @Published var netHistory: [Double] = Array(repeating: 0, count: 24)
     let clipboard = ClipboardStore()
     let screenshots = ScreenshotStore()
+    let screenWatcher = ScreenWatchManager()
+    let cameraMirror = CameraMirrorManager()
     let calendar = CalendarStore()
     var browserPlayback: FirefoxPlayback?
     let mediaBridge = MediaBridge()
@@ -502,6 +557,20 @@ final class IslandState: ObservableObject {
             guard let self, self.completedDownloads != list else { return }
             self.completedDownloads = list
         }
+        watcherSink = screenWatcher.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        mirrorSink = cameraMirror.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        telemetrySink = telemetry.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.syncTelemetryFields()
+        }
+        focusAudioSink = focusAudio.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        syncTelemetryFields()
         transfers.onComplete = { [weak self] finished in
             guard let self else { return }
             if self.prefs.downloadsAutoShelf {
@@ -554,6 +623,9 @@ final class IslandState: ObservableObject {
                 }
             }
         }
+        bluetooth.onDevicesChanged = { [weak self] devices in
+            self?.bluetoothDevices = devices
+        }
         syncBluetoothMonitoring()
         clipboard.setRecording(prefs.clipboardHistory)
         if let data = prefs.store.data(forKey: "weatherCache"),
@@ -600,11 +672,33 @@ final class IslandState: ObservableObject {
                         enabled: prefs.beatReactive && prefs.visualizerStyle != "Off" && !prefs.reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     func syncBluetoothMonitoring() {
-        if prefs.systemHUD { bluetooth.start() }
+        if prefs.systemHUD || prefs.showBattery || prefs.showBluetoothBattery { bluetooth.start() }
         else { bluetooth.stop() }
+    }
+    func syncTelemetryFields() {
+        if cpuPercent != telemetry.cpuPercent { cpuPercent = telemetry.cpuPercent }
+        if cpuTempC != telemetry.cpuTempC { cpuTempC = telemetry.cpuTempC }
+        if gpuPercent != telemetry.gpuPercent { gpuPercent = telemetry.gpuPercent }
+        if gpuTempC != telemetry.gpuTempC { gpuTempC = telemetry.gpuTempC }
+        if gpuMemorySummary != telemetry.gpuMemorySummary { gpuMemorySummary = telemetry.gpuMemorySummary }
+        if memoryPercent != telemetry.memoryPercent { memoryPercent = telemetry.memoryPercent }
+        if memorySummary != telemetry.memorySummary { memorySummary = telemetry.memorySummary }
+        if fanRPM != telemetry.fanRPM { fanRPM = telemetry.fanRPM }
+        if fanPercent != telemetry.fanPercent { fanPercent = telemetry.fanPercent }
+        if fanSummary != telemetry.fanSummary { fanSummary = telemetry.fanSummary }
+        if hasFans != telemetry.hasFans { hasFans = telemetry.hasFans }
+        if netDownBytesPerSec != telemetry.netDownBytesPerSec { netDownBytesPerSec = telemetry.netDownBytesPerSec }
+        if netUpBytesPerSec != telemetry.netUpBytesPerSec { netUpBytesPerSec = telemetry.netUpBytesPerSec }
+        if netDownText != telemetry.netDownText { netDownText = telemetry.netDownText }
+        if netUpText != telemetry.netUpText { netUpText = telemetry.netUpText }
+        if cpuHistory != telemetry.cpuHistory { cpuHistory = telemetry.cpuHistory }
+        if gpuHistory != telemetry.gpuHistory { gpuHistory = telemetry.gpuHistory }
+        if netHistory != telemetry.netHistory { netHistory = telemetry.netHistory }
     }
     func tick() {
         let now = Date()
+        telemetry.refreshCPU()
+        syncTelemetryFields()
         // A saved app level has to keep applying when its app starts playing again,
         // even if the Mixer section is not open. Scanned at most every two seconds.
         if tab == IslandTab.mixer.rawValue || mixer.hasLevels,
@@ -615,6 +709,7 @@ final class IslandState: ObservableObject {
         if player == "Firefox" { syncAudio() }
         if session.running {
             if session.tick(now: now) {
+                focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
                 if session.isBreak {
                     if prefs.sound { NSSound.beep() }
                     notice = "Break complete. Ready to focus."
@@ -686,18 +781,26 @@ final class IslandState: ObservableObject {
         prefs.store.set(true, forKey: "calendarDefaultsV1")
     }
     func persistTimer() { if let data = try? JSONEncoder().encode(session) { prefs.store.set(data, forKey: "focusSession") } }
-    func toggleTimer() { feedback(.control); session.toggle(now: Date()); notice = ""; persistTimer() }
+    func toggleTimer() {
+        feedback(.control)
+        session.toggle(now: Date())
+        focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
+        notice = ""
+        persistTimer()
+    }
     func resetTimer(_ minutes: Int? = nil) {
         feedback(.control)
         let targetMinutes = minutes ?? prefs.focusMinutes
         let isBreakPreset = prefs.focusPresets.first(where: { $0.id == "break" })?.minutes == targetMinutes && minutes != nil
         session.reset(minutes: targetMinutes, isBreak: isBreakPreset)
+        focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
         notice = ""
         persistTimer()
     }
     func startBreak(_ minutes: Int = 5) {
         feedback(.control)
         session.startBreak(minutes: minutes, now: Date())
+        focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
         notice = ""
         persistTimer()
     }
@@ -980,6 +1083,8 @@ final class IslandState: ObservableObject {
             if self.artworkKey != key {
                 self.artwork = nil; self.artworkKey = key; self.artworkAttempts = 0
                 self.artworkRetryAfter = .distantPast
+                if self.mediaSubmode == .queue { self.refreshQueue() }
+                self.refreshLyrics()
             }
             guard self.artwork == nil, !self.artworkBusy,
                   self.artworkAttempts < 2, Date() >= self.artworkRetryAfter else { return }
@@ -1043,6 +1148,13 @@ final class IslandState: ObservableObject {
         }
     }
 
+    func quickPasteClipboardIndex(_ index: Int) {
+        guard clipboard.entries.indices.contains(index) else { return }
+        let entry = clipboard.entries[index]
+        showGestureHint("Copied #\(index + 1)")
+        selectClipboardEntry(entry, optionHeld: false)
+    }
+
     func selectTab(_ index: Int) {
         tabHoverWork?.cancel()
         if tab != index { NSApp.keyWindow?.makeFirstResponder(nil) }
@@ -1051,6 +1163,7 @@ final class IslandState: ObservableObject {
         hoveredMixerApp = nil
         showingAwakeMenu = false
         showingOutputMenu = false
+        showingTelemetryMenu = false
         if prefs.motionDuration > 0 {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                 showingSections = false
@@ -1332,6 +1445,8 @@ final class IslandState: ObservableObject {
         calendar.stop()
         reminderStore.stop()
         spectrum.stop()
+        cameraMirror.stop()
+        focusAudio.stop()
         persistTimer(); saveShelf(); stopAwake(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }
         mediaObservers.removeAll()

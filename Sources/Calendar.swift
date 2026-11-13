@@ -263,6 +263,28 @@ struct CalendarTabView: View {
                     .background(.white.opacity(0.05), in: Capsule())
                 }
                 Spacer()
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    let filtered = CalendarPlanner.events(for: scope, in: events, now: context.date)
+                    if let joinable = filtered.first(where: { CalendarPlanner.isJoinable($0, now: context.date) && CalendarPlanner.meetingURL(for: $0) != nil }),
+                       let url = CalendarPlanner.meetingURL(for: joinable) {
+                        Button {
+                            onJoin(url)
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "video.fill").font(.system(size: 7.5))
+                                Text("Join Now")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .fixedSize()
+                            }
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 8)
+                            .frame(height: 17)
+                            .background(CalendarPlanner.isSoon(joinable, now: context.date, within: 5 * 60) ? Color.orange : tint, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Join \(joinable.displayTitle)")
+                    }
+                }
                 if onAddEvent != nil, access == .granted, hasSelectedCalendars {
                     Button {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) { adding.toggle() }
@@ -419,10 +441,15 @@ struct CalendarEventRow: View {
                 }
                 Spacer(minLength: 2)
                 if joinURL != nil {
-                    HStack(spacing: 2) {
+                    let urgent = CalendarPlanner.isSoon(event, now: now, within: 5 * 60) || event.isRunning(at: now)
+                    HStack(spacing: 3) {
                         Image(systemName: "video.fill").font(.system(size: 7))
-                        Text("Join").font(.system(size: 9, weight: .semibold))
-                    }.foregroundStyle(CalendarPlanner.isSoon(event, now: now, within: 5 * 60) ? .orange : tint)
+                        Text("Join").font(.system(size: 8.5, weight: .bold))
+                    }
+                    .foregroundStyle(urgent ? .black : tint)
+                    .padding(.horizontal, 7)
+                    .frame(height: 17)
+                    .background(urgent ? tint : tint.opacity(0.16), in: Capsule())
                 } else if !event.allDay {
                     Text(CalendarPlanner.relativeLabel(for: event, now: now))
                         .font(.system(size: 9, weight: .semibold)).monospacedDigit()

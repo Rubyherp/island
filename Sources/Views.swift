@@ -26,9 +26,10 @@ struct MixerRow: View {
 
     private var adjusted: Bool { percent < 99.5 }
     private var isMuted: Bool { percent < 0.5 }
+    private var isSoloed: Bool { mixer.soloedAppID == app.id }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Button {
                 mixer.toggleMute(for: app.id)
             } label: {
@@ -62,9 +63,9 @@ struct MixerRow: View {
             } label: {
                 Text(app.name)
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(isMuted ? .gray : (adjusted ? .white.opacity(0.92) : .white.opacity(0.7)))
+                    .foregroundStyle(isMuted ? .gray : (adjusted || isSoloed ? .white.opacity(0.92) : .white.opacity(0.7)))
                     .lineLimit(1).truncationMode(.tail)
-                    .frame(width: 84, alignment: .leading)
+                    .frame(width: 74, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -76,7 +77,7 @@ struct MixerRow: View {
                     percent = value
                     mixer.setLevel(value, for: app.id)
                 }),
-                tint: adjusted ? tint : .white.opacity(0.92)
+                tint: isSoloed ? tint : (adjusted ? tint : .white.opacity(0.92))
             ) { editing in
                 dragging = editing
             }
@@ -84,9 +85,36 @@ struct MixerRow: View {
 
             Text("\(Int(percent.rounded()))%")
                 .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
-                .foregroundStyle(adjusted ? tint : .gray)
+                .foregroundStyle(adjusted || isSoloed ? tint : .gray)
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                .frame(width: 30, alignment: .trailing)
+                .frame(width: 28, alignment: .trailing)
+
+            Button {
+                mixer.toggleMute(for: app.id)
+            } label: {
+                Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(isMuted ? .orange : .gray)
+                    .frame(width: 15, height: 15)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
+            .accessibilityLabel(isMuted ? "Unmute \(app.name)" : "Mute \(app.name)")
+
+            Button {
+                mixer.toggleSolo(for: app.id)
+            } label: {
+                Image(systemName: "headphones")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(isSoloed ? .black : .gray)
+                    .frame(width: 16, height: 16)
+                    .background(isSoloed ? tint : Color.white.opacity(0.05), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(isSoloed ? "Unsolo \(app.name)" : "Solo \(app.name) (mute other apps)")
+            .accessibilityLabel(isSoloed ? "Unsolo \(app.name)" : "Solo \(app.name)")
 
             Button {
                 percent = 100
@@ -366,37 +394,51 @@ struct IslandView: View {
         }
     }
     var expanded: some View {
-        VStack(spacing: 8) {
+        let menuOpen = (model.showingAwakeMenu || model.showingOutputMenu || model.showingTelemetryMenu) && !model.showingSections
+        return VStack(spacing: 8) {
             header
             if model.showingSections {
                 SectionsGallery(model: model, tint: tint)
                     .frame(height: 196)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             } else {
-                if model.showsTabStrip {
-                    tabStrip.frame(height: 40)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                Group {
+                    if model.showsTabStrip {
+                        tabStrip.frame(height: 40)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    bodyContent
+                        .id(model.tab)
+                        .frame(height: model.showsTabStrip ? 110 : 158)
+                        .clipped()
+                        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                 }
-                bodyContent
-                    .id(model.tab)
-                    .frame(height: model.showsTabStrip ? 110 : 158)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
-                controlStrip.frame(height: 24)
+                .opacity(model.showingTelemetryMenu ? 0.12 : 1)
+                .allowsHitTesting(!menuOpen)
+                controlStrip
+                    .frame(height: 24)
+                    .opacity(model.showingTelemetryMenu ? 0.25 : 1)
+                    .allowsHitTesting(!model.showingTelemetryMenu)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if (model.showingAwakeMenu || model.showingOutputMenu) && !model.showingSections {
-                ZStack(alignment: .bottomTrailing) {
+        .overlay(alignment: model.showingTelemetryMenu ? .topTrailing : .bottomTrailing) {
+            if menuOpen {
+                ZStack(alignment: model.showingTelemetryMenu ? .topTrailing : .bottomTrailing) {
                     Color.white.opacity(0.001)
-                        .padding(.bottom, 28)
+                        .padding(.top, model.showingTelemetryMenu ? 24 : 0)
+                        .padding(.bottom, model.showingTelemetryMenu ? 0 : 28)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
                                 model.showingAwakeMenu = false
                                 model.showingOutputMenu = false
+                                model.showingTelemetryMenu = false
                             }
                         }
-                    if model.showingAwakeMenu {
+                    if model.showingTelemetryMenu {
+                        SystemTelemetryDropdown(model: model, tint: tint)
+                            .padding(.top, 26)
+                    } else if model.showingAwakeMenu {
                         KeepAwakeDropdown(model: model, tint: tint)
                             .padding(.bottom, 30)
                     } else if model.showingOutputMenu {
@@ -404,7 +446,7 @@ struct IslandView: View {
                             .padding(.bottom, 30)
                     }
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottomTrailing)))
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: model.showingTelemetryMenu ? .topTrailing : .bottomTrailing)))
             }
         }
     }
@@ -420,10 +462,92 @@ struct IslandView: View {
             if !model.gestureHint.isEmpty {
                 Text(model.gestureHint).font(.system(size: 10, weight: .medium)).foregroundStyle(tint).lineLimit(1)
             }
-            if prefs.showBattery && model.hasBattery {
-                Label("\(model.battery)%", systemImage: model.charging ? "battery.100percent.bolt" : "battery.75percent")
-                    .font(.system(size: 10)).foregroundStyle(.gray)
+            Button {
+                model.feedback(.control)
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                    model.showingAwakeMenu = false
+                    model.showingOutputMenu = false
+                    model.showingTelemetryMenu.toggle()
+                }
+            } label: {
+                let anyBadgeShown = prefs.showCPU || prefs.showGPU || prefs.showRAM
+                    || (prefs.showTemp && model.cpuTempC > 0)
+                    || prefs.showNetwork
+                    || (prefs.showFanSpeed && model.hasFans)
+                    || (prefs.showBluetoothBattery && !model.peripheralBatteries.isEmpty)
+                    || (prefs.showBattery && model.hasBattery)
+                HStack(spacing: 5) {
+                    if !anyBadgeShown {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(model.showingTelemetryMenu ? tint : .gray)
+                    }
+                    if prefs.showCPU {
+                        Text("\(model.cpuPercent)% CPU")
+                            .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(model.showingTelemetryMenu ? tint : .gray)
+                    }
+                    if prefs.showTemp && model.cpuTempC > 0 {
+                        Text("\(model.cpuTempC)°C")
+                            .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(model.cpuTempC >= 85 ? .orange : (model.showingTelemetryMenu ? tint : .gray))
+                    }
+                    if prefs.showGPU {
+                        Text("\(model.gpuPercent)% GPU")
+                            .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(model.showingTelemetryMenu ? tint : .gray)
+                    }
+                    if prefs.showRAM {
+                        Text("\(model.memoryPercent)% RAM")
+                            .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(model.showingTelemetryMenu ? tint : .gray)
+                    }
+                    if prefs.showNetwork {
+                        Text("↓\(model.netDownText)")
+                            .font(.system(size: 9, weight: .medium)).monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(model.showingTelemetryMenu ? tint : .gray)
+                    }
+                    if prefs.showFanSpeed && model.hasFans {
+                        HStack(spacing: 2) {
+                            Image(systemName: "fanblades.fill").font(.system(size: 8.5))
+                            Text("\(model.fanRPM)")
+                                .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(model.showingTelemetryMenu ? tint : .gray)
+                    }
+                    if prefs.showBluetoothBattery {
+                        ForEach(model.peripheralBatteries.prefix(2)) { dev in
+                            HStack(spacing: 2) {
+                                Image(systemName: dev.symbol).font(.system(size: 9))
+                                if let b = dev.battery {
+                                    Text(b).font(.system(size: 9)).monospacedDigit()
+                                }
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(dev.isConnected ? tint : .gray)
+                        }
+                    }
+                    if prefs.showBattery && model.hasBattery {
+                        Label("\(model.battery)%", systemImage: model.charging ? "battery.100percent.bolt" : "battery.75percent")
+                            .font(.system(size: 10)).foregroundStyle(.gray)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(model.showingTelemetryMenu ? tint.opacity(0.15) : Color.white.opacity(0.04), in: Capsule())
+                .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .help("Click for CPU, GPU, RAM, Fan & Battery details")
             iconButton("minus.rectangle", title: "Show small preview") { model.onPreview?() }
             // Pin, Settings and Collapse move to the corner controls when those are on.
             if !prefs.cornerControls {
@@ -456,6 +580,7 @@ struct IslandView: View {
         case 7: mixerView
         case 9: downloadsView
         case 10: screenshotsView
+        case 11: systemView
         case 8: clipboardView
         default: focusView
         }
@@ -572,7 +697,36 @@ struct IslandView: View {
                     }
                     iconButton("arrow.counterclockwise", title: "Reset timer") { model.resetTimer() }
                 }
-                Text("\(model.completed) sessions done").font(.system(size: 9)).foregroundStyle(.gray)
+                HStack(spacing: 5) {
+                    Text("\(model.completed) done")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(.gray)
+                        .fixedSize()
+                    Text("·")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(.gray.opacity(0.5))
+                    Image(systemName: model.focusAudio.isPlaying ? "waveform" : "speaker.slash")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .foregroundStyle(model.focusAudio.isPlaying ? tint : .gray)
+                    HStack(spacing: 2.5) {
+                        ForEach(FocusSoundscapeMode.allCases) { mode in
+                            Button {
+                                model.focusAudio.select(mode)
+                                model.feedback(.control)
+                            } label: {
+                                Text(mode.shortLabel)
+                                    .font(.system(size: 7.5, weight: model.focusAudio.mode == mode ? .bold : .medium))
+                                    .foregroundStyle(model.focusAudio.mode == mode ? .black : .gray)
+                                    .fixedSize()
+                                    .padding(.horizontal, 4.5)
+                                    .frame(height: 15)
+                                    .background(model.focusAudio.mode == mode ? tint : Color.white.opacity(0.05), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .help(mode.helpText)
+                        }
+                    }
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 4) {
                 HStack {
@@ -601,24 +755,35 @@ struct IslandView: View {
         VStack(spacing: 3) {
             HStack(spacing: 12) {
                 playerArtwork(size: 64)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
-                            .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
-                        Spacer(minLength: 0)
-                        favoriteButton
-                    }.frame(height: 20)
-                    Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
-                    HStack(spacing: 7) {
-                        iconButton("shuffle", title: "Toggle shuffle", color: model.playback.shuffle == true ? tint : .gray) { model.toggleShuffle() }.disabled(model.playback.shuffle == nil)
-                        iconButton("gobackward.15", title: "Back 15 seconds") { model.jump(-15) }.disabled(!model.canSeek)
-                        iconButton("backward.fill", title: "Previous track", color: .white) { model.media("previous track") }
-                        iconButton(model.playing ? "pause.fill" : "play.fill", title: "Play or pause", color: .white) { model.media("playpause") }
-                        iconButton("forward.fill", title: "Next track", color: .white) { model.media("next track") }
-                        iconButton("goforward.15", title: "Forward 15 seconds") { model.jump(15) }.disabled(!model.canSeek)
-                        iconButton(model.playback.repeatMode == "one" ? "repeat.1" : "repeat", title: "Repeat: \(model.playback.repeatMode ?? "unavailable")", color: model.playback.repeatMode != nil && model.playback.repeatMode != "off" ? tint : .gray) { model.cycleRepeat() }.disabled(model.playback.repeatMode == nil)
-                    }.disabled(model.player.isEmpty || model.mediaError)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    switch model.mediaSubmode {
+                    case .standard:
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 5) {
+                                Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
+                                    .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
+                                Spacer(minLength: 0)
+                                favoriteButton
+                            }.frame(height: 20)
+                            Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                            HStack(spacing: 7) {
+                                iconButton("shuffle", title: "Toggle shuffle", color: model.playback.shuffle == true ? tint : .gray) { model.toggleShuffle() }.disabled(model.playback.shuffle == nil)
+                                iconButton("gobackward.15", title: "Back 15 seconds") { model.jump(-15) }.disabled(!model.canSeek)
+                                iconButton("backward.fill", title: "Previous track", color: .white) { model.media("previous track") }
+                                iconButton(model.playing ? "pause.fill" : "play.fill", title: "Play or pause", color: .white) { model.media("playpause") }
+                                iconButton("forward.fill", title: "Next track", color: .white) { model.media("next track") }
+                                iconButton("goforward.15", title: "Forward 15 seconds") { model.jump(15) }.disabled(!model.canSeek)
+                                iconButton(model.playback.repeatMode == "one" ? "repeat.1" : "repeat", title: "Repeat: \(model.playback.repeatMode ?? "unavailable")", color: model.playback.repeatMode != nil && model.playback.repeatMode != "off" ? tint : .gray) { model.cycleRepeat() }.disabled(model.playback.repeatMode == nil)
+                            }.disabled(model.player.isEmpty || model.mediaError)
+                        }
+                    case .queue:
+                        QueueView(model: model, tint: tint)
+                    case .lyrics:
+                        LyricsView(model: model, tint: tint)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 if prefs.visualizerStyle != "Off" {
                     PlaybackVisualizer(style: prefs.visualizerStyle, playing: model.playing,
                         visible: model.presentation == .full && model.contentVisible && model.tab == 1,
@@ -627,9 +792,75 @@ struct IslandView: View {
                 }
             }.frame(height: 70)
             MusicTimeline(model: model).frame(height: 19)
-            HStack {
+            HStack(spacing: 6) {
                 Text(model.album).lineLimit(1)
-                Spacer()
+                Spacer(minLength: 4)
+                HStack(spacing: 5) {
+                    Button {
+                        model.toggleMediaSubmode(.queue)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "list.bullet")
+                                .font(.system(size: 8, weight: model.mediaSubmode == .queue ? .bold : .medium))
+                            Text("Queue")
+                                .font(.system(size: 8.5, weight: model.mediaSubmode == .queue ? .semibold : .medium))
+                        }
+                        .foregroundStyle(model.mediaSubmode == .queue ? tint : .gray)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(model.mediaSubmode == .queue ? tint.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .help(model.mediaSubmode == .queue ? "Close queue" : "Up Next queue")
+                    .accessibilityLabel("Up Next queue")
+
+                    Button {
+                        model.toggleMediaSubmode(.lyrics)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "quote.bubble")
+                                .font(.system(size: 8, weight: model.mediaSubmode == .lyrics ? .bold : .medium))
+                            Text("Lyrics")
+                                .font(.system(size: 8.5, weight: model.mediaSubmode == .lyrics ? .semibold : .medium))
+                        }
+                        .foregroundStyle(model.mediaSubmode == .lyrics ? tint : .gray)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(model.mediaSubmode == .lyrics ? tint.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .help(model.mediaSubmode == .lyrics ? "Close lyrics" : "Synchronized lyrics")
+                    .accessibilityLabel("Lyrics")
+                }
+                .disabled(model.player.isEmpty)
+
+                Button {
+                    model.audioOutputs.refresh()
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        model.showingAwakeMenu = false
+                        model.showingTelemetryMenu = false
+                        model.showingOutputMenu.toggle()
+                    }
+                    model.feedback(.control)
+                } label: {
+                    let currentOut = model.audioOutputs.selected
+                    HStack(spacing: 3) {
+                        Image(systemName: currentOut?.symbol ?? "airplay.audio")
+                            .font(.system(size: 8, weight: .medium))
+                        Text(currentOut?.name ?? "Output")
+                            .font(.system(size: 8.5, weight: .medium))
+                            .lineLimit(1)
+                            .frame(maxWidth: 74, alignment: .leading)
+                    }
+                    .foregroundStyle(model.showingOutputMenu ? tint : .gray)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(model.showingOutputMenu ? tint.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4))
+                }
+                .buttonStyle(.plain)
+                .help("Switch audio output (\(model.audioOutputs.selected?.name ?? "Output"))")
+                .accessibilityLabel("Switch audio output")
+
                 if model.mediaError { Button("Retry") { model.mediaError = false; model.requestMediaRefresh() }.buttonStyle(.plain).foregroundStyle(tint) }
                 Button { model.openPlayer() } label: {
                     HStack(spacing: 4) {
@@ -681,6 +912,29 @@ struct IslandView: View {
                                         .accessibilityAction { model.selectFile(url) }
                                         .accessibilityAction(named: Text("Open")) { model.openFile(url) }
                                         .help("Click to select · Double-click to open · Command-click to add · Shift-click for a range · Space to preview")
+                                    if ImageActions.isImage(url) {
+                                        iconButton("text.viewfinder", title: "Copy text from image (OCR)") {
+                                            ImageActions.extractTextToClipboard(from: url) { msg in
+                                                model.notice = msg
+                                                model.showGestureHint(msg)
+                                            }
+                                        }
+                                        if url.pathExtension.lowercased() != "png" {
+                                            iconButton("photo.badge.arrow.down", title: "Convert \(url.lastPathComponent) to PNG") {
+                                                if let png = ImageActions.convertToPNG(url) {
+                                                    model.addFiles([png])
+                                                    model.showGestureHint("Saved \(png.lastPathComponent)")
+                                                }
+                                            }
+                                        } else {
+                                            iconButton("arrow.down.right.and.arrow.up.left", title: "Create 50% scaled copy of \(url.lastPathComponent)") {
+                                                if let scaled = ImageActions.resizeHalf(url) {
+                                                    model.addFiles([scaled])
+                                                    model.showGestureHint("Saved \(scaled.lastPathComponent)")
+                                                }
+                                            }
+                                        }
+                                    }
                                     iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
                                     iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                                     iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
@@ -693,12 +947,16 @@ struct IslandView: View {
                         .contentShape(Rectangle())
                     }
                     .contentShape(Rectangle())
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         Text(model.notice.isEmpty ? model.shelfSummaryText : model.notice)
                             .font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
                         Spacer(minLength: 2)
                         Button("Preview") { model.previewSelection() }.disabled(model.files.isEmpty).help("Space to preview selected files")
                         Button("Copy") { model.copySelectionToPasteboard() }.disabled(model.files.isEmpty).help("Copy files to clipboard (⌘C)")
+                        Button("Path") { model.copySelectionPaths() }.disabled(model.files.isEmpty).help("Copy POSIX file path(s) to clipboard")
+                        if model.canMergeSelectionToPDF {
+                            Button("Merge PDF") { model.mergeSelectionToPDF() }.foregroundStyle(tint).help("Combine selected images and PDFs into a single PDF")
+                        }
                         Button("Zip") { model.archiveSelection() }.disabled(model.files.isEmpty).help("Create a .zip archive in Finder")
                         ShelfAirDropButton(model: model).frame(width: 73, height: 22)
                         Button("Remove") { model.removeSelection() }.disabled(model.shelfSelection.isEmpty)
@@ -787,14 +1045,80 @@ struct IslandView: View {
                        onToggleUnit: { model.toggleWeatherUnit() })
     }
     var mixerView: some View {
-        Group {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Text("MIXER")
+                    .font(.system(size: 8, weight: .semibold))
+                    .tracking(1.4)
+                    .foregroundStyle(.gray)
+                if !model.mixer.apps.isEmpty {
+                    Text("\(model.mixer.apps.count) ACTIVE")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                if model.mixer.hasLevels || model.mixer.soloedAppID != nil {
+                    Button {
+                        model.mixer.resetAll()
+                        model.feedback(.control)
+                        model.showGestureHint("All apps reset to 100%")
+                    } label: {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 7.5, weight: .semibold))
+                            Text("Reset")
+                                .font(.system(size: 8, weight: .semibold))
+                        }
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 5.5)
+                        .frame(height: 15)
+                        .background(tint.opacity(0.14), in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Restore all apps to 100% and clear solo/mute")
+                }
+                Spacer(minLength: 4)
+                Button {
+                    model.audioOutputs.refresh()
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        model.showingAwakeMenu = false
+                        model.showingTelemetryMenu = false
+                        model.showingOutputMenu.toggle()
+                    }
+                    model.feedback(.control)
+                } label: {
+                    let currentOut = model.audioOutputs.selected
+                    HStack(spacing: 4) {
+                        Image(systemName: currentOut?.symbol ?? "airplay.audio")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(model.showingOutputMenu ? .black : tint)
+                        Text(currentOut?.name ?? "Sound Output")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(model.showingOutputMenu ? .black : .white.opacity(0.9))
+                            .lineLimit(1)
+                            .frame(maxWidth: 130, alignment: .leading)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(model.showingOutputMenu ? .black.opacity(0.75) : .gray)
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(height: 17)
+                    .background(model.showingOutputMenu ? tint : Color.white.opacity(0.06), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Switch system sound output (\(model.audioOutputs.selected?.name ?? "Choose device"))")
+                .accessibilityLabel("Switch sound output")
+            }
+            .frame(height: 17)
+
             if model.mixer.apps.isEmpty {
-                VStack(spacing: 7) {
-                    Image(systemName: "speaker.slash").font(.system(size: 18)).foregroundStyle(.gray)
+                VStack(spacing: 5) {
+                    Image(systemName: "speaker.slash").font(.system(size: 16)).foregroundStyle(.gray)
                     Text(model.mixer.status.isEmpty ? "No app is playing sound" : model.mixer.status)
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        .font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                     Text("Play something, then pull a row below 100%.")
-                        .font(.system(size: 9)).foregroundStyle(.gray)
+                        .font(.system(size: 8.5)).foregroundStyle(.gray)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // One row per source. Icon, name, track and level each keep a
@@ -876,9 +1200,10 @@ struct IslandView: View {
         }
     }
     var screenshotsView: some View {
-        ScreenshotsTabView(store: model.screenshots,
-                           tint: tint,
-                           onPreview: { model.onPreviewImage?($0) })
+        ScreenHubView(model: model, tint: tint)
+    }
+    var systemView: some View {
+        SystemTabView(model: model, tint: tint)
     }
     var clipboardView: some View {
         ClipboardTabView(store: model.clipboard,
@@ -887,6 +1212,24 @@ struct IslandView: View {
                          onToggle: { model.toggleClipboardHistory() },
                          onSelect: { model.selectClipboardEntry($0) },
                          onPreview: { model.onPreviewImage?($0) },
+                         onOCR: { url in
+                             ImageActions.extractTextToClipboard(from: url) { msg in
+                                 model.showGestureHint(msg)
+                             }
+                         },
+                         onSaveToShelf: { entry in
+                             if let fileURL = model.clipboard.exportToFile(entry) {
+                                 model.addFiles([fileURL])
+                                 model.feedback(.control)
+                                 model.showGestureHint("Saved \(fileURL.lastPathComponent) to Shelf")
+                             }
+                         },
+                         onClean: { entry in
+                             if let label = model.clipboard.cleanAndCopy(entry) {
+                                 model.feedback(.control)
+                                 model.showGestureHint(label)
+                             }
+                         },
                          onFocusInput: { model.onTextInputFocus?() },
                          focusRevision: model.searchFocusRevision)
     }
@@ -905,6 +1248,654 @@ struct IslandView: View {
                          onAdd: { model.addReminder($0, due: $1, repeats: $2) },
                          onFocusInput: { model.onTextInputFocus?() },
                          focusRevision: model.searchFocusRevision)
+    }
+}
+
+struct SparklineShape: Shape {
+    let points: [Double]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard points.count >= 2 else { return path }
+        let stepX = rect.width / CGFloat(points.count - 1)
+        for (idx, val) in points.enumerated() {
+            let clamped = min(1.0, max(0.0, val))
+            let x = CGFloat(idx) * stepX
+            let y = rect.height - CGFloat(clamped) * (rect.height - 2) - 1
+            if idx == 0 {
+                path.move(to: CGPoint(x: x, y: y))
+            } else {
+                path.addLine(to: CGPoint(x: x, y: y))
+            }
+        }
+        return path
+    }
+}
+
+/// Full-width System & Batteries tab (`IslandTab.system`).
+/// Left side shows a 3×2 grid of hardware telemetry (CPU, GPU, RAM, Fans, Network, Thermal) with live sparklines;
+/// right side shows Mac battery and connected/nearby Bluetooth accessories (AirPods L/R/Case).
+/// Clicking any metric toggles whether it is pinned inline in the header and hover preview bar.
+struct SystemTabView: View {
+    @ObservedObject var model: IslandState
+    let tint: Color
+
+    enum DetailCategory: String, Identifiable {
+        case cpu = "CPU"
+        case gpu = "GPU"
+        case ram = "RAM"
+        case disk = "Disk"
+        case fans = "Fans"
+        case net = "Net"
+        case temp = "Temp"
+        case battery = "Batt"
+        var id: String { rawValue }
+    }
+
+    @State private var selectedCategory: DetailCategory? = nil
+
+    private let gridColumns = [
+        GridItem(.flexible(minimum: 74), spacing: 5),
+        GridItem(.flexible(minimum: 74), spacing: 5),
+        GridItem(.flexible(minimum: 74), spacing: 5)
+    ]
+
+    var body: some View {
+        Group {
+            if let category = selectedCategory {
+                detailInspector(for: category)
+            } else {
+                overviewGrid
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
+    }
+
+    private var overviewGrid: some View {
+        HStack(alignment: .top, spacing: 7) {
+            // Left: 3x2 Hardware Telemetry Grid (2 rows x 50pt + 5pt spacing = 105pt)
+            LazyVGrid(columns: gridColumns, spacing: 5) {
+                hardwareTile(
+                    icon: "cpu.fill",
+                    title: "CPU",
+                    value: "\(model.cpuPercent)%",
+                    subtitle: model.cpuTempC > 0 ? "\(model.cpuTempC)°C · Load" : "Processor",
+                    fraction: Double(model.cpuPercent) / 100.0,
+                    sparkline: model.cpuHistory,
+                    color: model.cpuPercent > 80 ? .orange : tint,
+                    pinned: model.prefs.showCPU,
+                    onInspect: { selectedCategory = .cpu },
+                    onTogglePin: { model.prefs.showCPU.toggle() }
+                )
+
+                hardwareTile(
+                    icon: "display",
+                    title: "GPU",
+                    value: "\(model.gpuPercent)%",
+                    subtitle: model.gpuMemorySummary.isEmpty
+                        ? (model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "Graphics")
+                        : model.gpuMemorySummary,
+                    fraction: Double(model.gpuPercent) / 100.0,
+                    sparkline: model.gpuHistory,
+                    color: model.gpuPercent > 80 ? .orange : tint,
+                    pinned: model.prefs.showGPU,
+                    onInspect: { selectedCategory = .gpu },
+                    onTogglePin: { model.prefs.showGPU.toggle() }
+                )
+
+                hardwareTile(
+                    icon: "memorychip",
+                    title: "RAM",
+                    value: "\(model.memoryPercent)%",
+                    subtitle: model.memorySummary.isEmpty ? "Memory" : model.memorySummary,
+                    fraction: Double(model.memoryPercent) / 100.0,
+                    sparkline: nil,
+                    color: model.memoryPercent > 85 ? .orange : tint,
+                    pinned: model.prefs.showRAM,
+                    onInspect: { selectedCategory = .ram },
+                    onTogglePin: { model.prefs.showRAM.toggle() }
+                )
+
+                hardwareTile(
+                    icon: "fanblades.fill",
+                    title: "Fans",
+                    value: model.hasFans ? "\(model.fanRPM)" : "Passive",
+                    subtitle: model.hasFans ? (model.fanSummary.isEmpty ? "RPM" : model.fanSummary) : "Silent",
+                    fraction: model.hasFans ? Double(model.fanPercent) / 100.0 : 0,
+                    sparkline: nil,
+                    color: model.fanPercent > 80 ? .orange : tint,
+                    pinned: model.prefs.showFanSpeed,
+                    onInspect: { selectedCategory = .fans },
+                    onTogglePin: { model.prefs.showFanSpeed.toggle() }
+                )
+
+                hardwareTile(
+                    icon: "arrow.up.arrow.down",
+                    title: "Net",
+                    value: model.netDownText,
+                    subtitle: "↑ \(model.netUpText)",
+                    fraction: model.netHistory.last ?? 0,
+                    sparkline: model.netHistory,
+                    color: tint,
+                    pinned: model.prefs.showNetwork,
+                    onInspect: { selectedCategory = .net },
+                    onTogglePin: { model.prefs.showNetwork.toggle() }
+                )
+
+                hardwareTile(
+                    icon: "thermometer.medium",
+                    title: "Temp",
+                    value: model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--",
+                    subtitle: model.gpuTempC > 0 ? "GPU \(model.gpuTempC)°C" : "SoC Die",
+                    fraction: model.cpuTempC > 0 ? Double(min(100, max(0, model.cpuTempC - 25))) / 75.0 : 0,
+                    sparkline: model.telemetry.tempHistory,
+                    color: model.cpuTempC >= 85 ? .orange : tint,
+                    pinned: model.prefs.showTemp,
+                    onInspect: { selectedCategory = .temp },
+                    onTogglePin: { model.prefs.showTemp.toggle() }
+                )
+            }
+            .frame(maxWidth: .infinity)
+
+            // Right: Mac Battery & Bluetooth Peripherals (15pt header + 4pt + 41pt Mac + 4pt + 41pt BT = 105pt)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text("BATTERIES")
+                        .font(.system(size: 8, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.gray)
+                    Spacer(minLength: 2)
+                    Button {
+                        model.telemetry.refreshCPU()
+                        model.syncTelemetryFields()
+                        model.bluetooth.refresh()
+                        model.refreshBattery()
+                        model.feedback(.control)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(.gray)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Refresh telemetry and batteries")
+                    Button {
+                        model.settingsSection = "Appearance"
+                        model.onSettings?()
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.gray)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Configure Hardware & Batteries in Settings")
+                }
+                .padding(.horizontal, 2)
+                .frame(height: 15)
+
+                if model.hasBattery {
+                    hardwareTile(
+                        icon: model.charging ? "battery.100percent.bolt" : "battery.75percent",
+                        title: "Mac",
+                        value: "\(model.battery)%",
+                        subtitle: model.charging ? "Charging" : "On battery",
+                        fraction: Double(model.battery) / 100.0,
+                        sparkline: nil,
+                        color: model.battery <= 20 && !model.charging ? .orange : .green,
+                        pinned: model.prefs.showBattery,
+                        height: 41,
+                        onInspect: { selectedCategory = .battery },
+                        onTogglePin: { model.prefs.showBattery.toggle() }
+                    )
+                }
+
+                if let firstBT = model.peripheralBatteries.first {
+                    bluetoothRow(firstBT)
+                        .frame(height: 41)
+                } else {
+                    Button {
+                        selectedCategory = .battery
+                        model.feedback(.control)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "airpodspro")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.gray)
+                            Text("No BT battery")
+                                .font(.system(size: 8))
+                                .foregroundStyle(.gray)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 41, alignment: .leading)
+                        .padding(.horizontal, 7)
+                        .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(width: 132, height: 105, alignment: .top)
+        }
+        .frame(height: 105, alignment: .top)
+    }
+
+    @ViewBuilder
+    private func detailInspector(for category: DetailCategory) -> some View {
+        let t = model.telemetry
+        // Strictly fixed 105pt layout: 20pt top bar + 4pt + 28pt chart + 4pt + 49pt cards = 105pt
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Button {
+                    selectedCategory = nil
+                    model.feedback(.control)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 8, weight: .bold))
+                        Text("Back")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .fixedSize()
+                    }
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 7)
+                    .frame(height: 19)
+                    .background(tint.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Text(detailTitle(for: category))
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Spacer(minLength: 2)
+
+                HStack(spacing: 2) {
+                    ForEach([DetailCategory.cpu, .gpu, .ram, .disk, .fans, .net, .temp, .battery]) { cat in
+                        Button {
+                            selectedCategory = cat
+                            model.feedback(.control)
+                        } label: {
+                            Text(cat.rawValue)
+                                .font(.system(size: 7.5, weight: selectedCategory == cat ? .bold : .medium))
+                                .foregroundStyle(selectedCategory == cat ? .black : .gray)
+                                .fixedSize()
+                                .padding(.horizontal, 4)
+                                .frame(height: 17)
+                                .background(selectedCategory == cat ? tint : Color.white.opacity(0.05), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    togglePin(for: category)
+                    model.feedback(.control)
+                } label: {
+                    let pinned = isPinned(category)
+                    HStack(spacing: 3) {
+                        Image(systemName: pinned ? "eye.fill" : "eye.slash")
+                            .font(.system(size: 7.5))
+                        Text(pinned ? "Shown" : "Hidden")
+                            .font(.system(size: 7.5, weight: .semibold))
+                            .fixedSize()
+                    }
+                    .foregroundStyle(pinned ? tint : .gray)
+                    .padding(.horizontal, 6)
+                    .frame(height: 19)
+                    .background(Color.white.opacity(pinned ? 0.08 : 0.04), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(height: 20)
+
+            // Middle: Full-width Sparkline or Segmented Bar (exact 28pt height)
+            ZStack(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color.white.opacity(0.04))
+                if let points = detailSparkline(for: category), points.count >= 2 {
+                    SparklineShape(points: points)
+                        .stroke(tint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 5)
+                } else if category == .ram && t.memoryTotalGB > 0 {
+                    GeometryReader { geo in
+                        let w = max(1, geo.size.width - 12)
+                        let total = max(1, t.memoryTotalGB)
+                        let appW = w * CGFloat(min(1, t.memoryAppGB / total))
+                        let wiredW = w * CGFloat(min(1, t.memoryWiredGB / total))
+                        let compW = w * CGFloat(min(1, t.memoryCompressedGB / total))
+                        HStack(spacing: 2) {
+                            RoundedRectangle(cornerRadius: 3.5).fill(tint).frame(width: max(4, appW))
+                            RoundedRectangle(cornerRadius: 3.5).fill(Color.orange).frame(width: max(4, wiredW))
+                            RoundedRectangle(cornerRadius: 3.5).fill(Color.purple).frame(width: max(3, compW))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(6)
+                    }
+                } else {
+                    GeometryReader { geo in
+                        let frac = detailFraction(for: category)
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.08)).frame(height: 7)
+                            Capsule().fill(tint).frame(width: max(6, (geo.size.width - 16) * frac), height: 7)
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(maxHeight: .infinity)
+                    }
+                }
+            }
+            .frame(height: 28)
+
+            // Bottom: 4-card breakdown grid (exact 49pt height on every card)
+            HStack(spacing: 5) {
+                ForEach(Array(detailCards(for: category).enumerated()), id: \.offset) { _, card in
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(card.label)
+                            .font(.system(size: 7.5, weight: .medium))
+                            .foregroundStyle(.gray)
+                            .lineLimit(1)
+                        Text(card.value)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(card.sub)
+                            .font(.system(size: 7))
+                            .foregroundStyle(.gray.opacity(0.85))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 49)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            .frame(height: 49)
+        }
+        .frame(height: 105, alignment: .top)
+    }
+
+    private func detailTitle(for category: DetailCategory) -> String {
+        switch category {
+        case .cpu: return "CPU · \(model.cpuPercent)%"
+        case .gpu: return "GPU · \(model.gpuPercent)%"
+        case .ram: return "Memory · \(model.memoryPercent)%"
+        case .disk: return model.telemetry.diskSummary.isEmpty ? "SSD Storage" : "SSD · \(model.telemetry.diskSummary)"
+        case .fans: return model.hasFans ? "Cooling · \(model.fanRPM) RPM" : "Cooling · Passive"
+        case .net: return "Network · ↓\(model.netDownText)"
+        case .temp: return model.cpuTempC > 0 ? "Thermal · \(model.cpuTempC)°C" : "Thermal Sensors"
+        case .battery: return "Power · \(model.battery)%"
+        }
+    }
+
+    private func isPinned(_ category: DetailCategory) -> Bool {
+        switch category {
+        case .cpu: return model.prefs.showCPU
+        case .gpu: return model.prefs.showGPU
+        case .ram, .disk: return model.prefs.showRAM
+        case .fans: return model.prefs.showFanSpeed
+        case .net: return model.prefs.showNetwork
+        case .temp: return model.prefs.showTemp
+        case .battery: return model.prefs.showBattery
+        }
+    }
+
+    private func togglePin(for category: DetailCategory) {
+        switch category {
+        case .cpu: model.prefs.showCPU.toggle()
+        case .gpu: model.prefs.showGPU.toggle()
+        case .ram, .disk: model.prefs.showRAM.toggle()
+        case .fans: model.prefs.showFanSpeed.toggle()
+        case .net: model.prefs.showNetwork.toggle()
+        case .temp: model.prefs.showTemp.toggle()
+        case .battery: model.prefs.showBattery.toggle()
+        }
+    }
+
+    private func detailSparkline(for category: DetailCategory) -> [Double]? {
+        switch category {
+        case .cpu: return model.cpuHistory
+        case .gpu: return model.gpuHistory
+        case .net: return model.netHistory
+        case .temp: return model.telemetry.tempHistory
+        default: return nil
+        }
+    }
+
+    private func detailFraction(for category: DetailCategory) -> Double {
+        switch category {
+        case .cpu: return Double(model.cpuPercent) / 100.0
+        case .gpu: return Double(model.gpuPercent) / 100.0
+        case .ram: return Double(model.memoryPercent) / 100.0
+        case .disk: return Double(model.telemetry.diskPercent) / 100.0
+        case .fans: return model.hasFans ? Double(model.fanPercent) / 100.0 : 0.05
+        case .net: return model.netHistory.last ?? 0
+        case .temp: return model.cpuTempC > 0 ? Double(min(100, max(0, model.cpuTempC - 25))) / 75.0 : 0
+        case .battery: return Double(model.battery) / 100.0
+        }
+    }
+
+    private func detailCards(for category: DetailCategory) -> [(label: String, value: String, sub: String)] {
+        let t = model.telemetry
+        switch category {
+        case .cpu:
+            let c1 = t.topCPUApps.first
+            let c2 = t.topCPUApps.dropFirst().first
+            let c3 = t.topCPUApps.dropFirst(2).first
+            return [
+                ("User / Sys", "\(t.cpuUserPercent)% / \(t.cpuSystemPercent)%", "Idle \(t.cpuIdlePercent)% · \(t.coreCount) cores"),
+                (c1?.name ?? "Top App 1", c1?.value ?? "Idle", "Highest CPU"),
+                (c2?.name ?? "Top App 2", c2?.value ?? "--", "2nd highest"),
+                (c3?.name ?? "CPU Die Temp", c3?.value ?? (model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--"), "Thermal: \(t.thermalStateText)")
+            ]
+        case .gpu:
+            return [
+                ("Device Load", "\(model.gpuPercent)%", "Overall GPU"),
+                ("Renderer / Tiler", "\(t.gpuRendererPercent)% / \(t.gpuTilerPercent)%", "Shader & geometry"),
+                ("VRAM In Use", model.gpuMemorySummary.isEmpty ? "Unified" : model.gpuMemorySummary.replacingOccurrences(of: " VRAM", with: ""), "Unified memory"),
+                ("GPU Die Temp", model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--", "Apple Accelerator")
+            ]
+        case .ram:
+            let r1 = t.topRAMApps.first
+            let r2 = t.topRAMApps.dropFirst().first
+            let r3 = t.topRAMApps.dropFirst(2).first
+            return [
+                ("App / Wired", String(format: "%.1f / %.1fG", t.memoryAppGB, t.memoryWiredGB), String(format: "Comp %.1fG · Cache %.1fG", t.memoryCompressedGB, t.memoryCachedGB)),
+                (r1?.name ?? "Top Memory 1", r1?.value ?? "--", "Highest RAM"),
+                (r2?.name ?? "Top Memory 2", r2?.value ?? "--", "2nd highest"),
+                (r3?.name ?? "Top Memory 3", r3?.value ?? "--", String(format: "of %.0f GB total", t.memoryTotalGB))
+            ]
+        case .disk:
+            return [
+                ("SSD Used", String(format: "%.0f GB", t.diskUsedGB), "\(t.diskPercent)% used"),
+                ("SSD Available", String(format: "%.0f GB", t.diskFreeGB), "APFS Purgeable incl."),
+                ("Total Capacity", String(format: "%.0f GB", t.diskTotalGB), "Root volume (/)"),
+                ("File Cache", String(format: "%.1f GB", t.memoryCachedGB), "RAM disk cache")
+            ]
+        case .fans:
+            return [
+                ("Cooling Speed", model.hasFans ? "\(model.fanRPM) RPM" : "0 RPM", model.hasFans ? "\(model.fanPercent)% of max" : "Passive cooling"),
+                ("Channels", model.hasFans ? (model.fanSummary.isEmpty ? "Active" : model.fanSummary) : "Fanless", "AppleSMC"),
+                ("Thermal State", t.thermalStateText, "macOS pressure"),
+                ("CPU / GPU Temp", "\(model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--") / \(model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--")", "Die sensors")
+            ]
+        case .net:
+            let sigText = t.wifiRSSI < 0 ? "\(t.wifiSignalPercent)% (\(t.wifiRSSI)dBm)" : "Active Link"
+            let sigSub = t.wifiRSSI < 0 ? "Noise \(t.wifiNoise)dBm · SNR \(t.wifiRSSI - t.wifiNoise)dB" : "Wired / Local"
+            let rateText = t.wifiTxRateMbps > 0 ? "\(t.wifiTxRateMbps) Mbps" : "↓\(t.netTotalDownText)"
+            let rateSub = t.wifiBandSummary.isEmpty ? "↑\(t.netTotalUpText)" : t.wifiBandSummary
+            return [
+                ("Down / Up", "↓\(model.netDownText)", "↑\(model.netUpText) · Total ↓\(t.netTotalDownText)"),
+                ("Wi-Fi Signal", sigText, sigSub),
+                ("Link Speed", rateText, rateSub),
+                ("Interface", t.netInterfaceSummary, "Total ↑\(t.netTotalUpText)")
+            ]
+        case .temp:
+            return [
+                ("CPU Die", model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--", "P-Core max"),
+                ("GPU Die", model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--", "Graphics max"),
+                ("SoC Cluster", t.socTempC > 0 ? "\(t.socTempC)°C" : "--", "Memory / SoC"),
+                ("Battery Temp", t.batteryTempC > 0 ? "\(t.batteryTempC)°C" : "--", "Thermal: \(t.thermalStateText)")
+            ]
+        case .battery:
+            let btSummary = model.peripheralBatteries.first.map { "\($0.name): \($0.battery ?? "--")" } ?? "No BT audio"
+            let btSub = model.peripheralBatteries.first?.breakdown ?? "Bluetooth"
+            return [
+                ("Mac Charge", "\(model.battery)%", model.charging ? "AC Charging" : "On Battery"),
+                ("Battery Temp", t.batteryTempC > 0 ? "\(t.batteryTempC)°C" : "--", "Pack sensor"),
+                ("Accessory 1", btSummary, btSub),
+                ("Accessory 2", model.peripheralBatteries.dropFirst().first.map { "\($0.name): \($0.battery ?? "--")" } ?? "None", model.peripheralBatteries.dropFirst().first?.breakdown ?? "Bluetooth")
+            ]
+        }
+    }
+
+    private func bluetoothRow(_ dev: BluetoothDevice) -> some View {
+        let pinned = model.prefs.showBluetoothBattery
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                selectedCategory = .battery
+                model.feedback(.control)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: dev.symbol)
+                            .font(.system(size: 8.5, weight: .medium))
+                            .foregroundStyle(tint)
+                            .frame(width: 10)
+                        Text(dev.name)
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Spacer(minLength: 2)
+                        if let b = dev.battery {
+                            Text(b)
+                                .font(.system(size: 8, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(dev.isConnected ? tint : .gray)
+                        }
+                        Color.clear.frame(width: 11, height: 10)
+                    }
+                    Text(dev.breakdown ?? (dev.isConnected ? "Connected" : "In Case / Nearby"))
+                        .font(.system(size: 7, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.gray)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 41)
+                .background(Color.white.opacity(pinned ? 0.06 : 0.035), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(pinned ? tint.opacity(0.28) : Color.clear, lineWidth: 0.6)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .help("Click for battery details")
+
+            Button {
+                model.prefs.showBluetoothBattery.toggle()
+                model.syncBluetoothMonitoring()
+                model.feedback(.control)
+            } label: {
+                Image(systemName: pinned ? "eye.fill" : "eye.slash")
+                    .font(.system(size: 7))
+                    .foregroundStyle(pinned ? tint : .gray.opacity(0.5))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 3)
+            .padding(.trailing, 3)
+            .help(pinned ? "Shown in header · Click to hide" : "Hidden in header · Click to show")
+        }
+    }
+
+    private func hardwareTile(icon: String, title: String, value: String, subtitle: String, fraction: Double, sparkline: [Double]?, color: Color, pinned: Bool, height: CGFloat = 50, onInspect: @escaping () -> Void, onTogglePin: @escaping () -> Void) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button {
+                onInspect()
+                model.feedback(.control)
+            } label: {
+                ZStack(alignment: .bottom) {
+                    if let sparkline, sparkline.count >= 2 {
+                        SparklineShape(points: sparkline)
+                            .stroke(color.opacity(0.28), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                            .frame(height: 15)
+                            .padding(.horizontal, 4)
+                            .padding(.bottom, 5)
+                    }
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        HStack(spacing: 3) {
+                            Image(systemName: icon)
+                                .font(.system(size: 8))
+                                .foregroundStyle(color)
+                                .frame(width: 9)
+                            Text(title)
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 2)
+                            Text(value)
+                                .font(.system(size: 8, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                            Color.clear.frame(width: 11, height: 10)
+                        }
+                        Text(subtitle)
+                            .font(.system(size: 7))
+                            .monospacedDigit()
+                            .foregroundStyle(.gray)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.10))
+                                Capsule().fill(color)
+                                    .frame(width: max(3, geo.size.width * min(1, max(0, fraction))))
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                    .padding(.horizontal, 5.5)
+                    .frame(height: height)
+                }
+                .frame(height: height)
+                .background(Color.white.opacity(pinned ? 0.06 : 0.035), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(pinned ? tint.opacity(0.28) : Color.clear, lineWidth: 0.6)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .help("Click for \(title) detail view")
+
+            Button {
+                onTogglePin()
+                model.feedback(.control)
+            } label: {
+                Image(systemName: pinned ? "eye.fill" : "eye.slash")
+                    .font(.system(size: 6.5))
+                    .foregroundStyle(pinned ? tint : .gray.opacity(0.45))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 3)
+            .padding(.trailing, 2)
+            .help(pinned ? "Shown in header · Click to hide" : "Hidden in header · Click to show")
+        }
+        .frame(height: height)
     }
 }
 
@@ -1090,6 +2081,9 @@ struct ClipboardTabView: View {
     let onToggle: () -> Void
     var onSelect: ((ClipboardEntry) -> Void)? = nil
     var onPreview: ((URL) -> Void)? = nil
+    var onOCR: ((URL) -> Void)? = nil
+    var onSaveToShelf: ((ClipboardEntry) -> Void)? = nil
+    var onClean: ((ClipboardEntry) -> Void)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
 
@@ -1131,8 +2125,8 @@ struct ClipboardTabView: View {
                     TimelineView(.periodic(from: .now, by: 20)) { _ in
                         ScrollView {
                             LazyVStack(spacing: 4) {
-                                ForEach(visibleEntries) { entry in
-                                    row(entry)
+                                ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
+                                    row(entry, index: index)
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -1144,7 +2138,7 @@ struct ClipboardTabView: View {
                 }
                 HStack(spacing: 6) {
                     Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                         ? "\(entries.count) kept"
+                         ? "\(entries.count) kept · 1–5 quick copy"
                          : "\(visibleEntries.count) of \(entries.count)")
                         .font(.system(size: 9)).foregroundStyle(.gray)
                     Spacer(minLength: 2)
@@ -1205,12 +2199,21 @@ struct ClipboardTabView: View {
         }
     }
 
-    private func row(_ entry: ClipboardEntry) -> some View {
+    private func row(_ entry: ClipboardEntry, index: Int) -> some View {
         let hexSwatch = entry.isImage ? nil : ClipboardRules.detectedHexColor(in: entry.text)
         let webURL = entry.isImage ? nil : ClipboardRules.detectedURL(in: entry.text)
         let imageURL = store.imageURL(for: entry)
         return HStack(spacing: 7) {
             HStack(spacing: 6) {
+                if index < 5 {
+                    Text("\(index + 1)")
+                        .font(.system(size: 8, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(selectedID == entry.id ? tint : .gray.opacity(0.75))
+                        .frame(width: 13, height: 13)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 3.5))
+                        .help("Press \(index + 1) or ⌥\(index + 1) to copy")
+                }
                 if let imageURL {
                     ClipboardThumb(url: imageURL)
                 } else if let swatch = hexSwatch {
@@ -1247,6 +2250,19 @@ struct ClipboardTabView: View {
 
             if let imageURL {
                 Button {
+                    onOCR?(imageURL)
+                } label: {
+                    Image(systemName: "text.viewfinder")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.gray)
+                .help("Copy text from image (OCR)")
+                .accessibilityLabel("Copy text from image")
+
+                Button {
                     onPreview?(imageURL)
                 } label: {
                     Image(systemName: "eye")
@@ -1273,6 +2289,36 @@ struct ClipboardTabView: View {
                 .foregroundStyle(tint)
                 .help("Open \(webURL.host ?? "link")")
                 .accessibilityLabel("Open link")
+            }
+
+            if !entry.isImage, let cleanSpec = ClipboardRules.smartClean(entry.text) {
+                Button {
+                    onClean?(entry)
+                } label: {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(tint)
+                .help("\(cleanSpec.label) & copy")
+                .accessibilityLabel(cleanSpec.label)
+            }
+
+            if let onSaveToShelf {
+                Button {
+                    onSaveToShelf(entry)
+                } label: {
+                    Image(systemName: "tray.and.arrow.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.gray)
+                .help("Save to Shelf as file")
+                .accessibilityLabel("Save to Shelf")
             }
 
             Button { store.togglePin(entry) } label: {
@@ -1368,7 +2414,9 @@ struct ClipboardThumb: View {
 struct ScreenshotsTabView: View {
     @ObservedObject var store: ScreenshotStore
     let tint: Color
+    var showHeader: Bool = true
     var onPreview: ((URL) -> Void)? = nil
+    var onOCR: ((URL) -> Void)? = nil
 
     @State private var hovered: String?
     @State private var copied: String?
@@ -1393,63 +2441,92 @@ struct ScreenshotsTabView: View {
     }
 
     private var intro: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "camera.viewfinder").font(.system(size: 22)).foregroundStyle(tint)
-            Text("Keep track of your screenshots.").font(.system(size: 13, weight: .medium))
-            Text("Island lists the pictures macOS saves — files named “Screenshot” — and keeps the list on this Mac.")
-                .font(.system(size: 9)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(2)
-            Text(shortFolder).font(.system(size: 8)).foregroundStyle(.white.opacity(0.35)).lineLimit(1)
-            Button("Show my screenshots") { store.turnOn() }
-                .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(tint)
-                .help("Read \(shortFolder). macOS may ask once for access.")
+        VStack(spacing: 4) {
+            Image(systemName: "camera.viewfinder").font(.system(size: 16)).foregroundStyle(tint)
+            Text("Keep track of your screenshots.").font(.system(size: 11.5, weight: .semibold))
+            Text("Island lists pictures named “Screenshot” in \(shortFolder) and keeps them on this Mac.")
+                .font(.system(size: 8.5)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(1)
+            Button {
+                store.turnOn()
+            } label: {
+                Text("Show my screenshots")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3.5)
+                    .background(tint, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Read \(shortFolder). macOS may ask once for access.")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 14)
     }
 
     private var denied: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "lock").font(.system(size: 20)).foregroundStyle(.gray)
-            Text("macOS won't hand over \(shortFolder).").font(.system(size: 12, weight: .medium)).lineLimit(1)
+        VStack(spacing: 4) {
+            Image(systemName: "lock").font(.system(size: 16)).foregroundStyle(.gray)
+            Text("macOS won't hand over \(shortFolder).").font(.system(size: 11, weight: .medium)).lineLimit(1)
             Text("Allow Island in System Settings → Privacy & Security → Files and Folders, then try again.")
-                .font(.system(size: 9)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(2)
-            Button("Try again") { store.retry() }
-                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+                .font(.system(size: 8.5)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(1)
+            Button {
+                store.retry()
+            } label: {
+                Text("Try again")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(tint.opacity(0.16), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 14)
     }
 
     private var empty: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "camera.viewfinder").font(.system(size: 20)).foregroundStyle(.gray)
-            Text("No screenshots yet.").font(.system(size: 12, weight: .medium))
-            Text("New ones appear here as you take them.").font(.system(size: 9)).foregroundStyle(.gray)
-            Button("Show \(shortFolder)") { store.reveal() }
-                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+        VStack(spacing: 4) {
+            Image(systemName: "camera.viewfinder").font(.system(size: 16)).foregroundStyle(.gray)
+            Text("No screenshots yet.").font(.system(size: 11, weight: .medium))
+            Text("New ones appear here as you take them.").font(.system(size: 8.5)).foregroundStyle(.gray)
+            Button {
+                store.reveal()
+            } label: {
+                Text("Show \(shortFolder)")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(tint.opacity(0.16), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var list: some View {
         VStack(spacing: 3) {
-            HStack(spacing: 6) {
-                Text("SCREENSHOTS").font(.system(size: 8, weight: .semibold)).tracking(1.4).foregroundStyle(.gray)
-                if store.todayCount > 0 {
-                    Text("\(store.todayCount) TODAY")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(tint)
+            if showHeader {
+                HStack(spacing: 6) {
+                    Text("SCREENSHOTS").font(.system(size: 8, weight: .semibold)).tracking(1.4).foregroundStyle(.gray)
+                    if store.todayCount > 0 {
+                        Text("\(store.todayCount) TODAY")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+                    Spacer()
+                    Button { store.reveal() } label: {
+                        Image(systemName: "folder").font(.system(size: 9.5, weight: .semibold))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.gray)
+                    .help("Show in Finder").accessibilityLabel("Show screenshots in Finder")
                 }
-                Spacer()
-                Button { store.reveal() } label: {
-                    Image(systemName: "folder").font(.system(size: 9.5, weight: .semibold))
-                }
-                .buttonStyle(.plain).foregroundStyle(.gray)
-                .help("Show in Finder").accessibilityLabel("Show screenshots in Finder")
+                .padding(.horizontal, 2)
             }
-            .padding(.horizontal, 2)
 
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -1471,12 +2548,28 @@ struct ScreenshotsTabView: View {
     private func row(_ item: ScreenshotItem) -> some View {
         let stamp = ScreenshotRules.stamp(item.taken, now: Date())
         return HStack(spacing: 7) {
-            ClipboardThumb(url: item.url)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(stamp).font(.system(size: 10.5)).lineLimit(1)
-                Text(detail(item)).font(.system(size: 8)).foregroundStyle(.gray).lineLimit(1)
+            HStack(spacing: 7) {
+                ClipboardThumb(url: item.url)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(stamp).font(.system(size: 10.5)).lineLimit(1)
+                    Text(detail(item)).font(.system(size: 8)).foregroundStyle(.gray).lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .contentShape(Rectangle())
+            .onTapGesture { store.open(item) }
+            .help("Open \(item.id)")
+
+            if let onOCR {
+                Button { onOCR(item.url) } label: {
+                    Image(systemName: "text.viewfinder")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.gray)
+                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Copy text from screenshot (OCR)").accessibilityLabel("Copy text from screenshot")
+            }
             Button { copyItem(item) } label: {
                 Image(systemName: copied == item.id ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 9.5, weight: .semibold))
@@ -1496,13 +2589,10 @@ struct ScreenshotsTabView: View {
         .frame(height: 28)
         .background(hovered == item.id ? Color.white.opacity(0.07) : .clear,
                     in: RoundedRectangle(cornerRadius: 6))
-        .contentShape(Rectangle())
-        .onTapGesture { store.open(item) }
         .onHover { inside in
             if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
         }
         .modifier(ClipboardImageDrag(url: item.url))
-        .help("Open \(item.id)")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(stamp), \(detail(item))")
         .accessibilityAddTraits(.isButton)

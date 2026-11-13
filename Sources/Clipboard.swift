@@ -190,6 +190,62 @@ enum ClipboardRules {
         let b = Double(value & 0xFF) / 255.0
         return (r: r, g: g, b: b, hex: "#" + expanded.uppercased())
     }
+
+    private static let trackingParams: Set<String> = [
+        "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
+        "fbclid", "gclid", "dclid", "msclkid", "igsh", "igshid", "mc_cid", "mc_eid",
+        "_hsenc", "_hsmi", "mkt_tok", "spm", "si", "ref_src", "ref_url"
+    ]
+
+    /// Detects if a text entry can be cleaned or formatted (tracking URL parameters, JSON, or messy multi-space/blank-line text).
+    static func smartClean(_ text: String) -> (cleaned: String, label: String)? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // 1. Strip tracking parameters from URLs
+        if let url = detectedURL(in: trimmed),
+           var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let items = components.queryItems, !items.isEmpty {
+            let filtered = items.filter { !trackingParams.contains($0.name.lowercased()) && !$0.name.lowercased().hasPrefix("utm_") }
+            if filtered.count < items.count {
+                components.queryItems = filtered.isEmpty ? nil : filtered
+                if let cleanedURL = components.url?.absoluteString, cleanedURL != trimmed {
+                    return (cleanedURL, "Cleaned tracking URL")
+                }
+            }
+        }
+
+        // 2. Pretty-print minified JSON (or compact pretty JSON)
+        if (trimmed.hasPrefix("{") && trimmed.hasSuffix("}")) || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")),
+           let data = trimmed.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) {
+            let isMultiLine = trimmed.contains("\n")
+            let options: JSONSerialization.WritingOptions = isMultiLine
+                ? [.sortedKeys, .withoutEscapingSlashes]
+                : [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            if let formattedData = try? JSONSerialization.data(withJSONObject: obj, options: options),
+               let formatted = String(data: formattedData, encoding: .utf8),
+               formatted != trimmed {
+                return (formatted, isMultiLine ? "Minified JSON" : "Formatted JSON")
+            }
+        }
+
+        // 3. Collapse excessive whitespace / blank lines / non-breaking spaces
+        var normalized = trimmed.replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: "\r\n", with: "\n")
+        if let multiBlank = try? NSRegularExpression(pattern: "\n{3,}") {
+            let range = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
+            normalized = multiBlank.stringByReplacingMatches(in: normalized, range: range, withTemplate: "\n\n")
+        }
+        if let multiSpace = try? NSRegularExpression(pattern: "[ \t]{2,}") {
+            let range = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
+            normalized = multiSpace.stringByReplacingMatches(in: normalized, range: range, withTemplate: " ")
+        }
+        if normalized != trimmed {
+            return (normalized, "Cleaned whitespace")
+        }
+        return nil
+    }
 }
 
 /// Watches the pasteboard while the user has history switched on.
@@ -295,6 +351,56 @@ final class ClipboardStore: ObservableObject {
     /// Where the entry's picture lives, for the row that draws it.
     func imageURL(for entry: ClipboardEntry) -> URL? {
         entry.image.map { imagesURL.appendingPathComponent($0) }
+    }
+
+    /// Cleans or formats a text entry in place and copies the result to the pasteboard.
+    @discardableResult
+    func cleanAndCopy(_ entry: ClipboardEntry) -> String? {
+        guard !entry.isImage, let result = ClipboardRules.smartClean(entry.text) else { return nil }
+        if let idx = entries.firstIndex(where: { $0.id == entry.id }) {
+            entries[idx].text = result.cleaned
+            entries[idx].date = Date()
+            entries = ClipboardRules.ordered(entries)
+            persist()
+        }
+        pasteboard.clearContents()
+        pasteboard.setString(result.cleaned, forType: .string)
+        lastChange = pasteboard.changeCount
+        return result.label
+    }
+
+    /// Materializes a clipboard entry (image, JSON, or text snippet) as a file on disk for the Shelf.
+    func exportToFile(_ entry: ClipboardEntry) -> URL? {
+        if let imgURL = imageURL(for: entry), FileManager.default.fileExists(atPath: imgURL.path) {
+            return imgURL
+        }
+        let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let folder = fileURL.deletingLastPathComponent().appendingPathComponent("clipboard-snippets", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let isJSON = ((trimmed.hasPrefix("{") && trimmed.hasSuffix("}")) || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")))
+            && (try? JSONSerialization.jsonObject(with: Data(trimmed.utf8))) != nil
+        let ext = isJSON ? "json" : "txt"
+
+        let words = entry.preview
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .prefix(4)
+            .joined(separator: "-")
+        let stem = words.isEmpty ? "Snippet" : String(words.prefix(28))
+        var candidate = folder.appendingPathComponent("\(stem).\(ext)")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = folder.appendingPathComponent("\(stem)-\(counter).\(ext)")
+            counter += 1
+        }
+        do {
+            try Data(trimmed.utf8).write(to: candidate, options: .atomic)
+            return candidate
+        } catch {
+            return nil
+        }
     }
 
     func togglePin(_ entry: ClipboardEntry) {

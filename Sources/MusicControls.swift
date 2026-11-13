@@ -6,26 +6,118 @@ struct MusicTimeline: View {
     @State private var scrubbing = false
     @State private var draft = 0.0
     @State private var identity = ""
+
+    private var tint: Color { model.artworkTint ?? model.prefs.color }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let duration = max(1, model.playback.duration)
             let position = scrubbing ? draft : model.playback.position(at: context.date, playing: model.playing)
-            HStack(spacing: 5) {
-                Text(PlaybackTiming.clock(position)).frame(width: 32, alignment: .leading)
-                Slider(value: Binding(get: { position }, set: { draft = $0 }), in: 0...max(1, model.playback.duration), onEditingChanged: { editing in
-                    if editing {
-                        draft = model.playback.position(at: Date(), playing: model.playing)
-                        identity = model.artworkKey; scrubbing = true; model.interacting = true
-                    } else {
-                        if identity == model.artworkKey { model.seek(to: draft) }
-                        scrubbing = false; model.interacting = false
+            let progress = min(1.0, max(0.0, position / duration))
+            HStack(spacing: 6) {
+                Text(PlaybackTiming.clock(position))
+                    .frame(width: 30, alignment: .leading)
+                WaveformScrubber(
+                    seed: model.artworkKey.isEmpty ? model.track : model.artworkKey,
+                    progress: progress,
+                    playing: model.playing,
+                    scrubbing: scrubbing,
+                    enabled: model.canSeek,
+                    tint: tint
+                ) { fraction, ended in
+                    guard model.canSeek else { return }
+                    let target = min(duration, max(0, fraction * duration))
+                    if !scrubbing {
+                        identity = model.artworkKey
+                        scrubbing = true
+                        model.interacting = true
                     }
-                }).controlSize(.mini).disabled(!model.canSeek).accessibilityLabel("Playback position")
-                    .accessibilityAdjustableAction { direction in
-                        switch direction { case .increment: model.jump(5); case .decrement: model.jump(-5); @unknown default: break }
+                    draft = target
+                    if ended {
+                        if identity == model.artworkKey { model.seek(to: target) }
+                        scrubbing = false
+                        model.interacting = false
                     }
-                Text("−" + PlaybackTiming.clock(max(0, model.playback.duration - position))).frame(width: 37, alignment: .trailing)
-            }.font(.system(size: 8)).monospacedDigit().foregroundStyle(.gray)
-        }.onDisappear { if scrubbing { model.interacting = false; scrubbing = false } }
+                }
+                .frame(height: 14)
+                .accessibilityElement()
+                .accessibilityLabel("Playback position")
+                .accessibilityValue(PlaybackTiming.clock(position))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: model.jump(5)
+                    case .decrement: model.jump(-5)
+                    @unknown default: break
+                    }
+                }
+                Text("−" + PlaybackTiming.clock(max(0, duration - position)))
+                    .frame(width: 35, alignment: .trailing)
+            }
+            .font(.system(size: 8)).monospacedDigit().foregroundStyle(.gray)
+        }
+        .onDisappear {
+            if scrubbing { model.interacting = false; scrubbing = false }
+        }
+    }
+}
+
+struct WaveformScrubber: View {
+    let seed: String
+    let progress: Double
+    let playing: Bool
+    let scrubbing: Bool
+    let enabled: Bool
+    let tint: Color
+    let onScrub: (_ fraction: Double, _ ended: Bool) -> Void
+
+    private let barCount = 40
+
+    private func barHeight(index: Int) -> CGFloat {
+        var h: UInt64 = 1469598103934665603
+        for byte in seed.utf8 {
+            h ^= UInt64(byte)
+            h &*= 1099511628211
+        }
+        h ^= UInt64(index &* 2654435761)
+        h &*= 1099511628211
+        let normalized = Double(h % 100) / 100.0
+        // Envelope tapers slightly at start and end like a real song waveform
+        let pos = Double(index) / Double(max(1, barCount - 1))
+        let envelope = sin(pos * .pi * 0.92 + 0.04)
+        let combined = 0.25 + 0.75 * (0.35 * normalized + 0.65 * envelope * (0.45 + 0.55 * normalized))
+        return CGFloat(max(3.0, min(13.0, combined * 13.0)))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            HStack(alignment: .center, spacing: 1.8) {
+                ForEach(0..<barCount, id: \.self) { idx in
+                    let barPos = Double(idx) / Double(max(1, barCount - 1))
+                    let isPlayed = barPos <= progress
+                    let isNearHead = abs(barPos - progress) < (1.2 / Double(barCount))
+                    RoundedRectangle(cornerRadius: 1.2)
+                        .fill(isPlayed ? tint : Color.white.opacity(enabled ? 0.17 : 0.09))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: isNearHead && (playing || scrubbing) ? min(14, barHeight(index: idx) + 2.5) : barHeight(index: idx))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard enabled else { return }
+                        let frac = min(1.0, max(0.0, Double(value.location.x / width)))
+                        onScrub(frac, false)
+                    }
+                    .onEnded { value in
+                        guard enabled else { return }
+                        let frac = min(1.0, max(0.0, Double(value.location.x / width)))
+                        onScrub(frac, true)
+                    }
+            )
+        }
     }
 }
 
@@ -53,7 +145,6 @@ extension IslandState {
     }
 }
 
-
 extension IslandState {
     var playerDisplayName: String { player == "Firefox" ? (browserPlayback?.music == true ? "YouTube Music · Firefox" : "YouTube · Firefox") : (player == "Spotify" ? "Spotify" : "Apple Music") }
     func openPlayer() {
@@ -77,8 +168,6 @@ extension IslandState {
         let expectedID = mediaTrackID
         let expectedKey = artworkKey
         favoritePending = true
-        // The serial bridge orders this after an in-flight read. The identity check
-        // happens in Music itself, so changing tracks cannot favorite the wrong song.
         mediaBridge.run("""
         tell application "Music"
             set currentItem to current track
@@ -96,6 +185,260 @@ extension IslandState {
             self.requestMediaRefresh()
         }
     }
+
+    func toggleMediaSubmode(_ submode: MediaSubmode) {
+        if mediaSubmode == submode {
+            mediaSubmode = .standard
+        } else {
+            mediaSubmode = submode
+            if submode == .queue { refreshQueue() }
+            if submode == .lyrics { refreshLyrics() }
+        }
+        feedback(.control)
+    }
+
+    func activeLyricIndex(position: Double) -> Int? {
+        guard !currentLyrics.isEmpty,
+              currentLyrics.contains(where: \.isSynced) else { return nil }
+        var active: Int?
+        for (idx, line) in currentLyrics.enumerated() {
+            if line.time <= position + 0.25 {
+                active = idx
+            } else {
+                break
+            }
+        }
+        return active ?? 0
+    }
+
+    func playQueueTrack(_ track: MediaQueueTrack) {
+        feedback(.control)
+        guard player == "Music" else {
+            media("next track")
+            return
+        }
+        let steps = max(1, track.offset)
+        let script = """
+        tell application "Music"
+            try
+                set p to current playlist
+                set targetIdx to (index of current track) + \(steps)
+                if targetIdx <= (count of tracks of p) then
+                    play track targetIdx of p
+                else
+                    next track
+                end if
+            on error
+                next track
+            end try
+        end tell
+        """
+        mediaBridge.run(script) { [weak self] _, _ in
+            guard let self else { return }
+            self.requestMediaRefresh()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self.refreshQueue()
+            }
+        }
+    }
+
+    func refreshQueue() {
+        guard player == "Music", !mediaError else {
+            upcomingQueue = []
+            queueLoading = false
+            return
+        }
+        queueLoading = true
+        let script = """
+        tell application "Music"
+            try
+                set currentIdx to index of current track
+                set p to current playlist
+                set pName to name of p
+                set total to count of tracks of p
+                set output to pName & ":::"
+                set upper to currentIdx + 3
+                if upper > total then set upper to total
+                repeat with i from (currentIdx + 1) to upper
+                    set t to track i of p
+                    set output to output & (name of t) & "|||" & (artist of t) & linefeed
+                end repeat
+                return output
+            on error
+                return ""
+            end try
+        end tell
+        """
+        mediaBridge.run(script) { [weak self] result, success in
+            guard let self else { return }
+            self.queueLoading = false
+            guard success, !result.isEmpty else {
+                self.upcomingQueue = []
+                return
+            }
+            let sections = result.components(separatedBy: ":::")
+            let playlist = sections.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.playlistName = playlist
+            let list = sections.count > 1 ? sections[1] : ""
+            var tracks: [MediaQueueTrack] = []
+            var offset = 1
+            for line in list.components(separatedBy: .newlines) {
+                let parts = line.components(separatedBy: "|||")
+                if parts.count == 2 {
+                    let title = parts[0].trimmingCharacters(in: .whitespaces)
+                    let artist = parts[1].trimmingCharacters(in: .whitespaces)
+                    if !title.isEmpty {
+                        tracks.append(MediaQueueTrack(id: "\(offset)-\(title)", title: title, artist: artist, offset: offset))
+                        offset += 1
+                    }
+                }
+            }
+            self.upcomingQueue = tracks
+        }
+    }
+
+    func refreshLyrics() {
+        guard !player.isEmpty,
+              !track.isEmpty,
+              track != "Ready when you are",
+              track != "Not Playing" else {
+            currentLyrics = []
+            lyricsLoading = false
+            return
+        }
+
+        let cleanTitle = LyricsParser.cleanSearchTerm(track)
+        let cleanArtist = LyricsParser.cleanSearchTerm(artist)
+        let cacheKey = "\(cleanTitle.lowercased())|\(cleanArtist.lowercased())"
+
+        if let cached = lyricsCache[cacheKey], !cached.isEmpty {
+            currentLyrics = cached
+            lyricsLoading = false
+            return
+        }
+
+        lyricsLoading = true
+        currentLyrics = []
+
+        Self.fetchLRCLib(title: cleanTitle, artist: cleanArtist) { [weak self] lines in
+            guard let self else { return }
+            let currentKey = "\(LyricsParser.cleanSearchTerm(self.track).lowercased())|\(LyricsParser.cleanSearchTerm(self.artist).lowercased())"
+            guard currentKey == cacheKey else { return }
+
+            if !lines.isEmpty {
+                self.lyricsCache[cacheKey] = lines
+                self.currentLyrics = lines
+                self.lyricsLoading = false
+                return
+            }
+
+            // Fallback to local Apple Music embedded ID3 lyrics if available
+            if self.player == "Music", !self.mediaError {
+                let expectedID = self.mediaTrackID
+                let script = """
+                tell application "Music"
+                    try
+                        set currentItem to current track
+                        if (persistent ID of currentItem as text) is not \(MediaBridge.literal(expectedID)) then return "changed"
+                        return lyrics of currentItem
+                    on error
+                        return ""
+                    end try
+                end tell
+                """
+                self.mediaBridge.run(script) { [weak self] result, success in
+                    guard let self else { return }
+                    self.lyricsLoading = false
+                    guard success, result != "changed", !result.isEmpty else { return }
+                    let parsed = LyricsParser.parse(result)
+                    if !parsed.isEmpty {
+                        self.lyricsCache[cacheKey] = parsed
+                        self.currentLyrics = parsed
+                    }
+                }
+            } else {
+                self.lyricsLoading = false
+            }
+        }
+    }
+
+    private static func fetchLRCLib(title: String, artist: String, completion: @escaping ([LyricLine]) -> Void) {
+        var getComponents = URLComponents(string: "https://lrclib.net/api/get")!
+        getComponents.queryItems = [
+            URLQueryItem(name: "track_name", value: title),
+            URLQueryItem(name: "artist_name", value: artist)
+        ]
+        guard let getURL = getComponents.url else {
+            completion([])
+            return
+        }
+
+        var request = URLRequest(url: getURL)
+        request.timeoutInterval = 5
+        request.setValue("Island/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            if let data,
+               (response as? HTTPURLResponse)?.statusCode == 200,
+               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let lines = Self.extractLyrics(from: dict), !lines.isEmpty {
+                DispatchQueue.main.async { completion(lines) }
+                return
+            }
+
+            // Fallback to search endpoint
+            var searchComponents = URLComponents(string: "https://lrclib.net/api/search")!
+            let query = artist.isEmpty ? title : "\(title) \(artist)"
+            searchComponents.queryItems = [URLQueryItem(name: "q", value: query)]
+            guard let searchURL = searchComponents.url else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+
+            var searchReq = URLRequest(url: searchURL)
+            searchReq.timeoutInterval = 5
+            searchReq.setValue("Island/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+
+            URLSession.shared.dataTask(with: searchReq) { sData, sResp, _ in
+                guard let sData,
+                      (sResp as? HTTPURLResponse)?.statusCode == 200,
+                      let array = try? JSONSerialization.jsonObject(with: sData) as? [[String: Any]] else {
+                    DispatchQueue.main.async { completion([]) }
+                    return
+                }
+                // Prefer a result with syncedLyrics first
+                for item in array {
+                    if let synced = item["syncedLyrics"] as? String, !synced.isEmpty {
+                        let parsed = LyricsParser.parse(synced)
+                        if !parsed.isEmpty {
+                            DispatchQueue.main.async { completion(parsed) }
+                            return
+                        }
+                    }
+                }
+                // Otherwise take the first result with plainLyrics
+                for item in array {
+                    if let lines = Self.extractLyrics(from: item), !lines.isEmpty {
+                        DispatchQueue.main.async { completion(lines) }
+                        return
+                    }
+                }
+                DispatchQueue.main.async { completion([]) }
+            }.resume()
+        }.resume()
+    }
+
+    private static func extractLyrics(from dict: [String: Any]) -> [LyricLine]? {
+        if let synced = dict["syncedLyrics"] as? String, !synced.isEmpty {
+            let parsed = LyricsParser.parse(synced)
+            if !parsed.isEmpty { return parsed }
+        }
+        if let plain = dict["plainLyrics"] as? String, !plain.isEmpty {
+            let parsed = LyricsParser.parse(plain)
+            if !parsed.isEmpty { return parsed }
+        }
+        return nil
+    }
 }
 
 extension IslandView {
@@ -109,5 +452,210 @@ extension IslandView {
         Button { model.openPlayer() } label: { coverArt(size: size) }
             .buttonStyle(.plain).accessibilityLabel("Open \(model.playerDisplayName)")
             .help("Open \(model.playerDisplayName)")
+    }
+}
+
+struct QueueView: View {
+    @ObservedObject var model: IslandState
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(tint)
+                Text(model.playlistName.isEmpty ? "Up Next" : "Up Next · \(model.playlistName)")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if model.queueLoading {
+                    ProgressView().controlSize(.mini).scaleEffect(0.7)
+                }
+                Button {
+                    model.media("playpause")
+                } label: {
+                    Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 14)
+                }
+                .buttonStyle(.plain)
+                .help("Play or pause")
+
+                Button {
+                    model.mediaSubmode = .standard
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.gray)
+                }
+                .buttonStyle(.plain)
+                .help("Back to player controls")
+            }
+            .frame(height: 15)
+
+            if model.upcomingQueue.isEmpty && !model.queueLoading {
+                VStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    Text(model.player == "Music" ? "No upcoming tracks in playlist" : "Queue peek is supported in Apple Music")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.gray)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
+                }
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(model.upcomingQueue.prefix(3)) { track in
+                        Button {
+                            model.playQueueTrack(track)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("\(track.offset)")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(tint)
+                                    .monospacedDigit()
+                                    .frame(width: 10, alignment: .leading)
+                                Text(track.title)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text("· \(track.artist)")
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(.gray)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 7))
+                                    .foregroundStyle(tint.opacity(0.8))
+                            }
+                            .padding(.horizontal, 6)
+                            .frame(height: 15)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Play \(track.title) by \(track.artist)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct LyricsView: View {
+    @ObservedObject var model: IslandState
+    let tint: Color
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.35)) { context in
+            let pos = model.playback.position(at: context.date, playing: model.playing)
+            let activeIdx = model.activeLyricIndex(position: pos)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Image(systemName: "quote.bubble.fill")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(tint)
+                    Text("\(model.track) · \(model.artist)")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.gray)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if model.lyricsLoading {
+                        ProgressView().controlSize(.mini).scaleEffect(0.7)
+                    }
+                    Button {
+                        model.media("playpause")
+                    } label: {
+                        Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.white)
+                            .frame(width: 16, height: 14)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Play or pause")
+
+                    Button {
+                        model.mediaSubmode = .standard
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.gray)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Back to player controls")
+                }
+                .frame(height: 15)
+
+                if model.lyricsLoading && model.currentLyrics.isEmpty {
+                    VStack {
+                        Spacer(minLength: 0)
+                        Text("Fetching synchronized lyrics…")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.gray)
+                            .frame(maxWidth: .infinity)
+                        Spacer(minLength: 0)
+                    }
+                } else if model.currentLyrics.isEmpty {
+                    VStack(spacing: 3) {
+                        Spacer(minLength: 0)
+                        HStack(spacing: 6) {
+                            Text("No lyrics found for this track")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.gray)
+                            Button("Retry") {
+                                model.refreshLyrics()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(tint)
+                        }
+                        .frame(maxWidth: .infinity)
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            LazyVStack(spacing: 3) {
+                                ForEach(Array(model.currentLyrics.enumerated()), id: \.offset) { idx, line in
+                                    let isCurrent = activeIdx == idx
+                                    Button {
+                                        if line.isSynced && model.canSeek {
+                                            model.seek(to: line.time)
+                                        }
+                                    } label: {
+                                        Text(line.text)
+                                            .font(.system(size: isCurrent ? 11 : 9.5, weight: isCurrent ? .bold : .medium))
+                                            .foregroundStyle(isCurrent ? tint : (activeIdx == nil ? .white.opacity(0.88) : .gray.opacity(0.65)))
+                                            .multilineTextAlignment(.leading)
+                                            .lineLimit(2)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.vertical, 1)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(line.isSynced && model.canSeek ? "Jump to \(PlaybackTiming.clock(line.time))" : line.text)
+                                    .id(idx)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .onAppear {
+                            if let activeIdx {
+                                proxy.scrollTo(activeIdx, anchor: .center)
+                            }
+                        }
+                        .onChange(of: activeIdx) { _, newIdx in
+                            if let newIdx {
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    proxy.scrollTo(newIdx, anchor: .center)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
