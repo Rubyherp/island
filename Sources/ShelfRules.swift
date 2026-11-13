@@ -10,8 +10,25 @@ enum ShelfRules {
     ///
     /// A URL that is not on disk yet has no identity, so its standardised path
     /// stands in: two drops of the same missing file still collapse.
+    /// Converts file-reference URLs (`file:///.file/id=...`) into canonical POSIX file-path URLs.
+    static func canonicalFileURL(_ url: URL) -> URL {
+        ((url as NSURL).filePathURL ?? url).standardizedFileURL
+    }
+
+    /// True when a dragged file lives in a temporary staging folder that macOS or another app may purge.
+    static func isEphemeralPath(_ path: String) -> Bool {
+        let lower = path.lowercased()
+        return lower.hasPrefix("/var/folders/")
+            || lower.hasPrefix("/private/var/folders/")
+            || lower.hasPrefix("/tmp/")
+            || lower.hasPrefix("/private/tmp/")
+            || lower.contains("/temporaryitems/")
+            || lower.contains("/nsird_")
+            || lower.contains("/clipboard-images/")
+    }
+
     static func identity(of url: URL) -> String {
-        let standardized = url.standardizedFileURL
+        let standardized = canonicalFileURL(url)
         if let identifier = try? standardized.resourceValues(forKeys: [.fileResourceIdentifierKey])
             .fileResourceIdentifier {
             return "id:\(String(describing: identifier))"
@@ -26,10 +43,11 @@ enum ShelfRules {
         var seen = Set(existing.map(identity(of:)))
         var result = existing
         for url in incoming where url.isFileURL {
-            let key = identity(of: url)
+            let canonical = canonicalFileURL(url)
+            let key = identity(of: canonical)
             guard !seen.contains(key) else { continue }
             seen.insert(key)
-            result.append(url.standardizedFileURL)
+            result.append(canonical)
         }
         return result
     }

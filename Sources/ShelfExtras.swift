@@ -136,11 +136,18 @@ extension IslandState {
         onShelfFocus?()
     }
     func availableSelection() -> [URL] {
-        let result = ShelfRules.available(selectedFiles) {
-            FileManager.default.fileExists(atPath: $0.path)
+        let targets = selectedFiles
+        var available: [URL] = []
+        var missing = 0
+        for url in targets {
+            if let resolved = resolveShelfFile(url) {
+                available.append(resolved)
+            } else {
+                missing += 1
+            }
         }
-        if result.missing > 0 { notice = "Some selected files moved or are unavailable." }
-        return result.available
+        if missing > 0 { setShelfNotice(missing == 1 ? "1 file no longer on disk" : "\(missing) files no longer on disk") }
+        return available
     }
     func previewSelection() {
         if shelfSelection.isEmpty, let first = files.first { shelfSelection = [first]; shelfAnchor = first }
@@ -150,7 +157,10 @@ extension IslandState {
     func removeSelection() {
         let selected = shelfSelection
         files.removeAll { selected.contains($0) }
-        for url in selected { fileIcons.removeValue(forKey: url) }
+        for url in selected {
+            fileIcons.removeValue(forKey: url)
+            shelfBookmarks.removeValue(forKey: url.path)
+        }
         shelfSelection = []; shelfAnchor = nil; saveShelf()
     }
     var shelfSummaryText: String {
@@ -163,22 +173,22 @@ extension IslandState {
     }
     func copySelectionToPasteboard() {
         let targets = shelfSelection.isEmpty ? files : selectedFiles
-        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        let available = targets.compactMap { resolveShelfFile($0) }
         guard !available.isEmpty else {
-            notice = "No available files to copy."
+            setShelfNotice("File no longer on disk")
             return
         }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects(available as [NSURL])
         feedback(.control)
-        notice = "Copied \(available.count) file\(available.count == 1 ? "" : "s")"
+        setShelfNotice("Copied \(available.count) file\(available.count == 1 ? "" : "s")")
     }
     func copySelectionPaths() {
         let targets = shelfSelection.isEmpty ? files : selectedFiles
-        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        let available = targets.compactMap { resolveShelfFile($0) }
         guard !available.isEmpty else {
-            notice = "No available paths to copy."
+            setShelfNotice("File no longer on disk")
             return
         }
         let joined = available.map(\.path).joined(separator: "\n")
@@ -186,7 +196,7 @@ extension IslandState {
         pb.clearContents()
         pb.setString(joined, forType: .string)
         feedback(.control)
-        notice = "Copied \(available.count) path\(available.count == 1 ? "" : "s")"
+        setShelfNotice("Copied \(available.count) path\(available.count == 1 ? "" : "s")")
         showGestureHint(notice)
     }
     var canMergeSelectionToPDF: Bool {
@@ -196,13 +206,13 @@ extension IslandState {
     }
     func mergeSelectionToPDF() {
         let targets = shelfSelection.isEmpty ? files : selectedFiles
-        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        let available = targets.compactMap { resolveShelfFile($0) }
         let valid = available.filter { ImageActions.isPDFOrImage($0) }
         guard !valid.isEmpty else {
-            notice = "Select images or PDFs to merge."
+            setShelfNotice("Select images or PDFs")
             return
         }
-        notice = "Building PDF…"
+        setShelfNotice("Building PDF…", duration: 6.0)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let mergedURL = ImageActions.mergeToPDF(valid)
             DispatchQueue.main.async {
@@ -212,23 +222,23 @@ extension IslandState {
                     self.shelfSelection = [mergedURL]
                     self.shelfAnchor = mergedURL
                     self.feedback(.control)
-                    self.notice = "Saved \(mergedURL.lastPathComponent)"
+                    self.setShelfNotice("Saved \(mergedURL.lastPathComponent)")
                     self.showGestureHint(self.notice)
                 } else {
-                    self.notice = "Couldn’t merge to PDF."
+                    self.setShelfNotice("Couldn’t merge PDF")
                 }
             }
         }
     }
     func archiveSelection() {
         let targets = shelfSelection.isEmpty ? files : selectedFiles
-        let available = ShelfRules.available(targets) { FileManager.default.fileExists(atPath: $0.path) }.available
+        let available = targets.compactMap { resolveShelfFile($0) }
         guard !available.isEmpty,
               let destination = ShelfRules.archiveDestination(for: available, exists: { FileManager.default.fileExists(atPath: $0.path) }) else {
-            notice = "Couldn’t prepare archive."
+            setShelfNotice("Couldn’t prepare archive")
             return
         }
-        notice = "Archiving…"
+        setShelfNotice("Archiving…", duration: 6.0)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("island-zip-\(UUID().uuidString)")
             var ok = false
@@ -256,9 +266,9 @@ extension IslandState {
                     self.shelfSelection = [destination]
                     self.shelfAnchor = destination
                     self.feedback(.control)
-                    self.notice = "Saved \(destination.lastPathComponent)"
+                    self.setShelfNotice("Saved \(destination.lastPathComponent)")
                 } else {
-                    self.notice = "Couldn’t create archive."
+                    self.setShelfNotice("Couldn’t create archive")
                 }
             }
         }

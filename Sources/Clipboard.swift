@@ -369,15 +369,26 @@ final class ClipboardStore: ObservableObject {
         return result.label
     }
 
-    /// Materializes a clipboard entry (image, JSON, or text snippet) as a file on disk for the Shelf.
+    /// Materializes a clipboard entry (image, JSON, or text snippet) as a persistent file on disk for the Shelf.
     func exportToFile(_ entry: ClipboardEntry) -> URL? {
+        let folder = fileURL.deletingLastPathComponent().appendingPathComponent("ShelfFiles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
         if let imgURL = imageURL(for: entry), FileManager.default.fileExists(atPath: imgURL.path) {
+            let ext = imgURL.pathExtension.isEmpty ? "png" : imgURL.pathExtension
+            var dest = folder.appendingPathComponent("Clipboard-Image.\(ext)")
+            var counter = 2
+            while FileManager.default.fileExists(atPath: dest.path) {
+                dest = folder.appendingPathComponent("Clipboard-Image-\(counter).\(ext)")
+                counter += 1
+            }
+            if (try? FileManager.default.copyItem(at: imgURL, to: dest)) != nil {
+                return dest
+            }
             return imgURL
         }
         let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let folder = fileURL.deletingLastPathComponent().appendingPathComponent("clipboard-snippets", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let isJSON = ((trimmed.hasPrefix("{") && trimmed.hasSuffix("}")) || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")))
             && (try? JSONSerialization.jsonObject(with: Data(trimmed.utf8))) != nil

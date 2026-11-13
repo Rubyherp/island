@@ -777,11 +777,14 @@ struct IslandView: View {
                             }.disabled(model.player.isEmpty || model.mediaError)
                         }
                     case .queue:
-                        QueueView(model: model, tint: tint)
+                        QueueView(model: model, tint: musicTint)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
                     case .lyrics:
-                        LyricsView(model: model, tint: tint)
+                        LyricsView(model: model, tint: musicTint)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
                     }
                 }
+                .animation(.spring(response: 0.34, dampingFraction: 0.86), value: model.mediaSubmode)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if prefs.visualizerStyle != "Off" {
@@ -914,21 +917,24 @@ struct IslandView: View {
                                         .help("Click to select · Double-click to open · Command-click to add · Shift-click for a range · Space to preview")
                                     if ImageActions.isImage(url) {
                                         iconButton("text.viewfinder", title: "Copy text from image (OCR)") {
-                                            ImageActions.extractTextToClipboard(from: url) { msg in
-                                                model.notice = msg
+                                            let target = model.resolveShelfFile(url) ?? url
+                                            ImageActions.extractTextToClipboard(from: target) { msg in
+                                                model.setShelfNotice(msg)
                                                 model.showGestureHint(msg)
                                             }
                                         }
                                         if url.pathExtension.lowercased() != "png" {
                                             iconButton("photo.badge.arrow.down", title: "Convert \(url.lastPathComponent) to PNG") {
-                                                if let png = ImageActions.convertToPNG(url) {
+                                                let target = model.resolveShelfFile(url) ?? url
+                                                if let png = ImageActions.convertToPNG(target) {
                                                     model.addFiles([png])
                                                     model.showGestureHint("Saved \(png.lastPathComponent)")
                                                 }
                                             }
                                         } else {
                                             iconButton("arrow.down.right.and.arrow.up.left", title: "Create 50% scaled copy of \(url.lastPathComponent)") {
-                                                if let scaled = ImageActions.resizeHalf(url) {
+                                                let target = model.resolveShelfFile(url) ?? url
+                                                if let scaled = ImageActions.resizeHalf(target) {
                                                     model.addFiles([scaled])
                                                     model.showGestureHint("Saved \(scaled.lastPathComponent)")
                                                 }
@@ -936,10 +942,19 @@ struct IslandView: View {
                                         }
                                     }
                                     iconButton("arrow.up.forward.square", title: "Open \(url.lastPathComponent)") { model.openFile(url) }
-                                    iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                    iconButton("magnifyingglass", title: "Reveal \(url.lastPathComponent)") {
+                                        if let target = model.resolveShelfFile(url) {
+                                            NSWorkspace.shared.activateFileViewerSelecting([target])
+                                        } else {
+                                            model.setShelfNotice("File no longer on disk")
+                                        }
+                                    }
                                     iconButton("xmark", title: "Remove \(url.lastPathComponent)") { model.removeFile(url) }
                                 }.padding(4).background(model.shelfSelection.contains(url) ? tint.opacity(0.13) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                                .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                                .onDrag {
+                                    let target = model.resolveShelfFile(url) ?? url
+                                    return NSItemProvider(contentsOf: target) ?? NSItemProvider()
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -947,21 +962,26 @@ struct IslandView: View {
                         .contentShape(Rectangle())
                     }
                     .contentShape(Rectangle())
-                    HStack(spacing: 7) {
+                    HStack(spacing: 5.5) {
                         Text(model.notice.isEmpty ? model.shelfSummaryText : model.notice)
-                            .font(.system(size: 9)).foregroundStyle(.gray).lineLimit(1)
-                        Spacer(minLength: 2)
+                            .font(.system(size: 9, weight: model.notice.isEmpty ? .regular : .medium))
+                            .foregroundStyle(model.notice.isEmpty ? .gray : tint)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
+                            .animation(.easeInOut(duration: 0.18), value: model.notice)
+                        Spacer(minLength: 4)
                         Button("Preview") { model.previewSelection() }.disabled(model.files.isEmpty).help("Space to preview selected files")
                         Button("Copy") { model.copySelectionToPasteboard() }.disabled(model.files.isEmpty).help("Copy files to clipboard (⌘C)")
                         Button("Path") { model.copySelectionPaths() }.disabled(model.files.isEmpty).help("Copy POSIX file path(s) to clipboard")
                         if model.canMergeSelectionToPDF {
-                            Button("Merge PDF") { model.mergeSelectionToPDF() }.foregroundStyle(tint).help("Combine selected images and PDFs into a single PDF")
+                            Button("PDF") { model.mergeSelectionToPDF() }.foregroundStyle(tint).help("Combine selected images and PDFs into a single PDF")
                         }
                         Button("Zip") { model.archiveSelection() }.disabled(model.files.isEmpty).help("Create a .zip archive in Finder")
-                        ShelfAirDropButton(model: model).frame(width: 73, height: 22)
+                        ShelfAirDropButton(model: model).frame(width: 66, height: 22)
                         Button("Remove") { model.removeSelection() }.disabled(model.shelfSelection.isEmpty)
                         Button("Add") { model.chooseFiles() }.foregroundStyle(tint)
-                    }.buttonStyle(.plain).font(.system(size: 10))
+                    }.buttonStyle(.plain).font(.system(size: 9.5, weight: .medium))
                 }
             }
             if model.dropTarget || model.airDropTarget {
