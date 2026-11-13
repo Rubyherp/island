@@ -183,7 +183,7 @@ extension IslandView {
         }.frame(height: 46)
     }
     var musicPeek: some View {
-        TimelineView(.periodic(from: .now, by: 0.4)) { context in
+        TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let pos = model.playback.position(at: context.date, playing: model.playing)
             let activeLyric: String? = {
                 guard let idx = model.activeLyricIndex(position: pos),
@@ -204,26 +204,41 @@ extension IslandView {
                         }
                     }
                     .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
-                    if let lyric = activeLyric {
-                        Button {
-                            model.mediaSubmode = .lyrics
-                            model.openTab(IslandTab.music.rawValue)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "quote.bubble.fill")
-                                    .font(.system(size: 8.5))
-                                    .foregroundStyle(musicTint)
-                                Text(lyric)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(musicTint)
-                                    .lineLimit(1)
+                    ZStack(alignment: .leading) {
+                        if let lyric = activeLyric {
+                            Button {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                    model.mediaSubmode = .lyrics
+                                }
+                                model.openTab(IslandTab.music.rawValue)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "quote.bubble.fill")
+                                        .font(.system(size: 8.5))
+                                        .foregroundStyle(musicTint)
+                                    Text(lyric)
+                                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                                        .foregroundStyle(musicTint)
+                                        .lineLimit(1)
+                                }
                             }
+                            .buttonStyle(.plain)
+                            .help("Open live synchronized lyrics")
+                            .id(lyric)
+                            .transition(
+                                .asymmetric(
+                                    insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .leading)),
+                                    removal: .move(edge: .top).combined(with: .opacity)
+                                )
+                            )
+                        } else {
+                            Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
+                                .transition(.opacity)
                         }
-                        .buttonStyle(.plain)
-                        .help("Open live synchronized lyrics")
-                    } else {
-                        Text(model.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
                     }
+                    .frame(height: 14, alignment: .leading)
+                    .clipped()
+                    .animation(.spring(response: 0.42, dampingFraction: 0.85), value: activeLyric)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 favoriteButton
                 iconButton("arrow.up.left.and.arrow.down.right", title: "Open full panel", color: tint) { model.onExpand?() }

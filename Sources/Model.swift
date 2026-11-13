@@ -452,6 +452,8 @@ final class IslandState: ObservableObject {
     @Published var files: [URL] = []
     @Published var shelfSelection = Set<URL>()
     var shelfAnchor: URL?
+    var shelfBookmarks: [String: Data] = [:]
+    var noticeWork: DispatchWorkItem?
     var onShelfPreview: (([URL]) -> Void)?
     /// One image from the clipboard history, opened in the same preview window the
     /// Shelf and Downloads use. Kept apart from `onShelfPreview` so the window title
@@ -649,6 +651,9 @@ final class IslandState: ObservableObject {
         pinnedFocusReminderID = prefs.store.string(forKey: "pinnedFocusReminderID")
         if let data = prefs.store.data(forKey: "focusSession"), let saved = try? JSONDecoder().decode(FocusSession.self, from: data) { session = saved; _ = session.tick(now: Date()) }
         else { session.reset(minutes: prefs.focusMinutes) }
+        if let savedBookmarks = prefs.store.dictionary(forKey: "shelfBookmarks") as? [String: Data] {
+            shelfBookmarks = savedBookmarks
+        }
         if prefs.rememberFiles { files = ShelfRules.urls(from: prefs.store.stringArray(forKey: "shelf") ?? []) }
         refreshBattery(); refreshVolume()
         powerSource = IOPSNotificationCreateRunLoopSource({ context in
@@ -1324,21 +1329,160 @@ final class IslandState: ObservableObject {
         gestureHintWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
+    func setShelfNotice(_ text: String, duration: TimeInterval = 2.6) {
+        noticeWork?.cancel()
+        notice = text
+        guard !text.isEmpty else { return }
+        let work = DispatchWorkItem { [weak self] in
+            if self?.notice == text { self?.notice = "" }
+        }
+        noticeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+    }
+    private static var shelfStorageFolder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let folder = base.appendingPathComponent("Island/ShelfFiles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+    private func materializeIfEphemeral(_ rawURL: URL) -> URL {
+        let canonical = ShelfRules.canonicalFileURL(rawURL)
+        guard ShelfRules.isEphemeralPath(canonical.path),
+              FileManager.default.fileExists(atPath: canonical.path) else {
+            return canonical
+        }
+        let folder = Self.shelfStorageFolder
+        let name = canonical.lastPathComponent.isEmpty ? "Item" : canonical.lastPathComponent
+        let stem = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var dest = folder.appendingPathComponent(name)
+        var counter = 2
+        while FileManager.default.fileExists(atPath: dest.path) {
+            let numbered = ext.isEmpty ? "\(stem) \(counter)" : "\(stem) \(counter).\(ext)"
+            dest = folder.appendingPathComponent(numbered)
+            counter += 1
+        }
+        if (try? FileManager.default.copyItem(at: canonical, to: dest)) != nil {
+            return dest.standardizedFileURL
+        }
+        return canonical
+    }
+    @discardableResult
+    func resolveShelfFile(_ url: URL) -> URL? {
+        let canonical = ShelfRules.canonicalFileURL(url)
+        if FileManager.default.fileExists(atPath: canonical.path) {
+            if canonical != url { replaceShelfURL(old: url, new: canonical) }
+            if let bm = try? canonical.bookmarkData(options: [.minimalBookmark]) {
+                shelfBookmarks[canonical.path] = bm
+            }
+            return canonical
+        }
+        // 1. Try resolving saved bookmark if the file was moved or renamed in Finder
+        if let bmData = shelfBookmarks[url.path] ?? shelfBookmarks[canonical.path] {
+            var stale = false
+            if let resolved = try? URL(resolvingBookmarkData: bmData,
+                                       options: [.withoutUI, .withoutMounting],
+                                       relativeTo: nil,
+                                       bookmarkDataIsStale: &stale) {
+                let resolvedCanonical = ShelfRules.canonicalFileURL(resolved)
+                if !resolvedCanonical.path.contains("/.Trash/") && FileManager.default.fileExists(atPath: resolvedCanonical.path) {
+                    replaceShelfURL(old: url, new: resolvedCanonical)
+                    return resolvedCanonical
+                }
+            }
+        }
+        // 2. Fallback for screenshots dragged from the macOS floating HUD before macOS moved them to ~/Screenshots or ~/Desktop
+        let fileName = canonical.lastPathComponent
+        if !fileName.isEmpty {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let candidateDirs = [
+                ScreenshotRules.folder(),
+                Self.shelfStorageFolder,
+                home.appendingPathComponent("Desktop", isDirectory: true),
+                home.appendingPathComponent("Downloads", isDirectory: true)
+            ]
+            for dir in candidateDirs {
+                let candidate = dir.appendingPathComponent(fileName).standardizedFileURL
+                if FileManager.default.fileExists(atPath: candidate.path) {
+                    replaceShelfURL(old: url, new: candidate)
+                    return candidate
+                }
+            }
+        }
+        return nil
+    }
+    private func replaceShelfURL(old: URL, new: URL) {
+        if let idx = files.firstIndex(of: old) {
+            if files.contains(new) && files[idx] != new {
+                files.remove(at: idx)
+            } else {
+                files[idx] = new
+            }
+        }
+        if shelfSelection.contains(old) {
+            shelfSelection.remove(old)
+            shelfSelection.insert(new)
+        }
+        if shelfAnchor == old { shelfAnchor = new }
+        if let icon = fileIcons.removeValue(forKey: old) { fileIcons[new] = icon }
+        shelfBookmarks.removeValue(forKey: old.path)
+        if let bm = try? new.bookmarkData(options: [.minimalBookmark]) {
+            shelfBookmarks[new.path] = bm
+        }
+        saveShelf()
+    }
     func saveShelf() {
         prefs.store.set(prefs.rememberFiles ? ShelfRules.paths(for: files) : [], forKey: "shelf")
+        if prefs.rememberFiles {
+            let validPaths = Set(files.map(\.path))
+            shelfBookmarks = shelfBookmarks.filter { validPaths.contains($0.key) }
+            prefs.store.set(shelfBookmarks, forKey: "shelfBookmarks")
+        } else {
+            prefs.store.removeObject(forKey: "shelfBookmarks")
+        }
     }
     func addFiles(_ urls: [URL]) {
-        let added = ShelfRules.adding(urls, to: files)
+        let prepared = urls.map { materializeIfEphemeral($0) }
+        for url in prepared {
+            if let bm = try? url.bookmarkData(options: [.minimalBookmark]) {
+                shelfBookmarks[url.path] = bm
+            }
+        }
+        let added = ShelfRules.adding(prepared, to: files)
         if added != files { files = added }
-        notice = ""; saveShelf()
+        setShelfNotice("")
+        saveShelf()
     }
-    func removeFile(_ url: URL) { shelfSelection.remove(url); if shelfAnchor == url { shelfAnchor = nil }; files.removeAll { $0 == url }; fileIcons.removeValue(forKey: url); saveShelf() }
-    func clearFiles() { shelfSelection = []; shelfAnchor = nil; files.removeAll(); fileIcons.removeAll(); saveShelf() }
+    func removeFile(_ url: URL) {
+        shelfSelection.remove(url)
+        if shelfAnchor == url { shelfAnchor = nil }
+        files.removeAll { $0 == url }
+        fileIcons.removeValue(forKey: url)
+        shelfBookmarks.removeValue(forKey: url.path)
+        saveShelf()
+    }
+    func clearFiles() {
+        shelfSelection = []
+        shelfAnchor = nil
+        files.removeAll()
+        fileIcons.removeAll()
+        shelfBookmarks.removeAll()
+        saveShelf()
+    }
     func icon(_ url: URL) -> NSImage {
         if let icon = fileIcons[url] { return icon }
         let icon = NSWorkspace.shared.icon(forFile: url.path); fileIcons[url] = icon; return icon
     }
-    func openFile(_ url: URL) { if !NSWorkspace.shared.open(url) { notice = "This file moved or is no longer available." } }
+    func openFile(_ url: URL) {
+        guard let resolved = resolveShelfFile(url) else {
+            setShelfNotice("File no longer on disk")
+            return
+        }
+        if !NSWorkspace.shared.open(resolved) {
+            NSWorkspace.shared.activateFileViewerSelecting([resolved])
+        }
+    }
     func chooseFiles() {
         interacting = true
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true

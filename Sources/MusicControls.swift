@@ -187,12 +187,14 @@ extension IslandState {
     }
 
     func toggleMediaSubmode(_ submode: MediaSubmode) {
-        if mediaSubmode == submode {
-            mediaSubmode = .standard
-        } else {
-            mediaSubmode = submode
-            if submode == .queue { refreshQueue() }
-            if submode == .lyrics { refreshLyrics() }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            if mediaSubmode == submode {
+                mediaSubmode = .standard
+            } else {
+                mediaSubmode = submode
+                if submode == .queue { refreshQueue() }
+                if submode == .lyrics { refreshLyrics() }
+            }
         }
         feedback(.control)
     }
@@ -202,13 +204,26 @@ extension IslandState {
               currentLyrics.contains(where: \.isSynced) else { return nil }
         var active: Int?
         for (idx, line) in currentLyrics.enumerated() {
-            if line.time <= position + 0.25 {
+            if line.time <= position + 0.18 {
                 active = idx
             } else {
                 break
             }
         }
         return active ?? 0
+    }
+
+    func lyricLineProgress(index: Int, position: Double) -> Double {
+        guard currentLyrics.indices.contains(index),
+              currentLyrics[index].isSynced else { return 0 }
+        let start = currentLyrics[index].time
+        let end: Double
+        if index + 1 < currentLyrics.count {
+            end = max(start + 0.4, currentLyrics[index + 1].time)
+        } else {
+            end = max(start + 3.0, playback.duration > start ? playback.duration : start + 4.0)
+        }
+        return min(1.0, max(0.0, (position - start) / (end - start)))
     }
 
     func playQueueTrack(_ track: MediaQueueTrack) {
@@ -547,9 +562,10 @@ struct QueueView: View {
 struct LyricsView: View {
     @ObservedObject var model: IslandState
     let tint: Color
+    @State private var hoveredIdx: Int?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.35)) { context in
+        TimelineView(.periodic(from: .now, by: 0.08)) { context in
             let pos = model.playback.position(at: context.date, playing: model.playing)
             let activeIdx = model.activeLyricIndex(position: pos)
             VStack(alignment: .leading, spacing: 2) {
@@ -577,7 +593,9 @@ struct LyricsView: View {
                     .help("Play or pause")
 
                     Button {
-                        model.mediaSubmode = .standard
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            model.mediaSubmode = .standard
+                        }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 10.5))
@@ -597,6 +615,7 @@ struct LyricsView: View {
                             .frame(maxWidth: .infinity)
                         Spacer(minLength: 0)
                     }
+                    .transition(.opacity)
                 } else if model.currentLyrics.isEmpty {
                     VStack(spacing: 3) {
                         Spacer(minLength: 0)
@@ -614,42 +633,111 @@ struct LyricsView: View {
                         .frame(maxWidth: .infinity)
                         Spacer(minLength: 0)
                     }
+                    .transition(.opacity)
                 } else {
                     ScrollViewReader { proxy in
-                        ScrollView(showsIndicators: false) {
-                            LazyVStack(spacing: 3) {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 ForEach(Array(model.currentLyrics.enumerated()), id: \.offset) { idx, line in
                                     let isCurrent = activeIdx == idx
+                                    let distance = activeIdx.map { abs(idx - $0) } ?? 0
+                                    let isPast = activeIdx.map { idx < $0 } ?? false
+                                    let isHovered = hoveredIdx == idx
+                                    let lineProgress = isCurrent ? model.lyricLineProgress(index: idx, position: pos) : (isPast ? 1.0 : 0.0)
                                     Button {
                                         if line.isSynced && model.canSeek {
+                                            model.feedback(.control)
                                             model.seek(to: line.time)
                                         }
                                     } label: {
-                                        Text(line.text)
-                                            .font(.system(size: isCurrent ? 11 : 9.5, weight: isCurrent ? .bold : .medium))
-                                            .foregroundStyle(isCurrent ? tint : (activeIdx == nil ? .white.opacity(0.88) : .gray.opacity(0.65)))
-                                            .multilineTextAlignment(.leading)
-                                            .lineLimit(2)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.vertical, 1)
-                                            .contentShape(Rectangle())
+                                        HStack(alignment: .center, spacing: 6) {
+                                            if line.isSynced {
+                                                GeometryReader { barGeo in
+                                                    ZStack(alignment: .top) {
+                                                        Capsule()
+                                                            .fill(Color.white.opacity(isCurrent ? 0.16 : 0.05))
+                                                        if isCurrent {
+                                                            Capsule()
+                                                                .fill(tint)
+                                                                .frame(height: max(3, barGeo.size.height * lineProgress))
+                                                        }
+                                                    }
+                                                }
+                                                .frame(width: isCurrent ? 2.5 : 1.5, height: isCurrent ? 12 : 8)
+                                                .opacity(isCurrent ? 1.0 : (isHovered ? 0.6 : 0.0))
+                                            }
+
+                                            Text(line.text)
+                                                .font(.system(size: 10.5, weight: isCurrent ? .bold : .semibold, design: .rounded))
+                                                .foregroundStyle(
+                                                    isCurrent
+                                                        ? Color.white
+                                                        : (activeIdx == nil
+                                                            ? Color.white.opacity(0.86)
+                                                            : (isHovered
+                                                                ? Color.white.opacity(0.78)
+                                                                : Color.white.opacity(distance == 1 ? 0.46 : (distance == 2 ? 0.25 : 0.15))))
+                                                )
+                                                .shadow(color: isCurrent ? tint.opacity(0.45) : .clear, radius: 5, x: 0, y: 0)
+                                                .multilineTextAlignment(.leading)
+                                                .lineLimit(2)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 2)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6)
+                                                .fill(isCurrent ? tint.opacity(0.11) : (isHovered ? Color.white.opacity(0.05) : Color.clear))
+                                        )
+                                        .scaleEffect(isCurrent || activeIdx == nil ? 1.0 : (distance == 1 ? 0.95 : 0.91), anchor: .leading)
+                                        .blur(radius: isCurrent || activeIdx == nil || isHovered ? 0 : (distance == 1 ? 0.3 : 0.65))
+                                        .offset(x: isCurrent ? 1.5 : 0)
+                                        .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
+                                    .onHover { inside in
+                                        if inside { hoveredIdx = idx }
+                                        else if hoveredIdx == idx { hoveredIdx = nil }
+                                    }
                                     .help(line.isSynced && model.canSeek ? "Jump to \(PlaybackTiming.clock(line.time))" : line.text)
                                     .id(idx)
                                 }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 16)
+                            .animation(.spring(response: 0.44, dampingFraction: 0.85), value: activeIdx)
                         }
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.0),
+                                    .init(color: .black, location: 0.14),
+                                    .init(color: .black, location: 0.86),
+                                    .init(color: .clear, location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                         .onAppear {
                             if let activeIdx {
-                                proxy.scrollTo(activeIdx, anchor: .center)
+                                DispatchQueue.main.async {
+                                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                                        proxy.scrollTo(activeIdx, anchor: .center)
+                                    }
+                                }
                             }
                         }
                         .onChange(of: activeIdx) { _, newIdx in
                             if let newIdx {
-                                withAnimation(.easeInOut(duration: 0.22)) {
+                                withAnimation(.spring(response: 0.46, dampingFraction: 0.85)) {
                                     proxy.scrollTo(newIdx, anchor: .center)
+                                }
+                            }
+                        }
+                        .onChange(of: model.currentLyrics.count) { _, _ in
+                            if let activeIdx {
+                                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                                    proxy.scrollTo(activeIdx, anchor: .center)
                                 }
                             }
                         }
