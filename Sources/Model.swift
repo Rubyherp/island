@@ -883,6 +883,222 @@ final class IslandState: ObservableObject {
             prefs.store.removeObject(forKey: "pinnedFocusReminderID")
         }
     }
+    func startFocusOnReminder(_ reminder: ReminderSnapshot) {
+        feedback(.control)
+        pinnedFocusReminderID = reminder.id
+        prefs.store.set(reminder.id, forKey: "pinnedFocusReminderID")
+        if session.isBreak || session.remaining == 0 {
+            session.reset(minutes: prefs.focusMinutes, isBreak: false)
+        }
+        if !session.running {
+            session.toggle(now: Date())
+        }
+        focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
+        persistTimer()
+        selectTab(IslandTab.focus.rawValue)
+        showGestureHint("Focusing on “\(reminder.displayTitle)”")
+    }
+    func extractArchive(_ url: URL) {
+        guard DownloadRules.isArchive(url), FileManager.default.fileExists(atPath: url.path) else {
+            showGestureHint("Archive no longer on disk")
+            return
+        }
+        feedback(.control)
+        let folder = url.deletingLastPathComponent()
+        let rawName = url.lastPathComponent
+        let lower = rawName.lowercased()
+        var stem = url.deletingPathExtension().lastPathComponent
+        if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tar.bz2") || lower.hasSuffix(".tar.xz") {
+            stem = (stem as NSString).deletingPathExtension
+        }
+        var dest = folder.appendingPathComponent(stem, isDirectory: true)
+        var counter = 2
+        while FileManager.default.fileExists(atPath: dest.path) {
+            dest = folder.appendingPathComponent("\(stem) \(counter)", isDirectory: true)
+            counter += 1
+        }
+        let isZip = lower.hasSuffix(".zip")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+                let proc = Process()
+                if isZip {
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                    proc.arguments = ["-x", "-k", url.path, dest.path]
+                } else {
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+                    proc.arguments = ["-xf", url.path, "-C", dest.path]
+                }
+                try proc.run()
+                proc.waitUntilExit()
+                let ok = proc.terminationStatus == 0
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if ok {
+                        NSWorkspace.shared.activateFileViewerSelecting([dest])
+                        self.showGestureHint("Extracted \(dest.lastPathComponent)")
+                    } else {
+                        try? FileManager.default.removeItem(at: dest)
+                        self.showGestureHint("Could not extract \(url.lastPathComponent)")
+                    }
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: dest)
+                DispatchQueue.main.async {
+                    self?.showGestureHint("Extraction failed")
+                }
+            }
+        }
+    }
+    func trashCompletedDownload(_ item: CompletedDownload) {
+        feedback(.control)
+        NSWorkspace.shared.recycle([item.url]) { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if error == nil {
+                    self.removeCompletedDownload(item.id)
+                    self.showGestureHint("Moved \(item.name) to Trash")
+                } else {
+                    self.showGestureHint("Could not move \(item.name) to Trash")
+                }
+            }
+        }
+    }
+    private func resolveRunningApplications(for app: AppResourceUsage) -> [NSRunningApplication] {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let candidates = NSWorkspace.shared.runningApplications.filter { running in
+            guard running.processIdentifier != myPID, !running.isTerminated else { return false }
+            if app.pid > 0 && running.processIdentifier == app.pid { return true }
+            if let loc = running.localizedName, loc.caseInsensitiveCompare(app.name) == .orderedSame { return true }
+            if let bundleName = running.bundleURL?.deletingPathExtension().lastPathComponent,
+               bundleName.caseInsensitiveCompare(app.name) == .orderedSame { return true }
+            if let execName = running.executableURL?.lastPathComponent,
+               execName.caseInsensitiveCompare(app.name) == .orderedSame { return true }
+            return false
+        }
+        return candidates.sorted { a, b in
+            func rank(_ policy: NSApplication.ActivationPolicy) -> Int {
+                switch policy {
+                case .regular: return 0
+                case .accessory: return 1
+                case .prohibited: return 2
+                @unknown default: return 3
+                }
+            }
+            let ra = rank(a.activationPolicy)
+            let rb = rank(b.activationPolicy)
+            if ra != rb { return ra < rb }
+            return a.processIdentifier < b.processIdentifier
+        }
+    }
+    private func resolveRunningApplication(for app: AppResourceUsage) -> NSRunningApplication? {
+        resolveRunningApplications(for: app).first
+    }
+    func openActivityMonitor() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        } else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
+        }
+    }
+    func activateProcess(_ app: AppResourceUsage) {
+        feedback(.control)
+        if let running = resolveRunningApplication(for: app) {
+            running.activate()
+            showGestureHint("Activated \(app.name)")
+        } else {
+            openActivityMonitor()
+        }
+    }
+    func revealProcess(_ app: AppResourceUsage) {
+        feedback(.control)
+        if let running = resolveRunningApplication(for: app), let bundleURL = running.bundleURL {
+            NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
+        } else if app.pid > 0 {
+            var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            if proc_pidpath(app.pid, &pathBuf, UInt32(MAXPATHLEN)) > 0 {
+                let path = String(cString: pathBuf)
+                if let range = path.range(of: ".app/") {
+                    let bundlePath = String(path[..<range.upperBound].dropLast())
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bundlePath)])
+                    return
+                }
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                return
+            }
+            openActivityMonitor()
+        } else {
+            openActivityMonitor()
+        }
+    }
+    func quitProcess(_ app: AppResourceUsage, force: Bool = false) {
+        feedback(.control)
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let protectedNames: Set<String> = ["island", "windowserver", "loginwindow", "launchd", "kernel_task"]
+        if protectedNames.contains(app.name.lowercased()) || app.pid == myPID {
+            showGestureHint("Cannot quit \(app.name)")
+            return
+        }
+
+        let runningApps = resolveRunningApplications(for: app)
+        var targetPIDs: [pid_t] = SystemTelemetry.pids(forAppName: app.name)
+        if app.pid > 0 && !targetPIDs.contains(app.pid) {
+            targetPIDs.insert(app.pid, at: 0)
+        }
+        for r in runningApps where r.processIdentifier > 0 && !targetPIDs.contains(r.processIdentifier) {
+            targetPIDs.insert(r.processIdentifier, at: 0)
+        }
+        targetPIDs.removeAll { $0 <= 1 || $0 == myPID }
+
+        var signalled = false
+        if force {
+            for r in runningApps {
+                if r.forceTerminate() { signalled = true }
+            }
+            for pid in targetPIDs {
+                if Darwin.kill(pid, SIGKILL) == 0 { signalled = true }
+            }
+        } else {
+            let primaryApps = runningApps.filter { $0.activationPolicy == .regular }
+            let appsToQuit = primaryApps.isEmpty ? runningApps : primaryApps
+            for r in appsToQuit {
+                if r.terminate() { signalled = true }
+            }
+            if !signalled {
+                for pid in targetPIDs {
+                    if Darwin.kill(pid, SIGTERM) == 0 { signalled = true }
+                }
+            }
+        }
+
+        if signalled {
+            if force {
+                telemetry.removeTerminatedApp(named: app.name)
+                syncTelemetryFields()
+            }
+            showGestureHint("\(force ? "Force quit" : "Quit") \(app.name)")
+        } else {
+            showGestureHint("Could not \(force ? "force quit" : "quit") \(app.name)")
+        }
+
+        for delay in [0.25, 0.85] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.telemetry.refreshCPU(forceAppSample: true)
+                self.syncTelemetryFields()
+            }
+        }
+    }
+    func copyDiagnostic(_ text: String, label: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        feedback(.control)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(trimmed, forType: .string)
+        if clipboard.recording { clipboard.record(trimmed) }
+        showGestureHint(label)
+    }
     func focusActiveTabInput() {
         searchFocusRevision &+= 1
         onTextInputFocus?()

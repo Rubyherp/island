@@ -215,7 +215,8 @@ final class ReminderStore: ObservableObject {
             hasTime: components?.hour != nil || components?.minute != nil,
             listName: reminder.calendar?.title ?? "",
             listID: reminder.calendar?.calendarIdentifier ?? "",
-            completed: reminder.isCompleted)
+            completed: reminder.isCompleted,
+            priority: reminder.priority)
     }
 }
 
@@ -239,25 +240,44 @@ struct RemindersTabView: View {
     var onSnooze: ((ReminderSnapshot, ReminderPlanner.Snooze?) -> Void)? = nil
     var onHold: ((Bool) -> Void)? = nil
     var onAdd: ((String, DateComponents?, ReminderPlanner.Repeat?) -> Bool)? = nil
+    var activeFocusTaskID: String? = nil
+    var onStartFocus: ((ReminderSnapshot) -> Void)? = nil
     var onFocusInput: (() -> Void)? = nil
     var focusRevision: Int = 0
 
     @State private var draftTitle = ""
     @State private var undoTarget: UndoPill?
     @State private var undoToken = 0
+    @State private var filter: ReminderPlanner.Filter = .all
     @FocusState private var inputFocused: Bool
 
     var body: some View {
         VStack(spacing: 5) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     let overdue = ReminderPlanner.overdueCount(reminders, now: context.date)
-                    Text(ReminderPlanner.headerLabel(reminders, now: context.date))
-                        .font(.system(size: 8, weight: .semibold)).tracking(1.8)
-                        .foregroundStyle(overdue > 0 ? .orange : .gray)
+                    let dueCount = ReminderPlanner.todayCount(reminders, now: context.date) + overdue
+                    let lists = ReminderPlanner.availableLists(reminders, limit: 2)
+                    HStack(spacing: 5) {
+                        Text(ReminderPlanner.headerLabel(reminders, now: context.date))
+                            .font(.system(size: 8, weight: .semibold)).tracking(1.6)
+                            .foregroundStyle(overdue > 0 ? .orange : .gray)
+                            .fixedSize()
+                        if undoTarget == nil, access == .granted, reminders.count > 1, (dueCount > 0 || !lists.isEmpty) {
+                            filterPill(title: "All", active: filter == .all) { filter = .all }
+                            if dueCount > 0 || filter == .due {
+                                filterPill(title: "Due (\(dueCount))", active: filter == .due) { filter = .due }
+                            }
+                            ForEach(lists, id: \.self) { listName in
+                                filterPill(title: listName, active: filter == .list(listName)) {
+                                    filter = filter == .list(listName) ? .all : .list(listName)
+                                }
+                            }
+                        }
+                    }
                 }
                 if let undoTarget { undoPill(undoTarget) }
-                Spacer()
+                Spacer(minLength: 2)
                 if reminders.count > 3 {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
@@ -269,7 +289,7 @@ struct RemindersTabView: View {
                     HStack(spacing: 3) {
                         Text("Open Reminders")
                         Image(systemName: "arrow.up.right").font(.system(size: 7))
-                    }.font(.system(size: 9, weight: .medium)).foregroundStyle(tint)
+                    }.font(.system(size: 9, weight: .medium)).foregroundStyle(tint).fixedSize()
                 }.buttonStyle(.plain).help("Open Reminders").accessibilityLabel("Open Reminders")
             }.frame(height: 14)
 
@@ -292,6 +312,21 @@ struct RemindersTabView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func filterPill(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 7.5, weight: active ? .bold : .medium))
+                .foregroundStyle(active ? .black : .gray)
+                .lineLimit(1)
+                .frame(maxWidth: 72)
+                .padding(.horizontal, 5)
+                .frame(height: 13)
+                .background(active ? tint : Color.white.opacity(0.06), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var quickAddBar: some View {
@@ -394,21 +429,37 @@ struct RemindersTabView: View {
                        error.isEmpty ? "Nothing incomplete right now." : error)
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 3) {
-                        ForEach(ReminderPlanner.upcoming(reminders, now: context.date, limit: reminders.count)) { reminder in
-                            ReminderRow(reminder: reminder, now: context.date, tint: tint,
-                                        onOpen: onOpenReminders, onComplete: complete,
-                                        onSnooze: onSnooze, onHold: onHold)
-                        }
+                let filtered = ReminderPlanner.filtered(reminders, by: filter, now: context.date)
+                let visible = ReminderPlanner.upcoming(filtered, now: context.date, limit: max(1, filtered.count))
+                if visible.isEmpty {
+                    VStack(spacing: 4) {
+                        Text("No matching tasks.")
+                            .font(.system(size: 11, weight: .medium))
+                        Button("Show All Tasks") { filter = .all }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(tint)
                     }
-                    .padding(.trailing, 2)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.white.opacity(0.001))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 3) {
+                            ForEach(visible) { reminder in
+                                ReminderRow(reminder: reminder, now: context.date, tint: tint,
+                                            isFocusedTask: activeFocusTaskID == reminder.id,
+                                            onOpen: onOpenReminders, onComplete: complete,
+                                            onStartFocus: onStartFocus,
+                                            onSnooze: onSnooze, onHold: onHold)
+                            }
+                        }
+                        .padding(.trailing, 2)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.white.opacity(0.001))
+                        .contentShape(Rectangle())
+                    }
                     .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .contentShape(Rectangle())
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -440,8 +491,10 @@ struct ReminderRow: View {
     let reminder: ReminderSnapshot
     let now: Date
     let tint: Color
+    var isFocusedTask: Bool = false
     let onOpen: () -> Void
     let onComplete: (ReminderSnapshot) -> Void
+    var onStartFocus: ((ReminderSnapshot) -> Void)? = nil
     var onSnooze: ((ReminderSnapshot, ReminderPlanner.Snooze?) -> Void)? = nil
     var onHold: ((Bool) -> Void)? = nil
 
@@ -457,7 +510,14 @@ struct ReminderRow: View {
             Button(action: onOpen) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(reminder.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        HStack(spacing: 4) {
+                            if let badge = reminder.priorityBadge {
+                                Text(badge)
+                                    .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                                    .foregroundStyle(reminder.isHighPriority ? .orange : tint)
+                            }
+                            Text(reminder.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        }
                         HStack(spacing: 5) {
                             Text(ReminderPlanner.dueLabel(for: reminder, now: now))
                                 .foregroundStyle(ReminderPlanner.dueLabel(for: reminder, now: now) == "Overdue" ? .orange : .gray)
@@ -474,6 +534,21 @@ struct ReminderRow: View {
                 .help("Open \(reminder.displayTitle) in Reminders")
                 .accessibilityLabel("\(reminder.displayTitle), \(ReminderPlanner.dueLabel(for: reminder, now: now))")
 
+            if let onStartFocus {
+                Button {
+                    onStartFocus(reminder)
+                } label: {
+                    Image(systemName: isFocusedTask ? "timer.circle.fill" : "timer")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(isFocusedTask ? tint : .gray)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isFocusedTask ? "Active Focus task · Click to open Focus timer" : "Start Focus session on “\(reminder.displayTitle)”")
+                .accessibilityLabel("Start Focus on \(reminder.displayTitle)")
+            }
+
             if let onSnooze {
                 ReminderSnoozeButton(reminder: reminder, now: now,
                                      onPick: { onSnooze(reminder, $0) },
@@ -482,7 +557,19 @@ struct ReminderRow: View {
             }
         }
         .padding(.horizontal, 7).frame(height: 27)
-        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+        .background(isFocusedTask ? tint.opacity(0.11) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+        .contextMenu {
+            if let onStartFocus {
+                Button("Start Focus Session") { onStartFocus(reminder) }
+            }
+            Button("Mark Complete") { onComplete(reminder) }
+            Button("Copy Title") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(reminder.displayTitle, forType: .string)
+            }
+            Divider()
+            Button("Open in Reminders") { onOpen() }
+        }
     }
 }
 

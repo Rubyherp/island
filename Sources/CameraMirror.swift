@@ -348,35 +348,13 @@ final class CameraMirrorManager: NSObject, ObservableObject, AVCaptureAudioDataO
         }
     }
 
-    func extractTextFromLiveFrame(completion: @escaping (String) -> Void) {
+    func extractTextFromLiveFrame(onText: ((String) -> Void)? = nil, completion: @escaping (String) -> Void) {
         videoQueue.async { [weak self] in
             guard let self, let cgImage = self.currentCGImage(mirrored: false) else {
                 DispatchQueue.main.async { completion("Camera frame not ready") }
                 return
             }
-            let request = VNRecognizeTextRequest { req, _ in
-                let lines = (req.results as? [VNRecognizedTextObservation])?.compactMap {
-                    $0.topCandidates(1).first?.string
-                } ?? []
-                let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                DispatchQueue.main.async {
-                    guard !text.isEmpty else {
-                        completion("No text found in camera frame")
-                        return
-                    }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
-                    completion("Copied \(lines.count) line\(lines.count == 1 ? "" : "s") from camera")
-                }
-            }
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                DispatchQueue.main.async { completion("OCR failed") }
-            }
+            ImageActions.extractTextToClipboard(from: cgImage, onText: onText, completion: completion)
         }
     }
 }
@@ -687,7 +665,9 @@ struct CameraMirrorView: View {
                     }
 
                     actionButton(icon: "text.viewfinder", title: "OCR Text", primary: false) {
-                        manager.extractTextFromLiveFrame { msg in
+                        manager.extractTextFromLiveFrame(onText: { text in
+                            if model.clipboard.recording { model.clipboard.record(text) }
+                        }) { msg in
                             model.showGestureHint(msg)
                             model.feedback(.control)
                         }

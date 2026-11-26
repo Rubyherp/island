@@ -126,6 +126,8 @@ struct DownloadTests {
         assert(finishedEvents.count == 1 && finishedEvents.first?.name == "Big.iso",
                "onComplete fires once when a watched partial lands on disk")
         assert(DownloadRules.isPartial("Big.iso") == false, "…and none of it is left behind as a partial")
+        assert(DownloadRules.isArchive(URL(fileURLWithPath: "/tmp/Archive.zip")))
+        assert(!DownloadRules.isArchive(URL(fileURLWithPath: "/tmp/Big.iso")))
         // Removing a partial without a finished file on disk is a cancellation, not a completion.
         try? FileManager.default.removeItem(at: package)
         watcher.scanNow()

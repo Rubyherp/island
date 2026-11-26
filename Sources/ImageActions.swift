@@ -97,6 +97,47 @@ enum ImageActions {
         }
     }
 
+    /// Runs macOS Vision `VNRecognizeTextRequest` on a `CGImage` and copies recognized text to the pasteboard.
+    static func extractTextToClipboard(from cgImage: CGImage,
+                                       onText: ((String) -> Void)? = nil,
+                                       completion: @escaping (String) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.automaticallyDetectsLanguage = true
+            do {
+                try handler.perform([request])
+                let lines = (request.results ?? [])
+                    .compactMap { $0.topCandidates(1).first?.string }
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                let joined = lines.joined(separator: "\n")
+                let wordCount = joined.split(whereSeparator: \.isWhitespace).count
+                DispatchQueue.main.async {
+                    if joined.isEmpty {
+                        completion("No text found in frame")
+                    } else {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString(joined, forType: .string)
+                        onText?(joined)
+                        if wordCount > 0 {
+                            completion("Copied \(wordCount) \(wordCount == 1 ? "word" : "words") (OCR)")
+                        } else {
+                            completion("Copied \(lines.count) \(lines.count == 1 ? "line" : "lines") (OCR)")
+                        }
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion("OCR failed")
+                }
+            }
+        }
+    }
+
     /// Converts an image file to PNG alongside the original file and returns the new URL.
     static func convertToPNG(_ url: URL) -> URL? {
         guard let image = NSImage(contentsOf: url),

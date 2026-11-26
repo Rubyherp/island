@@ -98,7 +98,27 @@ extension IslandView {
         return VStack(spacing: 10) {
             switch kind {
             case .watch:
-                WatchPeekView(watcher: model.screenWatcher, tint: tint) {
+                WatchPeekView(
+                    watcher: model.screenWatcher,
+                    tint: tint,
+                    onSnapshot: {
+                        model.screenWatcher.captureSnapshot { fileURL in
+                            if let fileURL {
+                                model.addFiles([fileURL])
+                                model.feedback(.control)
+                                model.showGestureHint("Copied window snapshot & added to Shelf")
+                            }
+                        }
+                    },
+                    onOCR: {
+                        model.screenWatcher.extractTextFromLiveFrame(onText: { text in
+                            if model.clipboard.recording { model.clipboard.record(text) }
+                        }) { msg in
+                            model.feedback(.control)
+                            model.showGestureHint(msg)
+                        }
+                    }
+                ) {
                     model.openTab(IslandTab.screenshots.rawValue)
                 }
             case .download:

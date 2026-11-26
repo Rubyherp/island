@@ -469,6 +469,17 @@ enum DownloadRules {
         let sample = Double(bytes - lastBytes) / seconds
         return previous <= 0 ? sample : previous * 0.7 + sample * 0.3
     }
+
+    static let archiveSuffixes = [".zip", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar"]
+
+    static func isArchiveName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return archiveSuffixes.contains { lower.hasSuffix($0) && lower.count > $0.count }
+    }
+
+    static func isArchive(_ url: URL) -> Bool {
+        isArchiveName(url.lastPathComponent)
+    }
 }
 
 /// How long a freshly shown panel is held before the close rules apply.
@@ -935,9 +946,10 @@ struct ReminderSnapshot: Identifiable, Equatable {
     let listName: String
     let listID: String
     let completed: Bool
+    let priority: Int
 
     init(id: String, title: String, due: Date? = nil, hasTime: Bool = false,
-         listName: String = "", listID: String = "", completed: Bool = false) {
+         listName: String = "", listID: String = "", completed: Bool = false, priority: Int = 0) {
         self.id = id
         self.title = title
         self.due = due
@@ -945,16 +957,45 @@ struct ReminderSnapshot: Identifiable, Equatable {
         self.listName = listName
         self.listID = listID
         self.completed = completed
+        self.priority = priority
     }
 
     var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "Untitled reminder" : trimmed
     }
+
+    /// EventKit uses RFC 5545 priority: 1–4 High, 5 Medium, 6–9 Low, 0 None.
+    var priorityRank: Int {
+        switch priority {
+        case 1...4: return 3
+        case 5: return 2
+        case 6...9: return 1
+        default: return 0
+        }
+    }
+
+    var priorityBadge: String? {
+        switch priority {
+        case 1...4: return "!!!"
+        case 5: return "!!"
+        case 6...9: return "!"
+        default: return nil
+        }
+    }
+
+    var isHighPriority: Bool { (1...4).contains(priority) }
 }
 
 enum ReminderPlanner {
+    enum Filter: Equatable {
+        case all
+        case due
+        case list(String)
+    }
+
     /// Today's tasks lead, then older overdue tasks, then later dated tasks, then undated tasks.
+    /// Within each bucket, higher-priority tasks surface first when due dates match.
     /// Completed tasks never appear.
     static func upcoming(_ reminders: [ReminderSnapshot], now: Date) -> [ReminderSnapshot] {
         upcoming(reminders, now: now, limit: 3)
@@ -966,7 +1007,13 @@ enum ReminderPlanner {
         let start = Calendar.current.startOfDay(for: now)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? now
         func dueSorted(_ values: [ReminderSnapshot]) -> [ReminderSnapshot] {
-            values.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+            values.sorted { a, b in
+                let da = a.due ?? .distantFuture
+                let db = b.due ?? .distantFuture
+                if da != db { return da < db }
+                if a.priorityRank != b.priorityRank { return a.priorityRank > b.priorityRank }
+                return a.displayTitle.localizedStandardCompare(b.displayTitle) == .orderedAscending
+            }
         }
         let today = dueSorted(active.filter { reminder in
             guard let due = reminder.due else { return false }
@@ -980,10 +1027,48 @@ enum ReminderPlanner {
             guard let due = reminder.due else { return false }
             return due >= end
         })
-        let undated = active.filter { $0.due == nil }.sorted {
-            $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+        let undated = active.filter { $0.due == nil }.sorted { a, b in
+            if a.priorityRank != b.priorityRank { return a.priorityRank > b.priorityRank }
+            return a.displayTitle.localizedStandardCompare(b.displayTitle) == .orderedAscending
         }
         return Array((today + overdue + later + undated).prefix(limit))
+    }
+
+    static func availableLists(_ reminders: [ReminderSnapshot], limit: Int = 2) -> [String] {
+        guard limit > 0 else { return [] }
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for item in reminders where !item.completed {
+            let name = item.listName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { continue }
+            if counts[name] == nil { order.append(name) }
+            counts[name, default: 0] += 1
+        }
+        guard order.count >= 2 else { return [] }
+        let sorted = order.sorted { a, b in
+            let ca = counts[a] ?? 0
+            let cb = counts[b] ?? 0
+            if ca != cb { return ca > cb }
+            return (order.firstIndex(of: a) ?? 0) < (order.firstIndex(of: b) ?? 0)
+        }
+        return Array(sorted.prefix(limit))
+    }
+
+    static func filtered(_ reminders: [ReminderSnapshot], by filter: Filter, now: Date, calendar: Calendar = .current) -> [ReminderSnapshot] {
+        let active = reminders.filter { !$0.completed }
+        switch filter {
+        case .all:
+            return active
+        case .due:
+            let start = calendar.startOfDay(for: now)
+            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? now
+            return active.filter { reminder in
+                guard let due = reminder.due else { return false }
+                return due < end
+            }
+        case .list(let listName):
+            return active.filter { $0.listName == listName }
+        }
     }
 
     static func todayCount(_ reminders: [ReminderSnapshot], now: Date) -> Int {
@@ -2005,6 +2090,7 @@ enum ReminderPlanner {
 struct AppResourceUsage: Equatable {
     let name: String
     let value: String
+    var pid: Int32 = 0
 }
 
 /// Reads system CPU, GPU, memory pressure, temperatures, network throughput, disk storage, top apps, and fan telemetry using Darwin and IOKit without external processes.
@@ -2048,6 +2134,7 @@ final class SystemTelemetry: ObservableObject {
     @Published private(set) var netTotalDownText: String = "0 MB"
     @Published private(set) var netTotalUpText: String = "0 MB"
     @Published private(set) var netInterfaceSummary: String = "en0"
+    @Published private(set) var localIPAddress: String = ""
     @Published private(set) var wifiSignalPercent: Int = 0
     @Published private(set) var wifiRSSI: Int = 0
     @Published private(set) var wifiNoise: Int = 0
@@ -2213,9 +2300,9 @@ final class SystemTelemetry: ObservableObject {
         return String(format: "%.0f MB", mb)
     }
 
-    private static func readNetworkCounters() -> (rx: UInt64, tx: UInt64, iface: String) {
+    private static func readNetworkCounters() -> (rx: UInt64, tx: UInt64, iface: String, ip: String) {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return (0, 0, "en0") }
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return (0, 0, "en0", "") }
         defer { freeifaddrs(ifaddr) }
         var rx: UInt64 = 0
         var tx: UInt64 = 0
@@ -2252,7 +2339,7 @@ final class SystemTelemetry: ObservableObject {
             ptr = cur.pointee.ifa_next
         }
         let summary = localIP.isEmpty ? primaryIface : "\(primaryIface) · \(localIP)"
-        return (rx, tx, summary)
+        return (rx, tx, summary, localIP)
     }
 
     private static var machTimebaseRatio: Double = {
@@ -2261,8 +2348,9 @@ final class SystemTelemetry: ObservableObject {
         return info.denom > 0 ? Double(info.numer) / Double(info.denom) : 1.0
     }()
 
-    /// Resolves a clean display name for a process ID using its `.app` bundle path when available.
-    private static func appDisplayName(pid: pid_t) -> String? {
+    /// Resolves a clean display name for a process ID using its `.app` bundle path when available,
+    /// along with whether this PID is the root `.app/Contents/MacOS/` executable (rather than a nested Helper).
+    static func appIdentity(pid: pid_t) -> (name: String, isMainBundleProcess: Bool)? {
         var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         let pathLen = proc_pidpath(pid, &pathBuf, UInt32(MAXPATHLEN))
         if pathLen > 0 {
@@ -2270,22 +2358,49 @@ final class SystemTelemetry: ObservableObject {
             // Find the outermost `.app/` component so Helper processes aggregate into their parent app
             if let range = fullPath.range(of: ".app/") {
                 let prefix = fullPath[..<range.lowerBound]
+                let suffix = fullPath[range.upperBound...]
+                let isMain = suffix.hasPrefix("Contents/MacOS/") && !suffix.contains(".app/")
                 if let slash = prefix.lastIndex(of: "/") {
                     let name = String(prefix[prefix.index(after: slash)...])
-                    if !name.isEmpty { return name }
+                    if !name.isEmpty { return (name, isMain) }
                 }
             }
             let last = (fullPath as NSString).lastPathComponent
             if !last.isEmpty && !last.hasPrefix("com.apple.") {
-                return last
+                return (last, true)
             }
         }
         var nameBuf = [CChar](repeating: 0, count: 256)
         if proc_name(pid, &nameBuf, UInt32(nameBuf.count)) > 0 {
             let raw = String(cString: nameBuf)
-            if !raw.isEmpty { return raw }
+            if !raw.isEmpty { return (raw, false) }
         }
         return nil
+    }
+
+    static func appDisplayName(pid: pid_t) -> String? {
+        appIdentity(pid: pid)?.name
+    }
+
+    /// Returns all active PIDs belonging to `targetName`, with root `.app` executables listed first.
+    static func pids(forAppName targetName: String) -> [pid_t] {
+        let maxPids = 1024
+        var pids = [pid_t](repeating: 0, count: maxPids)
+        let bytesReturned = proc_listallpids(&pids, Int32(maxPids * MemoryLayout<pid_t>.stride))
+        let count = max(0, Int(bytesReturned) / MemoryLayout<pid_t>.stride)
+        var mainPids: [pid_t] = []
+        var helperPids: [pid_t] = []
+        for i in 0..<count {
+            let pid = pids[i]
+            guard pid > 0, let id = appIdentity(pid: pid),
+                  id.name.caseInsensitiveCompare(targetName) == .orderedSame else { continue }
+            if id.isMainBundleProcess {
+                mainPids.append(pid)
+            } else {
+                helperPids.append(pid)
+            }
+        }
+        return mainPids + helperPids
     }
 
     static func formatAppMemory(_ bytes: UInt64) -> String {
@@ -2297,7 +2412,7 @@ final class SystemTelemetry: ObservableObject {
         return String(format: "%.0f MB", max(1, mb))
     }
 
-    private func sampleAppsAndDisk(now: TimeInterval) -> (
+    private func sampleAppsAndDisk(now: TimeInterval, force: Bool = false) -> (
         cpuApps: [AppResourceUsage],
         ramApps: [AppResourceUsage],
         cpuSummary: String,
@@ -2314,7 +2429,7 @@ final class SystemTelemetry: ObservableObject {
         wifiBand: String
     )? {
         let dt = prevAppSampleTime > 0 ? (now - prevAppSampleTime) : 0
-        guard prevAppSampleTime == 0 || dt >= 2.0 else { return nil }
+        guard force || prevAppSampleTime == 0 || dt >= 2.0 else { return nil }
 
         // 0. Wi-Fi Signal / Noise / Link Rate via CoreWLAN (zero Location permission required)
         var wSigPct = 0
@@ -2378,6 +2493,8 @@ final class SystemTelemetry: ObservableObject {
 
         var memByApp: [String: UInt64] = [:]
         var cpuTimeByApp: [String: UInt64] = [:]
+        var pidByApp: [String: pid_t] = [:]
+        var hasMainPid: Set<String> = []
 
         for i in 0..<count {
             let pid = pids[i]
@@ -2389,19 +2506,32 @@ final class SystemTelemetry: ObservableObject {
                 }
             }
             guard kr == 0 else { continue }
-            guard let appName = Self.appDisplayName(pid: pid) else { continue }
+            guard let identity = Self.appIdentity(pid: pid) else { continue }
+            let appName = identity.name
             memByApp[appName, default: 0] &+= usage.ri_phys_footprint
             let totalTicks = usage.ri_user_time &+ usage.ri_system_time
             cpuTimeByApp[appName, default: 0] &+= totalTicks
+            if identity.isMainBundleProcess {
+                if !hasMainPid.contains(appName) || pid < (pidByApp[appName] ?? Int32.max) {
+                    pidByApp[appName] = pid
+                    hasMainPid.insert(appName)
+                }
+            } else if !hasMainPid.contains(appName) {
+                if let existing = pidByApp[appName] {
+                    if pid < existing { pidByApp[appName] = pid }
+                } else {
+                    pidByApp[appName] = pid
+                }
+            }
         }
 
         let topRAM = memByApp
             .sorted { $0.value > $1.value }
             .prefix(3)
-            .map { AppResourceUsage(name: $0.key, value: Self.formatAppMemory($0.value)) }
+            .map { AppResourceUsage(name: $0.key, value: Self.formatAppMemory($0.value), pid: pidByApp[$0.key] ?? 0) }
 
         var topCPU: [AppResourceUsage] = []
-        if dt >= 0.5 && !prevAppCPUTime.isEmpty {
+        if dt >= 0.08 && !prevAppCPUTime.isEmpty {
             let coreScale = Double(max(1, coreCount))
             var deltas: [(name: String, pct: Double)] = []
             for (name, ticks) in cpuTimeByApp {
@@ -2418,7 +2548,7 @@ final class SystemTelemetry: ObservableObject {
             deltas.sort { $0.pct > $1.pct }
             topCPU = deltas.prefix(3).map { item in
                 let formatted = item.pct >= 10 ? String(format: "%.0f%%", item.pct) : String(format: "%.1f%%", item.pct)
-                return AppResourceUsage(name: item.name, value: formatted)
+                return AppResourceUsage(name: item.name, value: formatted, pid: pidByApp[item.name] ?? 0)
             }
         }
         prevAppCPUTime = cpuTimeByApp
@@ -2429,7 +2559,15 @@ final class SystemTelemetry: ObservableObject {
         return (topCPU, topRAM, cpuSum, ramSum, dUsed, dFree, dTotal, dPct, dText, wSigPct, wRSSI, wNoise, wTx, wBand)
     }
 
-    func refreshCPU() {
+    func removeTerminatedApp(named name: String) {
+        prevAppCPUTime.removeValue(forKey: name)
+        topCPUApps.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        topRAMApps.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        topCPUAppsSummary = topCPUApps.prefix(2).map { "\($0.name) \($0.value)" }.joined(separator: " · ")
+        topRAMAppsSummary = topRAMApps.prefix(2).map { "\($0.name) \($0.value)" }.joined(separator: " · ")
+    }
+
+    func refreshCPU(forceAppSample: Bool = false) {
         var nextCPU: Int?
         var nextUserPct: Int?
         var nextSysPct: Int?
@@ -2600,7 +2738,7 @@ final class SystemTelemetry: ObservableObject {
         let nextNetUpStr = Self.formatRate(nextNetUp)
         let nextTotalDownStr = Self.formatBytesTotal(counters.rx)
         let nextTotalUpStr = Self.formatBytesTotal(counters.tx)
-        let appDiskSample = sampleAppsAndDisk(now: nowTime)
+        let appDiskSample = sampleAppsAndDisk(now: nowTime, force: forceAppSample)
 
         let applyUpdates = {
             let resolvedCPU = nextCPU ?? self.cpuPercent
@@ -2650,6 +2788,7 @@ final class SystemTelemetry: ObservableObject {
             if self.netTotalDownText != nextTotalDownStr { self.netTotalDownText = nextTotalDownStr }
             if self.netTotalUpText != nextTotalUpStr { self.netTotalUpText = nextTotalUpStr }
             if self.netInterfaceSummary != counters.iface { self.netInterfaceSummary = counters.iface }
+            if self.localIPAddress != counters.ip { self.localIPAddress = counters.ip }
 
             var ch = self.cpuHistory
             ch.append(Double(resolvedCPU) / 100.0)
