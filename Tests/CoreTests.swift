@@ -1311,5 +1311,25 @@ struct CoreTests {
                                 hasFocusActivity: false, hasCalendarPeek: true,
                                 calendarUrgent: true, isWatching: false) == .calendar,
                "Urgent calendar event outranks music in PeekPlanner")
+
+        // Reminder priority badges, priority ordering, list filters, and DownloadRules.isArchiveName
+        let rLow = ReminderSnapshot(id: "r1", title: "Zebra", due: nil, listName: "Personal", priority: 9)
+        let rHigh = ReminderSnapshot(id: "r2", title: "Alpha", due: nil, listName: "Work", priority: 1)
+        let rMed = ReminderSnapshot(id: "r3", title: "Beta", due: nowDate, listName: "Work", priority: 5)
+        assert(rHigh.priorityBadge == "!!!" && rHigh.isHighPriority)
+        assert(rMed.priorityBadge == "!!" && !rMed.isHighPriority)
+        assert(rLow.priorityBadge == "!" && !rLow.isHighPriority)
+        let orderedReminders = ReminderPlanner.upcoming([rLow, rHigh, rMed], now: nowDate, limit: 3)
+        assert(orderedReminders.map(\.id) == ["r3", "r2", "r1"],
+               "Today's task leads, followed by higher-priority undated task before lower-priority")
+        assert(ReminderPlanner.availableLists([rLow, rHigh, rMed]) == ["Work", "Personal"])
+        assert(ReminderPlanner.filtered([rLow, rHigh, rMed], by: .due, now: nowDate).map(\.id) == ["r3"])
+        assert(ReminderPlanner.filtered([rLow, rHigh, rMed], by: .list("Work"), now: nowDate).map(\.id) == ["r2", "r3"])
+
+        assert(DownloadRules.isArchiveName("Release-v1.2.zip"))
+        assert(DownloadRules.isArchiveName("source.tar.gz"))
+        assert(DownloadRules.isArchiveName("bundle.tgz"))
+        assert(!DownloadRules.isArchiveName("Installer.dmg"))
+        assert(!DownloadRules.isArchiveName(".zip"))
     }
 }

@@ -24,6 +24,8 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
     @Published private(set) var activeTarget: WatchWindowInfo? = nil
     @Published private(set) var currentFrame: NSImage? = nil
     @Published private(set) var isStreaming: Bool = false
+    @Published private(set) var isFrozen: Bool = false
+    @Published private(set) var shutterFlash: Bool = false
     @Published private(set) var errorMessage: String? = nil
     @Published private(set) var isLoadingWindows: Bool = false
 
@@ -230,17 +232,24 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
         }
         if Thread.isMainThread {
             isStreaming = false
+            isFrozen = false
             activeTarget = nil
             currentFrame = nil
             isDispatched = false
         } else {
             DispatchQueue.main.async { [weak self] in
                 self?.isStreaming = false
+                self?.isFrozen = false
                 self?.activeTarget = nil
                 self?.currentFrame = nil
                 self?.isDispatched = false
             }
         }
+    }
+
+    func toggleFreeze() {
+        guard isStreaming else { return }
+        isFrozen.toggle()
     }
 
     func focusActiveWindow() {
@@ -251,10 +260,55 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
         }
     }
 
+    func captureSnapshot(completion: @escaping (URL?) -> Void) {
+        guard let frame = currentFrame,
+              let cgImage = frame.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            completion(nil)
+            return
+        }
+        shutterFlash = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            self?.shutterFlash = false
+        }
+        let appStem = (activeTarget?.appName ?? "Window")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        captureQueue.async {
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            guard let pngData = rep.representation(using: .png, properties: [:]) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("IslandWatch", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let fileURL = folder.appendingPathComponent("\(appStem)-\(formatter.string(from: Date())).png")
+            try? pngData.write(to: fileURL, options: .atomic)
+            DispatchQueue.main.async {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.writeObjects([image])
+                completion(fileURL)
+            }
+        }
+    }
+
+    func extractTextFromLiveFrame(onText: ((String) -> Void)? = nil, completion: @escaping (String) -> Void) {
+        guard let frame = currentFrame,
+              let cgImage = frame.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            completion("Window frame not ready")
+            return
+        }
+        ImageActions.extractTextToClipboard(from: cgImage, onText: onText, completion: completion)
+    }
+
     // MARK: - SCStreamOutput
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen,
+              !isFrozen,
               let pixelBuffer = sampleBuffer.imageBuffer,
               !isDispatched else { return }
 
@@ -264,7 +318,9 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
             let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, self.isStreaming else { return }
-                self.currentFrame = image
+                if !self.isFrozen {
+                    self.currentFrame = image
+                }
                 self.isDispatched = false
             }
         } else {
@@ -287,6 +343,8 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
 struct WatchPIPView: View {
     @ObservedObject var watcher: ScreenWatchManager
     let tint: Color
+    var onSnapshot: ((URL) -> Void)? = nil
+    var onOCR: (() -> Void)? = nil
 
     @State private var searchText = ""
 
@@ -361,13 +419,18 @@ struct WatchPIPView: View {
                 }
             }
             .frame(width: 138, height: 78)
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.white.opacity(watcher.shutterFlash ? 0.72 : 0))
+                    .animation(.easeOut(duration: 0.16), value: watcher.shutterFlash)
+            )
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(watcher.isFrozen ? Color.orange.opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1))
             .onTapGesture {
                 watcher.focusActiveWindow()
             }
             .help("Click to focus \(target.appName)")
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3.5) {
                 HStack(spacing: 5) {
                     if let icon = target.appIcon {
                         Image(nsImage: icon)
@@ -380,10 +443,10 @@ struct WatchPIPView: View {
                 }
 
                 HStack(spacing: 4) {
-                    Circle().fill(Color.red).frame(width: 4.5, height: 4.5)
-                    Text("LIVE PIP")
+                    Circle().fill(watcher.isFrozen ? Color.orange : Color.red).frame(width: 4.5, height: 4.5)
+                    Text(watcher.isFrozen ? "FROZEN" : "LIVE PIP")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(watcher.isFrozen ? .orange : .red)
                     Text("· \(target.appName)")
                         .font(.system(size: 8))
                         .foregroundStyle(.gray)
@@ -392,31 +455,71 @@ struct WatchPIPView: View {
 
                 Spacer(minLength: 0)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Button {
+                        watcher.captureSnapshot { fileURL in
+                            if let fileURL { onSnapshot?(fileURL) }
+                        }
+                    } label: {
+                        Label("Snap", systemImage: "camera.fill")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 3)
+                            .background(tint, in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy window frame to Clipboard & add to Shelf")
+
+                    if let onOCR {
+                        Button(action: onOCR) {
+                            Label("OCR", systemImage: "text.viewfinder")
+                                .font(.system(size: 8.5, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 3)
+                                .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Extract text from live window frame to Clipboard")
+                    }
+
+                    Button {
+                        watcher.toggleFreeze()
+                    } label: {
+                        Image(systemName: watcher.isFrozen ? "play.fill" : "pause.fill")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(watcher.isFrozen ? .orange : .white.opacity(0.85))
+                            .frame(width: 21, height: 20)
+                            .background(watcher.isFrozen ? Color.orange.opacity(0.16) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                    .help(watcher.isFrozen ? "Resume live stream" : "Freeze current frame")
+
                     Button {
                         watcher.focusActiveWindow()
                     } label: {
-                        Label("Focus", systemImage: "arrow.up.forward.app")
-                            .font(.system(size: 9, weight: .medium))
+                        Image(systemName: "arrow.up.forward.app")
+                            .font(.system(size: 8.5, weight: .semibold))
                             .foregroundStyle(tint)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
+                            .frame(width: 21, height: 20)
                             .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
                     }
                     .buttonStyle(.plain)
+                    .help("Activate \(target.appName)")
 
                     Button {
                         watcher.stopWatching()
                         watcher.refreshWindows()
                     } label: {
-                        Label("Change / Stop", systemImage: "xmark.circle")
-                            .font(.system(size: 9, weight: .medium))
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
                             .foregroundStyle(.gray)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
+                            .frame(width: 21, height: 20)
                             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
                     }
                     .buttonStyle(.plain)
+                    .help("Stop watching window")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -530,6 +633,8 @@ struct WatchPIPView: View {
 struct WatchPeekView: View {
     @ObservedObject var watcher: ScreenWatchManager
     let tint: Color
+    var onSnapshot: (() -> Void)? = nil
+    var onOCR: (() -> Void)? = nil
     var onExpand: (() -> Void)? = nil
 
     var body: some View {
@@ -551,7 +656,12 @@ struct WatchPeekView: View {
                         }
                     }
                     .frame(width: 82, height: 46)
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9)
+                            .fill(Color.white.opacity(watcher.shutterFlash ? 0.72 : 0))
+                            .animation(.easeOut(duration: 0.16), value: watcher.shutterFlash)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(watcher.isFrozen ? Color.orange.opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1))
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 4) {
@@ -565,10 +675,10 @@ struct WatchPeekView: View {
                                 .lineLimit(1)
                         }
                         HStack(spacing: 4) {
-                            Circle().fill(Color.red).frame(width: 4, height: 4)
-                            Text("LIVE PIP")
+                            Circle().fill(watcher.isFrozen ? Color.orange : Color.red).frame(width: 4, height: 4)
+                            Text(watcher.isFrozen ? "FROZEN" : "LIVE PIP")
                                 .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(.red)
+                                .foregroundStyle(watcher.isFrozen ? .orange : .red)
                             if let app = watcher.activeTarget?.appName, !app.isEmpty {
                                 Text("· \(app)")
                                     .font(.system(size: 8))
@@ -584,7 +694,29 @@ struct WatchPeekView: View {
             .buttonStyle(.plain)
             .help("Open Watch PIP panel")
 
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
+                if let onSnapshot {
+                    Button(action: onSnapshot) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(tint)
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Snapshot window to Clipboard & Shelf")
+                }
+
+                if let onOCR {
+                    Button(action: onOCR) {
+                        Image(systemName: "text.viewfinder")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Extract text from window (OCR)")
+                }
+
                 Button {
                     watcher.focusActiveWindow()
                 } label: {
@@ -696,6 +828,22 @@ struct ScreenHubView: View {
                     }
                     .buttonStyle(.plain).foregroundStyle(.gray)
                     .help("Show screenshots in Finder")
+                } else if mode == .watch && model.screenWatcher.isStreaming {
+                    Button {
+                        model.screenWatcher.stopWatching()
+                        model.screenWatcher.refreshWindows()
+                        model.feedback(.control)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 8, weight: .semibold))
+                            Text("Change Window")
+                                .font(.system(size: 8.5, weight: .medium))
+                        }
+                        .foregroundStyle(.gray)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Switch watched window")
                 }
             }
             .frame(height: 18)
@@ -708,12 +856,30 @@ struct ScreenHubView: View {
                                        showHeader: false,
                                        onPreview: { model.onPreviewImage?($0) },
                                        onOCR: { url in
-                                           ImageActions.extractTextToClipboard(from: url) { msg in
+                                           ImageActions.extractTextToClipboard(from: url, onText: { text in
+                                               if model.clipboard.recording { model.clipboard.record(text) }
+                                           }) { msg in
                                                model.showGestureHint(msg)
                                            }
                                        })
                 case .watch:
-                    WatchPIPView(watcher: model.screenWatcher, tint: tint)
+                    WatchPIPView(
+                        watcher: model.screenWatcher,
+                        tint: tint,
+                        onSnapshot: { fileURL in
+                            model.addFiles([fileURL])
+                            model.feedback(.control)
+                            model.showGestureHint("Copied window snapshot & added to Shelf")
+                        },
+                        onOCR: {
+                            model.screenWatcher.extractTextFromLiveFrame(onText: { text in
+                                if model.clipboard.recording { model.clipboard.record(text) }
+                            }) { msg in
+                                model.feedback(.control)
+                                model.showGestureHint(msg)
+                            }
+                        }
+                    )
                 case .mirror:
                     CameraMirrorView(model: model, manager: model.cameraMirror, tint: tint)
                 }

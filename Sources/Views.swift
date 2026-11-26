@@ -1251,9 +1251,21 @@ struct IslandView: View {
                                     inShelf: model.files.contains(finished.url),
                                     onPreview: { model.onShelfPreview?([finished.url]) },
                                     onOpen: { model.openFile(finished.url) },
+                                    onCopyFile: { model.copySingleFileToPasteboard(finished.url) },
+                                    onCopyPath: { model.copySingleFilePath(finished.url) },
+                                    onExtract: DownloadRules.isArchive(finished.url) ? { model.extractArchive(finished.url) } : nil,
+                                    onOCR: ImageActions.isImage(finished.url) ? {
+                                        ImageActions.extractTextToClipboard(from: finished.url, onText: { text in
+                                            if model.clipboard.recording { model.clipboard.record(text) }
+                                        }) { msg in
+                                            model.feedback(.control)
+                                            model.showGestureHint(msg)
+                                        }
+                                    } : nil,
                                     onAirDrop: { model.airDropFiles([finished.url]) },
                                     onAddToShelf: { model.addFiles([finished.url]) },
                                     onReveal: { NSWorkspace.shared.activateFileViewerSelecting([finished.url]) },
+                                    onTrash: { model.trashCompletedDownload(finished) },
                                     onRemove: { model.removeCompletedDownload(finished.id) }
                                 )
                             }
@@ -1334,6 +1346,8 @@ struct IslandView: View {
                          onSnooze: { model.rescheduleReminder($0, to: $1) },
                          onHold: { model.interacting = $0 },
                          onAdd: { model.addReminder($0, due: $1, repeats: $2) },
+                         activeFocusTaskID: model.activeFocusReminder?.id,
+                         onStartFocus: { model.startFocusOnReminder($0) },
                          onFocusInput: { model.onTextInputFocus?() },
                          focusRevision: model.searchFocusRevision)
     }
@@ -1678,34 +1692,133 @@ struct SystemTabView: View {
             .frame(height: 28)
 
             // Bottom: 4-card breakdown grid (exact 49pt height on every card)
+            let cards = detailCards(for: category)
             HStack(spacing: 5) {
-                ForEach(Array(detailCards(for: category).enumerated()), id: \.offset) { _, card in
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        Text(card.label)
-                            .font(.system(size: 7.5, weight: .medium))
-                            .foregroundStyle(.gray)
-                            .lineLimit(1)
-                        Text(card.value)
-                            .font(.system(size: 9.5, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Text(card.sub)
-                            .font(.system(size: 7))
-                            .foregroundStyle(.gray.opacity(0.85))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .padding(.horizontal, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 49)
-                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+                ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                    inspectorCardView(card, category: category, allCards: cards)
                 }
             }
             .frame(height: 49)
         }
         .frame(height: 105, alignment: .top)
+    }
+
+    private struct InspectorCard {
+        let label: String
+        let value: String
+        let sub: String
+        var app: AppResourceUsage? = nil
+        var copyValue: String? = nil
+        var copyLabel: String? = nil
+        var helpText: String? = nil
+    }
+
+    @ViewBuilder
+    private func inspectorCardView(_ card: InspectorCard, category: DetailCategory, allCards: [InspectorCard]) -> some View {
+        let isActionable = card.app != nil || card.copyValue != nil
+        ZStack(alignment: .topTrailing) {
+            Button {
+                if let app = card.app {
+                    model.activateProcess(app)
+                } else if let copyVal = card.copyValue {
+                    model.copyDiagnostic(copyVal, label: card.copyLabel ?? "Copied \(card.label)")
+                } else {
+                    model.copyDiagnostic("\(card.label): \(card.value) (\(card.sub))", label: "Copied \(card.label)")
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 3) {
+                        Text(card.label)
+                            .font(.system(size: 7.5, weight: .medium))
+                            .foregroundStyle(.gray)
+                            .lineLimit(1)
+                        Spacer(minLength: 2)
+                        if card.app != nil {
+                            Color.clear.frame(width: 28, height: 10)
+                        } else if card.copyValue != nil {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 6.5, weight: .semibold))
+                                .foregroundStyle(tint.opacity(0.85))
+                        }
+                    }
+                    Text(card.value)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(card.sub)
+                        .font(.system(size: 7))
+                        .foregroundStyle(.gray.opacity(0.85))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 49)
+                .background(Color.white.opacity(isActionable ? 0.055 : 0.045), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .help(card.helpText ?? (card.app != nil ? "Click to activate \(card.label) · Click × to Force Quit" : "Click to copy \(card.label)"))
+
+            if let app = card.app {
+                HStack(spacing: 1) {
+                    SystemProcessMenuButton(
+                        app: app,
+                        onActivate: { model.activateProcess(app) },
+                        onReveal: { model.revealProcess(app) },
+                        onCopy: { model.copyDiagnostic("\(app.name) (\(app.value))", label: "Copied \(app.name)") },
+                        onQuit: { model.quitProcess(app, force: false) },
+                        onForceQuit: { model.quitProcess(app, force: true) },
+                        onActivityMonitor: { model.openActivityMonitor() },
+                        hold: { model.interacting = $0 }
+                    )
+                    .frame(width: 14, height: 16)
+
+                    Button {
+                        model.quitProcess(app, force: true)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(.orange.opacity(0.85))
+                            .frame(width: 15, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Force Quit \(app.name)")
+                    .accessibilityLabel("Force Quit \(app.name)")
+                }
+                .padding(.top, 3)
+                .padding(.trailing, 4)
+            }
+        }
+        .frame(height: 49)
+        .contextMenu {
+            if let app = card.app {
+                Button("Force Quit \(app.name)") { model.quitProcess(app, force: true) }
+                Button("Quit \(app.name)") { model.quitProcess(app, force: false) }
+                Divider()
+                Button("Activate \(app.name)") { model.activateProcess(app) }
+                Button("Reveal App in Finder") { model.revealProcess(app) }
+                Button("Copy “\(app.name) (\(app.value))”") {
+                    model.copyDiagnostic("\(app.name) (\(app.value))", label: "Copied \(app.name)")
+                }
+                Divider()
+                Button("Open Activity Monitor") { model.openActivityMonitor() }
+            } else {
+                Button("Copy \(card.label) (\(card.value))") {
+                    let val = card.copyValue ?? "\(card.label): \(card.value)"
+                    model.copyDiagnostic(val, label: card.copyLabel ?? "Copied \(card.label)")
+                }
+                Button("Copy All \(category.rawValue) Diagnostics") {
+                    let summary = allCards.map { "\($0.label): \($0.value) (\($0.sub))" }.joined(separator: " · ")
+                    model.copyDiagnostic(summary, label: "Copied \(category.rawValue) summary")
+                }
+                Divider()
+                Button("Open Activity Monitor") { model.openActivityMonitor() }
+            }
+        }
     }
 
     private func detailTitle(for category: DetailCategory) -> String {
@@ -1768,7 +1881,7 @@ struct SystemTabView: View {
         }
     }
 
-    private func detailCards(for category: DetailCategory) -> [(label: String, value: String, sub: String)] {
+    private func detailCards(for category: DetailCategory) -> [InspectorCard] {
         let t = model.telemetry
         switch category {
         case .cpu:
@@ -1776,68 +1889,70 @@ struct SystemTabView: View {
             let c2 = t.topCPUApps.dropFirst().first
             let c3 = t.topCPUApps.dropFirst(2).first
             return [
-                ("User / Sys", "\(t.cpuUserPercent)% / \(t.cpuSystemPercent)%", "Idle \(t.cpuIdlePercent)% · \(t.coreCount) cores"),
-                (c1?.name ?? "Top App 1", c1?.value ?? "Idle", "Highest CPU"),
-                (c2?.name ?? "Top App 2", c2?.value ?? "--", "2nd highest"),
-                (c3?.name ?? "CPU Die Temp", c3?.value ?? (model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--"), "Thermal: \(t.thermalStateText)")
+                InspectorCard(label: "User / Sys", value: "\(t.cpuUserPercent)% / \(t.cpuSystemPercent)%", sub: "Idle \(t.cpuIdlePercent)% · \(t.coreCount) cores"),
+                InspectorCard(label: c1?.name ?? "Top App 1", value: c1?.value ?? "Idle", sub: c1 != nil ? "Click to focus · × Force Quit" : "Highest CPU", app: c1),
+                InspectorCard(label: c2?.name ?? "Top App 2", value: c2?.value ?? "--", sub: c2 != nil ? "Click to focus · × Force Quit" : "2nd highest", app: c2),
+                InspectorCard(label: c3?.name ?? "CPU Die Temp", value: c3?.value ?? (model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--"), sub: c3 != nil ? "Click to focus · × Force Quit" : "Thermal: \(t.thermalStateText)", app: c3)
             ]
         case .gpu:
             return [
-                ("Device Load", "\(model.gpuPercent)%", "Overall GPU"),
-                ("Renderer / Tiler", "\(t.gpuRendererPercent)% / \(t.gpuTilerPercent)%", "Shader & geometry"),
-                ("VRAM In Use", model.gpuMemorySummary.isEmpty ? "Unified" : model.gpuMemorySummary.replacingOccurrences(of: " VRAM", with: ""), "Unified memory"),
-                ("GPU Die Temp", model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--", "Apple Accelerator")
+                InspectorCard(label: "Device Load", value: "\(model.gpuPercent)%", sub: "Overall GPU"),
+                InspectorCard(label: "Renderer / Tiler", value: "\(t.gpuRendererPercent)% / \(t.gpuTilerPercent)%", sub: "Shader & geometry"),
+                InspectorCard(label: "VRAM In Use", value: model.gpuMemorySummary.isEmpty ? "Unified" : model.gpuMemorySummary.replacingOccurrences(of: " VRAM", with: ""), sub: "Unified memory"),
+                InspectorCard(label: "GPU Die Temp", value: model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--", sub: "Apple Accelerator")
             ]
         case .ram:
             let r1 = t.topRAMApps.first
             let r2 = t.topRAMApps.dropFirst().first
             let r3 = t.topRAMApps.dropFirst(2).first
             return [
-                ("App / Wired", String(format: "%.1f / %.1fG", t.memoryAppGB, t.memoryWiredGB), String(format: "Comp %.1fG · Cache %.1fG", t.memoryCompressedGB, t.memoryCachedGB)),
-                (r1?.name ?? "Top Memory 1", r1?.value ?? "--", "Highest RAM"),
-                (r2?.name ?? "Top Memory 2", r2?.value ?? "--", "2nd highest"),
-                (r3?.name ?? "Top Memory 3", r3?.value ?? "--", String(format: "of %.0f GB total", t.memoryTotalGB))
+                InspectorCard(label: "App / Wired", value: String(format: "%.1f / %.1fG", t.memoryAppGB, t.memoryWiredGB), sub: String(format: "Comp %.1fG · Cache %.1fG", t.memoryCompressedGB, t.memoryCachedGB)),
+                InspectorCard(label: r1?.name ?? "Top Memory 1", value: r1?.value ?? "--", sub: r1 != nil ? "Click to focus · × Force Quit" : "Highest RAM", app: r1),
+                InspectorCard(label: r2?.name ?? "Top Memory 2", value: r2?.value ?? "--", sub: r2 != nil ? "Click to focus · × Force Quit" : "2nd highest", app: r2),
+                InspectorCard(label: r3?.name ?? "Top Memory 3", value: r3?.value ?? "--", sub: r3 != nil ? "Click to focus · × Force Quit" : String(format: "of %.0f GB total", t.memoryTotalGB), app: r3)
             ]
         case .disk:
             return [
-                ("SSD Used", String(format: "%.0f GB", t.diskUsedGB), "\(t.diskPercent)% used"),
-                ("SSD Available", String(format: "%.0f GB", t.diskFreeGB), "APFS Purgeable incl."),
-                ("Total Capacity", String(format: "%.0f GB", t.diskTotalGB), "Root volume (/)"),
-                ("File Cache", String(format: "%.1f GB", t.memoryCachedGB), "RAM disk cache")
+                InspectorCard(label: "SSD Used", value: String(format: "%.0f GB", t.diskUsedGB), sub: "\(t.diskPercent)% used"),
+                InspectorCard(label: "SSD Available", value: String(format: "%.0f GB", t.diskFreeGB), sub: "APFS Purgeable incl."),
+                InspectorCard(label: "Total Capacity", value: String(format: "%.0f GB", t.diskTotalGB), sub: "Root volume (/)"),
+                InspectorCard(label: "File Cache", value: String(format: "%.1f GB", t.memoryCachedGB), sub: "RAM disk cache")
             ]
         case .fans:
             return [
-                ("Cooling Speed", model.hasFans ? "\(model.fanRPM) RPM" : "0 RPM", model.hasFans ? "\(model.fanPercent)% of max" : "Passive cooling"),
-                ("Channels", model.hasFans ? (model.fanSummary.isEmpty ? "Active" : model.fanSummary) : "Fanless", "AppleSMC"),
-                ("Thermal State", t.thermalStateText, "macOS pressure"),
-                ("CPU / GPU Temp", "\(model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--") / \(model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--")", "Die sensors")
+                InspectorCard(label: "Cooling Speed", value: model.hasFans ? "\(model.fanRPM) RPM" : "0 RPM", sub: model.hasFans ? "\(model.fanPercent)% of max" : "Passive cooling"),
+                InspectorCard(label: "Channels", value: model.hasFans ? (model.fanSummary.isEmpty ? "Active" : model.fanSummary) : "Fanless", sub: "AppleSMC"),
+                InspectorCard(label: "Thermal State", value: t.thermalStateText, sub: "macOS pressure"),
+                InspectorCard(label: "CPU / GPU Temp", value: "\(model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--") / \(model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--")", sub: "Die sensors")
             ]
         case .net:
             let sigText = t.wifiRSSI < 0 ? "\(t.wifiSignalPercent)% (\(t.wifiRSSI)dBm)" : "Active Link"
             let sigSub = t.wifiRSSI < 0 ? "Noise \(t.wifiNoise)dBm · SNR \(t.wifiRSSI - t.wifiNoise)dB" : "Wired / Local"
             let rateText = t.wifiTxRateMbps > 0 ? "\(t.wifiTxRateMbps) Mbps" : "↓\(t.netTotalDownText)"
             let rateSub = t.wifiBandSummary.isEmpty ? "↑\(t.netTotalUpText)" : t.wifiBandSummary
+            let ipToCopy = t.localIPAddress.isEmpty ? t.netInterfaceSummary : t.localIPAddress
+            let ipLabel = t.localIPAddress.isEmpty ? "Copied \(t.netInterfaceSummary)" : "Copied IP \(t.localIPAddress)"
             return [
-                ("Down / Up", "↓\(model.netDownText)", "↑\(model.netUpText) · Total ↓\(t.netTotalDownText)"),
-                ("Wi-Fi Signal", sigText, sigSub),
-                ("Link Speed", rateText, rateSub),
-                ("Interface", t.netInterfaceSummary, "Total ↑\(t.netTotalUpText)")
+                InspectorCard(label: "Down / Up", value: "↓\(model.netDownText)", sub: "↑\(model.netUpText) · Total ↓\(t.netTotalDownText)", copyValue: "↓\(model.netDownText) ↑\(model.netUpText) (Total ↓\(t.netTotalDownText) ↑\(t.netTotalUpText))", copyLabel: "Copied network throughput"),
+                InspectorCard(label: "Wi-Fi Signal", value: sigText, sub: sigSub, copyValue: "\(sigText) · \(sigSub)", copyLabel: "Copied Wi-Fi signal stats"),
+                InspectorCard(label: "Link Speed", value: rateText, sub: rateSub, copyValue: "\(rateText) · \(rateSub)", copyLabel: "Copied link speed"),
+                InspectorCard(label: "Local IP", value: t.netInterfaceSummary, sub: "Click to copy IP · ↑\(t.netTotalUpText)", copyValue: ipToCopy, copyLabel: ipLabel, helpText: "Click to copy local IP address (\(ipToCopy))")
             ]
         case .temp:
             return [
-                ("CPU Die", model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--", "P-Core max"),
-                ("GPU Die", model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--", "Graphics max"),
-                ("SoC Cluster", t.socTempC > 0 ? "\(t.socTempC)°C" : "--", "Memory / SoC"),
-                ("Battery Temp", t.batteryTempC > 0 ? "\(t.batteryTempC)°C" : "--", "Thermal: \(t.thermalStateText)")
+                InspectorCard(label: "CPU Die", value: model.cpuTempC > 0 ? "\(model.cpuTempC)°C" : "--", sub: "P-Core max"),
+                InspectorCard(label: "GPU Die", value: model.gpuTempC > 0 ? "\(model.gpuTempC)°C" : "--", sub: "Graphics max"),
+                InspectorCard(label: "SoC Cluster", value: t.socTempC > 0 ? "\(t.socTempC)°C" : "--", sub: "Memory / SoC"),
+                InspectorCard(label: "Battery Temp", value: t.batteryTempC > 0 ? "\(t.batteryTempC)°C" : "--", sub: "Thermal: \(t.thermalStateText)")
             ]
         case .battery:
             let btSummary = model.peripheralBatteries.first.map { "\($0.name): \($0.battery ?? "--")" } ?? "No BT audio"
             let btSub = model.peripheralBatteries.first?.breakdown ?? "Bluetooth"
             return [
-                ("Mac Charge", "\(model.battery)%", model.charging ? "AC Charging" : "On Battery"),
-                ("Battery Temp", t.batteryTempC > 0 ? "\(t.batteryTempC)°C" : "--", "Pack sensor"),
-                ("Accessory 1", btSummary, btSub),
-                ("Accessory 2", model.peripheralBatteries.dropFirst().first.map { "\($0.name): \($0.battery ?? "--")" } ?? "None", model.peripheralBatteries.dropFirst().first?.breakdown ?? "Bluetooth")
+                InspectorCard(label: "Mac Charge", value: "\(model.battery)%", sub: model.charging ? "AC Charging" : "On Battery"),
+                InspectorCard(label: "Battery Temp", value: t.batteryTempC > 0 ? "\(t.batteryTempC)°C" : "--", sub: "Pack sensor"),
+                InspectorCard(label: "Accessory 1", value: btSummary, sub: btSub),
+                InspectorCard(label: "Accessory 2", value: model.peripheralBatteries.dropFirst().first.map { "\($0.name): \($0.battery ?? "--")" } ?? "None", sub: model.peripheralBatteries.dropFirst().first?.breakdown ?? "Bluetooth")
             ]
         }
     }
@@ -1987,6 +2102,79 @@ struct SystemTabView: View {
     }
 }
 
+/// Native `NSMenu` button for process actions in `SystemTabView` so menu tracking keeps the notch panel held open.
+struct SystemProcessMenuButton: NSViewRepresentable {
+    let app: AppResourceUsage
+    let onActivate: () -> Void
+    let onReveal: () -> Void
+    let onCopy: () -> Void
+    let onQuit: () -> Void
+    let onForceQuit: () -> Void
+    let onActivityMonitor: () -> Void
+    let hold: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.open(_:)))
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 8.5, weight: .semibold))
+        button.contentTintColor = .secondaryLabelColor
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.parent = self
+        button.toolTip = "Actions for \(app.name) (Quit, Force Quit, Reveal)"
+        button.setAccessibilityLabel("Actions for \(app.name)")
+    }
+
+    final class Coordinator: NSObject {
+        var parent: SystemProcessMenuButton
+
+        init(parent: SystemProcessMenuButton) {
+            self.parent = parent
+        }
+
+        @objc func open(_ sender: NSButton) {
+            parent.hold(true)
+            defer { parent.hold(false) }
+            let menu = NSMenu(title: parent.app.name)
+            menu.autoenablesItems = false
+
+            let forceItem = menu.addItem(withTitle: "Force Quit \(parent.app.name)", action: #selector(forceQuit), keyEquivalent: "")
+            forceItem.target = self
+            let quitItem = menu.addItem(withTitle: "Quit \(parent.app.name)", action: #selector(quit), keyEquivalent: "")
+            quitItem.target = self
+            menu.addItem(.separator())
+
+            let activateItem = menu.addItem(withTitle: "Activate \(parent.app.name)", action: #selector(activate), keyEquivalent: "")
+            activateItem.target = self
+            let revealItem = menu.addItem(withTitle: "Reveal App in Finder", action: #selector(reveal), keyEquivalent: "")
+            revealItem.target = self
+            let copyItem = menu.addItem(withTitle: "Copy “\(parent.app.name) (\(parent.app.value))”", action: #selector(copyUsage), keyEquivalent: "")
+            copyItem.target = self
+            menu.addItem(.separator())
+
+            let monitorItem = menu.addItem(withTitle: "Open Activity Monitor", action: #selector(activityMonitor), keyEquivalent: "")
+            monitorItem.target = self
+
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+        }
+
+        @objc func forceQuit() { parent.onForceQuit() }
+        @objc func quit() { parent.onQuit() }
+        @objc func activate() { parent.onActivate() }
+        @objc func reveal() { parent.onReveal() }
+        @objc func copyUsage() { parent.onCopy() }
+        @objc func activityMonitor() { parent.onActivityMonitor() }
+    }
+}
+
 /// One transfer: name, a bar that moves even when the server never said how big
 /// the file is, and the numbers beside it. No controls — cancelling is the
 /// browser's job, and a second place to cancel invites a race.
@@ -2040,13 +2228,20 @@ struct CompletedDownloadRow: View {
     let inShelf: Bool
     let onPreview: () -> Void
     let onOpen: () -> Void
+    var onCopyFile: (() -> Void)? = nil
+    var onCopyPath: (() -> Void)? = nil
+    var onExtract: (() -> Void)? = nil
+    var onOCR: (() -> Void)? = nil
     let onAirDrop: () -> Void
     let onAddToShelf: () -> Void
     let onReveal: () -> Void
+    var onTrash: (() -> Void)? = nil
     let onRemove: () -> Void
 
+    @State private var copiedFile = false
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button(action: onPreview) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
@@ -2064,35 +2259,80 @@ struct CompletedDownloadRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Click to Quick Look preview · Drag to move")
+            .help("Click to Quick Look preview · Right-click for actions · Drag to move")
+
+            if let onExtract {
+                Button(action: onExtract) {
+                    Image(systemName: "archivebox")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 19, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Extract \(item.name) in Downloads")
+                .accessibilityLabel("Extract \(item.name)")
+            }
+
+            if let onOCR {
+                Button(action: onOCR) {
+                    Image(systemName: "text.viewfinder")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 19, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Copy text from image (OCR)")
+                .accessibilityLabel("Copy text from \(item.name)")
+            }
+
+            if let onCopyFile {
+                Button {
+                    onCopyFile()
+                    copiedFile = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        copiedFile = false
+                    }
+                } label: {
+                    Image(systemName: copiedFile ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(copiedFile ? tint : .gray)
+                        .frame(width: 19, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Copy \(item.name) to Clipboard")
+                .accessibilityLabel("Copy \(item.name)")
+            }
+
+            Button(action: onPreview) {
+                Image(systemName: "eye")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.gray)
+                    .frame(width: 19, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Quick Look \(item.name)")
+            .accessibilityLabel("Quick Look \(item.name)")
 
             Button(action: onOpen) {
                 Image(systemName: "arrow.up.forward.square")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.gray)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 19, height: 20)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Open \(item.name)")
             .accessibilityLabel("Open \(item.name)")
 
-            Button(action: onAirDrop) {
-                Image(systemName: "airdrop")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.gray)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Send \(item.name) with AirDrop")
-            .accessibilityLabel("Send \(item.name) with AirDrop")
-
             Button(action: onAddToShelf) {
                 Image(systemName: inShelf ? "checkmark.rectangle.stack.fill" : "plus.rectangle.on.folder")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(inShelf ? tint : .gray)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 19, height: 20)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -2104,7 +2344,7 @@ struct CompletedDownloadRow: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.gray)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 19, height: 20)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -2115,7 +2355,7 @@ struct CompletedDownloadRow: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.gray)
-                    .frame(width: 18, height: 20)
+                    .frame(width: 17, height: 20)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -2125,6 +2365,33 @@ struct CompletedDownloadRow: View {
         .padding(.horizontal, 6)
         .frame(height: 29)
         .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+        .contextMenu {
+            Button("Quick Look") { onPreview() }
+            Button("Open") { onOpen() }
+            Button("Reveal in Finder") { onReveal() }
+            if let onExtract {
+                Button("Extract Archive") { onExtract() }
+            }
+            if let onOCR {
+                Button("Copy Text from Image (OCR)") { onOCR() }
+            }
+            Divider()
+            if let onCopyFile {
+                Button("Copy File") { onCopyFile() }
+            }
+            if let onCopyPath {
+                Button("Copy File Path") { onCopyPath() }
+            }
+            if !inShelf {
+                Button("Add to Shelf") { onAddToShelf() }
+            }
+            Button("Share via AirDrop…") { onAirDrop() }
+            Divider()
+            if let onTrash {
+                Button("Move to Trash") { onTrash() }
+            }
+            Button("Dismiss from List") { onRemove() }
+        }
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
     }
 }
