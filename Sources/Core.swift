@@ -3625,6 +3625,14 @@ struct WeatherCity: Codable, Equatable, Identifiable {
 
     static let singapore = WeatherCity(name: "Singapore", country: "Singapore", admin1: nil,
                                        latitude: 1.28967, longitude: 103.85007)
+    static let presets: [WeatherCity] = [
+        .singapore,
+        WeatherCity(name: "Tokyo", country: "Japan", admin1: nil, latitude: 35.6895, longitude: 139.69171),
+        WeatherCity(name: "London", country: "United Kingdom", admin1: nil, latitude: 51.50853, longitude: -0.12574),
+        WeatherCity(name: "New York", country: "United States", admin1: "New York", latitude: 40.71427, longitude: -74.00597),
+        WeatherCity(name: "San Francisco", country: "United States", admin1: "California", latitude: 37.77493, longitude: -122.41942),
+        WeatherCity(name: "Seoul", country: "South Korea", admin1: nil, latitude: 37.566, longitude: 126.9784)
+    ]
 }
 
 struct WeatherSnapshot: Codable, Equatable {

@@ -1142,10 +1142,19 @@ struct IslandView: View {
                        tint: tint,
                        currentCity: prefs.weatherCity,
                        savedCities: prefs.savedWeatherCities,
+                       searchResults: model.weatherResults,
+                       searching: model.weatherSearching,
+                       searchError: model.weatherError,
                        onSettings: { model.settingsSection = "Weather"; model.onSettings?() },
                        onRefresh: { model.refreshWeather(force: true) },
                        onToggleUnit: { model.toggleWeatherUnit() },
-                       onSelectCity: { model.selectWeatherCity($0) })
+                       onSelectCity: { model.selectWeatherCity($0) },
+                       onRemoveCity: { model.removeSavedWeatherCity($0) },
+                       onSearchCity: { query in
+                           model.weatherQuery = query
+                           model.searchWeather()
+                       },
+                       onFocusInput: { model.onTextInputFocus?() })
     }
     var mixerView: some View {
         VStack(spacing: 4) {
