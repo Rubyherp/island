@@ -67,8 +67,25 @@ final class ScreenshotStore: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 
+    func reveal(_ item: ScreenshotItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
     func open(_ item: ScreenshotItem) {
         NSWorkspace.shared.open(item.url)
+    }
+
+    @discardableResult
+    func trash(_ item: ScreenshotItem) -> Bool {
+        do {
+            try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+            items.removeAll { $0.id == item.id }
+            todayCount = ScreenshotRules.todayCount(items, now: Date())
+            scheduleScan()
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Puts the picture itself on the pasteboard, not its path: what you get when you paste into

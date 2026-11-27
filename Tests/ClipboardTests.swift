@@ -205,6 +205,17 @@ struct ClipboardTests {
         ]
         assert(ClipboardRules.filtered(pinSamples, query: "", pinnedOnly: true).map(\.text) == ["pinned item"],
                "pinnedOnly filter returns only pinned items")
+        assert(ClipboardRules.filtered(pinSamples, query: "", filter: .pinned).map(\.text) == ["pinned item"],
+               "Filter.pinned returns only pinned items")
+        let mixedSamples = [
+            ClipboardEntry(text: "https://apple.com/macos"),
+            ClipboardEntry(text: "Image 300 × 200", image: "shot.png", contentHash: "abc"),
+            ClipboardEntry(text: "Plain note")
+        ]
+        assert(ClipboardRules.filtered(mixedSamples, query: "", filter: .links).map(\.text) == ["https://apple.com/macos"],
+               "Filter.links returns only http/https link entries")
+        assert(ClipboardRules.filtered(mixedSamples, query: "", filter: .images).map(\.text) == ["Image 300 × 200"],
+               "Filter.images returns only image entries")
         pinSamples = ClipboardRules.clearingUnpinned(pinSamples)
         assert(pinSamples.map(\.text) == ["pinned item"], "clearingUnpinned preserves pinned items")
         print("PASS: capture honours the switch, excludes sensitive pasteboards, and copying back never duplicates")

@@ -2445,14 +2445,16 @@ struct ClipboardTabView: View {
     @State private var copied: UUID?
     @State private var ocrCopied: UUID?
     @State private var query = ""
-    @State private var pinnedOnly = false
+    @State private var activeFilter: ClipboardRules.Filter = .all
     @State private var selectedID: UUID?
     @FocusState private var filterFocused: Bool
 
     private var entries: [ClipboardEntry] { store.entries }
     private var pinnedCount: Int { entries.filter(\.pinned).count }
+    private var linksCount: Int { entries.filter { !$0.isImage && ClipboardRules.detectedURL(in: $0.text) != nil }.count }
+    private var imagesCount: Int { entries.filter(\.isImage).count }
     private var visibleEntries: [ClipboardEntry] {
-        ClipboardRules.filtered(entries, query: query, pinnedOnly: pinnedOnly)
+        ClipboardRules.filtered(entries, query: query, filter: activeFilter)
     }
 
     var body: some View {
@@ -2476,9 +2478,9 @@ struct ClipboardTabView: View {
                 filterBar
                 if visibleEntries.isEmpty {
                     VStack(spacing: 4) {
-                        Text(pinnedOnly && query.isEmpty ? "No pinned items yet" : "No matches for “\(query)”")
+                        Text(activeFilter != .all && query.isEmpty ? "No \(activeFilter.rawValue.lowercased()) items yet" : "No matches for “\(query)”")
                             .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                        Text(pinnedOnly && query.isEmpty ? "Click the pin icon on any item to keep it at the top." : "Try a shorter keyword.")
+                        Text(activeFilter == .pinned && query.isEmpty ? "Click the pin icon on any item to keep it at the top." : "Try another filter or a shorter keyword.")
                             .font(.system(size: 9)).foregroundStyle(.gray)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -2499,7 +2501,7 @@ struct ClipboardTabView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !pinnedOnly
+                    Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && activeFilter == .all
                          ? "\(entries.count) kept\(pinnedCount > 0 ? " (\(pinnedCount) pinned)" : "") · 1–5 quick copy"
                          : "\(visibleEntries.count) of \(entries.count)")
                         .font(.system(size: 9)).foregroundStyle(.gray)
@@ -2557,28 +2559,14 @@ struct ClipboardTabView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear filter")
             }
-            if pinnedCount > 0 || pinnedOnly {
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        pinnedOnly.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 7.5, weight: .bold))
-                        Text("\(pinnedCount)")
-                            .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(pinnedOnly ? .black : tint)
-                    .padding(.horizontal, 6)
-                    .frame(height: 16)
-                    .background(pinnedOnly ? tint : tint.opacity(0.14), in: Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(pinnedOnly ? "Show all clipboard items" : "Show only pinned items (\(pinnedCount))")
-                .accessibilityLabel("Toggle pinned items filter")
+            if pinnedCount > 0 || activeFilter == .pinned {
+                filterChip(icon: "pin.fill", count: pinnedCount, filter: .pinned, help: "Show only pinned items (\(pinnedCount))")
+            }
+            if linksCount > 0 || activeFilter == .links {
+                filterChip(icon: "link", count: linksCount, filter: .links, help: "Show only copied links (\(linksCount))")
+            }
+            if imagesCount > 0 || activeFilter == .images {
+                filterChip(icon: "photo", count: imagesCount, filter: .images, help: "Show only copied images (\(imagesCount))")
             }
         }
         .padding(.horizontal, 8)
@@ -2587,13 +2575,40 @@ struct ClipboardTabView: View {
         .onChange(of: query) { _, _ in
             selectedID = visibleEntries.first?.id
         }
-        .onChange(of: pinnedOnly) { _, _ in
-            if pinnedOnly && pinnedCount == 0 { pinnedOnly = false }
+        .onChange(of: activeFilter) { _, _ in
+            if activeFilter == .pinned && pinnedCount == 0 { activeFilter = .all }
+            if activeFilter == .links && linksCount == 0 { activeFilter = .all }
+            if activeFilter == .images && imagesCount == 0 { activeFilter = .all }
             selectedID = visibleEntries.first?.id
         }
         .onChange(of: focusRevision) { _, _ in
             filterFocused = true
         }
+    }
+
+    private func filterChip(icon: String, count: Int, filter: ClipboardRules.Filter, help: String) -> some View {
+        let isActive = activeFilter == filter
+        return Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                activeFilter = isActive ? .all : filter
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 7.5, weight: .bold))
+                Text("\(count)")
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(isActive ? .black : tint)
+            .padding(.horizontal, 6)
+            .frame(height: 16)
+            .background(isActive ? tint : tint.opacity(0.14), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(isActive ? "Show all clipboard items" : help)
+        .accessibilityLabel("Toggle \(filter.rawValue.lowercased()) filter")
     }
 
     private func row(_ entry: ClipboardEntry, index: Int) -> some View {
@@ -2752,8 +2767,8 @@ struct ClipboardTabView: View {
             Button("Copy") { copy(entry) }
             Button(entry.pinned ? "Unpin" : "Pin to Top") {
                 store.togglePin(entry)
-                if pinnedOnly && entry.pinned && pinnedCount <= 1 {
-                    pinnedOnly = false
+                if activeFilter == .pinned && entry.pinned && pinnedCount <= 1 {
+                    activeFilter = .all
                 }
             }
             if let imageURL {
@@ -2813,14 +2828,57 @@ struct ClipboardImageDrag: ViewModifier {
     }
 }
 
-/// A 34×24 picture for an image entry, loaded once from the history folder.
+/// Downsampled in-memory thumbnail cache for Clipboard & Screenshots rows so 4K/5K PNGs are never
+/// decoded at full resolution on the main thread when scrolling.
+enum ThumbnailCache {
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let c = NSCache<NSURL, NSImage>()
+        c.countLimit = 96
+        return c
+    }()
+    private static let queue = DispatchQueue(label: "local.island.thumbnails", qos: .userInitiated, attributes: .concurrent)
+
+    static func cached(for url: URL) -> NSImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    static func load(url: URL, maxPixelSize: Int = 96, completion: @escaping (NSImage?) -> Void) {
+        if let hit = cached(for: url) {
+            completion(hit)
+            return
+        }
+        queue.async {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            var result: NSImage?
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                result = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            } else {
+                result = NSImage(contentsOf: url)
+            }
+            if let result {
+                cache.setObject(result, forKey: url as NSURL)
+            }
+            DispatchQueue.main.async {
+                completion(result)
+            }
+        }
+    }
+}
+
+/// A 34×24 picture for an image entry, loaded once via downsampled thumbnail cache.
 struct ClipboardThumb: View {
     let url: URL
     @State private var image: NSImage?
 
     var body: some View {
         Group {
-            if let image {
+            if let image = image ?? ThumbnailCache.cached(for: url) {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(.gray)
@@ -2829,7 +2887,11 @@ struct ClipboardThumb: View {
         .frame(width: 34, height: 24)
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.12), lineWidth: 0.5) }
-        .onAppear { image = NSImage(contentsOf: url) }
+        .onAppear {
+            if image == nil {
+                ThumbnailCache.load(url: url) { loaded in image = loaded }
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -2840,11 +2902,16 @@ struct ScreenshotsTabView: View {
     @ObservedObject var store: ScreenshotStore
     let tint: Color
     var showHeader: Bool = true
+    var inShelfCheck: ((URL) -> Bool)? = nil
     var onPreview: ((URL) -> Void)? = nil
     var onOCR: ((URL) -> Void)? = nil
+    var onAddToShelf: ((URL) -> Void)? = nil
+    var onAirDrop: ((URL) -> Void)? = nil
+    var onTrash: ((ScreenshotItem) -> Void)? = nil
 
     @State private var hovered: String?
     @State private var copied: String?
+    @State private var ocrCopied: String?
 
     private var shortFolder: String {
         let path = store.folder.path
@@ -2972,7 +3039,8 @@ struct ScreenshotsTabView: View {
 
     private func row(_ item: ScreenshotItem) -> some View {
         let stamp = ScreenshotRules.stamp(item.taken, now: Date())
-        return HStack(spacing: 7) {
+        let inShelf = inShelfCheck?(item.url) ?? false
+        return HStack(spacing: 6) {
             HStack(spacing: 7) {
                 ClipboardThumb(url: item.url)
                 VStack(alignment: .leading, spacing: 1) {
@@ -2986,11 +3054,17 @@ struct ScreenshotsTabView: View {
             .help("Open \(item.id)")
 
             if let onOCR {
-                Button { onOCR(item.url) } label: {
-                    Image(systemName: "text.viewfinder")
+                Button {
+                    onOCR(item.url)
+                    ocrCopied = item.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                        if ocrCopied == item.id { ocrCopied = nil }
+                    }
+                } label: {
+                    Image(systemName: ocrCopied == item.id ? "checkmark" : "text.viewfinder")
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Color.gray)
-                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                        .foregroundStyle(ocrCopied == item.id ? tint : Color.gray)
+                        .frame(width: 17, height: 18).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Copy text from screenshot (OCR)").accessibilityLabel("Copy text from screenshot")
@@ -2999,13 +3073,25 @@ struct ScreenshotsTabView: View {
                 Image(systemName: copied == item.id ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(copied == item.id ? tint : Color.gray)
-                    .frame(width: 18, height: 18).contentShape(Rectangle())
+                    .frame(width: 17, height: 18).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Copy screenshot").accessibilityLabel("Copy screenshot")
+            if let onAddToShelf {
+                Button { onAddToShelf(item.url) } label: {
+                    Image(systemName: inShelf ? "checkmark.circle.fill" : "tray.and.arrow.down")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(inShelf ? tint : Color.gray)
+                        .frame(width: 17, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(inShelf)
+                .help(inShelf ? "Already in Shelf" : "Add screenshot to Shelf")
+                .accessibilityLabel(inShelf ? "Already in Shelf" : "Add screenshot to Shelf")
+            }
             Button { onPreview?(item.url) } label: {
                 Image(systemName: "eye").font(.system(size: 9.5, weight: .semibold))
-                    .frame(width: 18, height: 18).contentShape(Rectangle())
+                    .frame(width: 17, height: 18).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.gray)
             .help("Quick Look").accessibilityLabel("Preview screenshot")
@@ -3016,6 +3102,32 @@ struct ScreenshotsTabView: View {
                     in: RoundedRectangle(cornerRadius: 6))
         .onHover { inside in
             if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
+        }
+        .contextMenu {
+            Button("Copy Screenshot") { copyItem(item) }
+            if let onOCR {
+                Button("Copy Text from Screenshot (OCR)") {
+                    onOCR(item.url)
+                    ocrCopied = item.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                        if ocrCopied == item.id { ocrCopied = nil }
+                    }
+                }
+            }
+            Button("Quick Look") { onPreview?(item.url) }
+            Button("Open") { store.open(item) }
+            Button("Reveal in Finder") { store.reveal(item) }
+            Divider()
+            if let onAddToShelf, !inShelf {
+                Button("Add to Shelf") { onAddToShelf(item.url) }
+            }
+            if let onAirDrop {
+                Button("Share via AirDrop…") { onAirDrop(item.url) }
+            }
+            if let onTrash {
+                Divider()
+                Button("Move to Trash") { onTrash(item) }
+            }
         }
         .modifier(ClipboardImageDrag(url: item.url))
         .accessibilityElement(children: .contain)
@@ -3077,51 +3189,55 @@ struct CompactWingView: View {
     }
 
     @ViewBuilder var leading: some View {
-        if model.playing { IslandCoverArt(model: model, tint: tint, size: 22) }
-        else if model.session.running {
-            Image(systemName: "timer").font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
-        } else if model.showsCalendarActivity {
+        switch model.compactPrimary.signal {
+        case .playing:
+            IslandCoverArt(model: model, tint: tint, size: 22)
+        case .session:
+            Image(systemName: model.session.running ? "timer" : "pause.fill")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
+        case .urgentCalendar, .calendar:
             Image(systemName: "calendar").font(.system(size: 12, weight: .medium))
                 .foregroundStyle(model.calendarUrgent ? .orange : tint).frame(width: 25)
-        } else if model.showsWeatherActivity {
+        case .weather:
             Image(systemName: model.weatherSymbol).font(.system(size: 12, weight: .medium))
                 .foregroundStyle(tint).frame(width: 25)
-        } else {
+        case .downloads, .mixer, nil:
             Image(systemName: model.awakeUntil != nil ? "cup.and.saucer.fill" : "waveform")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(tint).frame(width: 25)
         }
     }
 
     @ViewBuilder var trailing: some View {
-        if model.calendarUrgent {
+        switch model.compactSecondary.signal {
+        case .urgentCalendar:
             Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit().contentTransition(.numericText()).foregroundStyle(.orange).frame(width: 25)
-        } else if model.session.hasActivity {
+        case .session:
             HStack(spacing: 3) {
                 Image(systemName: model.session.running ? "timer" : "pause.fill").font(.system(size: 8))
                 Text(model.clock).font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
             }.foregroundStyle(tint)
-        } else if model.playing {
+        case .playing:
             PlaybackVisualizer(style: "Bars", playing: model.playing, visible: true,
                                reduceMotion: prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                                color: musicTint, spectrum: model.spectrum).frame(width: 25, height: 20)
-        } else if model.showsCalendarActivity {
+        case .calendar:
             Text(model.calendarBadge).font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).frame(width: 25)
-        } else if model.showsWeatherActivity {
+        case .weather:
             Text(model.weatherTemperatureText).font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit().contentTransition(.numericText()).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7).frame(width: 25)
-        } else if model.showsDownloadsActivity {
+        case .downloads:
             HStack(spacing: 3) {
                 Image(systemName: "arrow.down").font(.system(size: 8, weight: .semibold))
                 Text(model.leadDownload.flatMap {
                     DownloadRules.percentText(bytes: $0.bytes, total: $0.total)
                 } ?? "…").font(.system(size: 9, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
             }.foregroundStyle(tint).frame(width: 25)
-        } else if model.showsMixerActivity {
+        case .mixer:
             Image(systemName: "slider.vertical.3").font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(tint).frame(width: 25)
-        } else {
+        case nil:
             Image(systemName: model.charging ? "bolt.fill" : (prefs.theme.motif == .catEars ? "pawprint.fill" : "circle.fill"))
                 .font(.system(size: prefs.theme.motif == .catEars && !model.charging ? 9 : 8))
                 .foregroundStyle(tint).frame(width: 25)

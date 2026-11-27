@@ -854,12 +854,29 @@ struct ScreenHubView: View {
                     ScreenshotsTabView(store: model.screenshots,
                                        tint: tint,
                                        showHeader: false,
+                                       inShelfCheck: { model.files.contains($0) },
                                        onPreview: { model.onPreviewImage?($0) },
                                        onOCR: { url in
                                            ImageActions.extractTextToClipboard(from: url, onText: { text in
                                                if model.clipboard.recording { model.clipboard.record(text) }
                                            }) { msg in
+                                               model.feedback(.control)
                                                model.showGestureHint(msg)
+                                           }
+                                       },
+                                       onAddToShelf: { url in
+                                           model.addFiles([url])
+                                           model.feedback(.control)
+                                           model.showGestureHint("Added \(url.lastPathComponent) to Shelf")
+                                       },
+                                       onAirDrop: { url in
+                                           model.airDropFiles([url])
+                                       },
+                                       onTrash: { item in
+                                           if model.screenshots.trash(item) {
+                                               model.removeFile(item.url)
+                                               model.feedback(.control)
+                                               model.showGestureHint("Moved \(item.id) to Trash")
                                            }
                                        })
                 case .watch:

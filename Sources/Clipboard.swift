@@ -139,10 +139,24 @@ enum ClipboardRules {
         pasteOnClick && trusted && !optionHeld
     }
 
-    /// Filters clipboard history by query (case- and diacritic-insensitive) and optional pinned-only mode
-    /// while preserving pinned-first ordering.
-    static func filtered(_ entries: [ClipboardEntry], query: String, pinnedOnly: Bool = false) -> [ClipboardEntry] {
-        let base = pinnedOnly ? entries.filter(\.pinned) : entries
+    enum Filter: String, CaseIterable, Equatable {
+        case all = "All"
+        case pinned = "Pinned"
+        case links = "Links"
+        case images = "Images"
+    }
+
+    /// Filters clipboard history by query (case- and diacritic-insensitive), optional pinned-only mode,
+    /// and content-type filter while preserving pinned-first ordering.
+    static func filtered(_ entries: [ClipboardEntry], query: String, pinnedOnly: Bool = false, filter: Filter = .all) -> [ClipboardEntry] {
+        var base = entries
+        if pinnedOnly || filter == .pinned {
+            base = base.filter(\.pinned)
+        } else if filter == .links {
+            base = base.filter { !$0.isImage && detectedURL(in: $0.text) != nil }
+        } else if filter == .images {
+            base = base.filter(\.isImage)
+        }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return base }
         return base.filter {

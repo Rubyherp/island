@@ -580,18 +580,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let now = Date.timeIntervalSinceReferenceDate
         let openDelay = prefs.openDelay
         let closeDelay = prefs.closingDelay
-        if Date() < animationUntil {
-            schedulePointerWakeup(now: now, openDelay: openDelay, closeDelay: closeDelay)
-            syncPointerMonitor()
-            return
-        }
         let point = NSEvent.mouseLocation
         let hitRect = model.expanded ? visibleFrame(presentation: model.presentation).insetBy(dx: -7, dy: -7) : compactPillFrame(bounced: model.compactBounced)
         let inside = hitRect.contains(point)
         let editing = panel.isKeyWindow && panel.firstResponder is NSTextView
         let held = model.pinned || model.interacting || model.dropTarget || model.airDropTarget || editing || NSEvent.pressedMouseButtons != 0 || Date() < showUntil
         let opensOnHover = CompactBounce.opensOnHover(hoverEnabled: prefs.hoverEnabled, hoverBounce: prefs.hoverBounce)
-        if let action = intent.action(inside: inside, expanded: model.expanded, held: held, hoverEnabled: opensOnHover, now: now, openDelay: openDelay, closeDelay: closeDelay) {
+        let action = intent.action(inside: inside, expanded: model.expanded, held: held, hoverEnabled: opensOnHover, now: now, openDelay: openDelay, closeDelay: closeDelay)
+        // Record entry/exit while a resize is still animating so dwell time is
+        // measured from the real pointer event, not from the animation's end.
+        if Date() < animationUntil {
+            schedulePointerWakeup(now: now, openDelay: openDelay, closeDelay: closeDelay)
+            syncPointerMonitor()
+            return
+        }
+        if let action {
             setPresentation(action ? (prefs.hoverPreview ? .preview : .full) : .compact)
             schedulePointerWakeup(now: now, openDelay: openDelay, closeDelay: closeDelay)
             syncPointerMonitor()
