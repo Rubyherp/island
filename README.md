@@ -11,7 +11,7 @@ from.</p>
 
 <p align="center">
   <code>macOS 14+</code> · <code>Swift &amp; SwiftUI</code> · <code>No account</code> ·
-  <code>No telemetry</code> · <code>No subscription</code> · <code>v1.13.4</code>
+  <code>No telemetry</code> · <code>No subscription</code> · <code>v1.14.0</code>
 </p>
 
 ---

@@ -523,11 +523,11 @@ enum OnboardingPlan {
 /// `release.sh` bumps the number, and this list is the part a person reads.
 enum WhatsNew {
     static let notes = [
-        "**Make an event from the notch** — a plus in Calendar takes one line, ranges included: “Lunch friday 13:00 to 15:00”.",
-        "**Push a task later from its row** — In 2 hours, Tonight, Tomorrow morning or Next week, without opening Reminders.",
-        "**Quick-add reads dates** — “Standup wednesday at 3pm”, “Renew 12 Dec”, “12/12”, “the 12th”, “next friday”.",
-        "**“Tonight” means one thing now**, typed or picked, and it stays tonight until 20:00 has gone.",
-        "**The collapsed notch's wings come from one table**, so a section's rank is a row — and a Mixer or Downloads wing finally says its own name.",
+        "**An island on every display** — secondary monitors keep their own pill, hover previews in place, and volume overlays follow your pointer.",
+        "**System telemetry inspector & process controls** — inspect CPU, memory, thermal and network cards, and Activate, Reveal, or Quit top processes.",
+        "**Screen Watch freeze, snapshots & live OCR** — pause any watched window, save a PNG snapshot, or extract text from Screen Watch, Camera Mirror, and Shelf images.",
+        "**Focus soundscapes, streaks & Reminder filters** — ambient audio, daily streaks, priority badges, list filters, and 1-click Focus from any task.",
+        "**Shelf power actions & smart auto-peek** — Quick Look preview, 1-click archive extraction, Clipboard pin filters/transforms, and 2-minute meeting auto-peek.",
     ]
 }
 

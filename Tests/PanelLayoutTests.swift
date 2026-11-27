@@ -10,8 +10,8 @@ struct PanelLayoutTests {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let prefs = Preferences(store: store)
-        assert(prefs.visibleTabs == [0, 1, 2, 4, 5, 6, 7, 8, 9, 10], "Every section, Shots included, is visible on a fresh install")
-        assert(prefs.tabOrder == [0, 1, 7, 8, 9, 10, 4, 5, 6, 2], "Mixer, Clipboard, Downloads and Shots sit after Music, Tasks before Shelf")
+        assert(prefs.visibleTabs == [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11], "Every section, Shots and System included, is visible on a fresh install")
+        assert(prefs.tabOrder == [0, 1, 7, 8, 9, 10, 11, 4, 5, 6, 2], "Mixer, Clipboard, Downloads, Shots and System sit after Music, Tasks before Shelf")
         // HUD pack: bars carry levels, messages carry device/status text, warnings get their own tint.
         assert(HUDKind.volume(50, muted: false).showsBar && HUDKind.brightness(50).showsBar)
         assert(HUDKind.battery(42, charging: true).showsBar && HUDKind.battery(42, charging: false).level == 42)
@@ -239,7 +239,7 @@ struct PanelLayoutTests {
         let presenter = ActivityPresenter()
         let sampleCard = ActivityCard(kind: .output, title: "Sound output changed", detail: "Test output")
         presenter.show(sampleCard, below: expanded, color: prefs.color)
-        drain(); assert(presenter.panel?.isVisible == true && presenter.panel?.frame.width == 320)
+        drain(); assert(presenter.panel?.isVisible == true && presenter.panel?.frame.width == 332)
         presenter.position(below: compact)
         assert(presenter.panel?.frame.maxY == compact.minY - 8)
         drain(4.2); assert(presenter.panel == nil, "Activity cards must dismiss automatically")
@@ -385,8 +385,8 @@ struct PanelLayoutTests {
         legacy.set([0, 1, 2, 3], forKey: "visibleTabs")
         legacy.set([0, 1, 2, 3], forKey: "tabOrder")
         let migrated = Preferences(store: legacy)
-        assert(migrated.visibleTabs == [0, 1, 2, 4, 5, 6, 7, 8, 9, 10]
-               && migrated.tabOrder == [0, 1, 7, 8, 9, 10, 4, 5, 6, 2],
+        assert(migrated.visibleTabs == [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]
+               && migrated.tabOrder == [0, 1, 7, 8, 9, 10, 11, 4, 5, 6, 2],
                "A legacy Space choice is dropped and the tabs added since join once on load")
         legacy.removePersistentDomain(forName: legacySuite)
         print("PASS: old tab preferences migrate Calendar, Weather and Tasks in once, without reordering the rest")
@@ -453,14 +453,20 @@ struct PanelLayoutTests {
         model.resetToDefaultTab()
         assert(model.tab == model.defaultTab)
         assert(model.tab != IslandTab.mixer.rawValue || model.defaultTab == IslandTab.mixer.rawValue)
-        // Bluetooth polling is gated on systemHUD, and new preferences persist.
-        assert(!model.bluetooth.isRunning, "Bluetooth polling stays off while System HUDs are off")
+        // Bluetooth polling runs when System HUDs or battery/Bluetooth battery indicators are enabled.
+        prefs.showBattery = false
+        prefs.showBluetoothBattery = false
+        model.syncBluetoothMonitoring()
+        assert(!model.bluetooth.isRunning, "Bluetooth polling stays off while System HUDs and battery indicators are off")
         prefs.systemHUD = true
         model.syncBluetoothMonitoring()
         assert(model.bluetooth.isRunning, "Enabling System HUDs starts Bluetooth monitoring")
         prefs.systemHUD = false
         model.syncBluetoothMonitoring()
         assert(!model.bluetooth.isRunning, "Turning off System HUDs stops Bluetooth monitoring")
+        prefs.showBattery = true
+        prefs.showBluetoothBattery = true
+        model.syncBluetoothMonitoring()
         assert(!prefs.clipboardPaste && !prefs.downloadsAutoShelf && prefs.globalShortcut == GlobalShortcutSpec.off.rawValue)
         prefs.clipboardPaste = true
         prefs.downloadsAutoShelf = true

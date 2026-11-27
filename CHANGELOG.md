@@ -9,6 +9,8 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+## [1.14.0] — 2026-11-27
+
 ### Changed
 
 - **One clock instead of five timers.** The session tick, the media-key watchdog, the clipboard poll,
@@ -27,7 +29,40 @@ Earlier releases are documented in the commit log.
   now hands over the same preview the island itself shows, and a click still opens it. Volume and
   mute overlays follow the pointer's display, brightness stays on the built-in panel.
 
+- **Smoother lyrics transitions, Shelf file persistence, and Focus label fitting.** Synced lyrics
+  scroll and crossfade smoothly without layout jumps, Shelf items persist reliably across restarts
+  without path truncation, and Focus action button labels never clip or wrap across state changes.
+
 ### Added
+
+- **System telemetry inspector and per-process controls.** Clicking any telemetry pill (CPU, GPU,
+  Memory, Thermal, Network, Disk, Battery) opens a two-column inspector drawer with copyable
+  diagnostics, network interface/IP counters, and top processes. Each process row offers a menu and
+  context actions to Activate, Reveal in Finder, Quit, Force Quit, or open Activity Monitor.
+
+- **Screen Watch freeze, snapshots, and shared live OCR.** Screen Watch can now freeze the live
+  frame in place, save a PNG snapshot straight to disk, or run Vision OCR on the current frame and
+  copy the recognized text to the clipboard — sharing the same live OCR pipeline as Camera Mirror.
+
+- **Shelf power actions and download archive extraction.** Shelf rows add 1-click Copy File, Quick
+  Look (with arrow-key navigation), Reveal in Finder, and image OCR. Completed downloads detect
+  archives (`.zip`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar`) for 1-click extraction
+  alongside move-to-trash.
+
+- **Smart auto-peek and interactive activity cards.** Upcoming video meetings automatically peek 2
+  minutes before start with a 1-click **Join** pill, urgent calendar alerts outrank background
+  music in the notch, audio route changes show Bluetooth battery levels, and sustained CPU or
+  thermal spikes surface an **Inspect** card.
+
+- **Focus soundscapes, daily streak, and Reminder filters.** Focus adds built-in ambient
+  soundscapes, quick duration steppers, and a daily session/minute streak counter. Reminders gain
+  priority badges (`!`, `!!`, `!!!`), list and due-date filter pills, and a 1-click button to launch
+  a Focus session bound to any task.
+
+- **Clipboard pin filter, text transforms, and Weather UV/sun details.** Clipboard adds a
+  pinned-only filter pill (preserving pins when clearing history), quick text case/trim transforms,
+  and automatic history capture for OCR results. Weather adds UV index, sunrise/sunset times, and
+  wind unit helpers.
 
 - **A Diagnostics pane that answers "why is it not working".** Settings → Diagnostics shows the
   media-key tap by name — off, no permission, not installed, interrupted, listening — instead of one
@@ -57,8 +92,6 @@ Earlier releases are documented in the commit log.
   and release notes cut from the changelog, then creates the GitHub release for the tag. It prints
   the Gatekeeper warning when the build is not notarized rather than pretending it is signed for
   the world.
-
-### Added
 
 - **The build names itself.** The menu bar menu opens with `Island 1.13.4 (23) · a1b2c3d`, the
   Settings sidebar footer shows the same, and `Island --version` prints it from a shell. The commit
