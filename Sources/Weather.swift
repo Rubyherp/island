@@ -93,20 +93,31 @@ struct WeatherTabView: View {
     let tint: Color
     var currentCity: WeatherCity = .singapore
     var savedCities: [WeatherCity] = []
+    var searchResults: [WeatherCity] = []
+    var searching: Bool = false
+    var searchError: String = ""
     let onSettings: () -> Void
     let onRefresh: () -> Void
     var onToggleUnit: (() -> Void)? = nil
     var onSelectCity: ((WeatherCity) -> Void)? = nil
+    var onRemoveCity: ((WeatherCity) -> Void)? = nil
+    var onSearchCity: ((String) -> Void)? = nil
+    var onFocusInput: (() -> Void)? = nil
     @State private var showingDetails = false
+    @State private var pickingCity = false
+    @State private var cityDraft = ""
+    @FocusState private var cityFieldFocused: Bool
 
     var body: some View {
         Group {
             if let snapshot {
                 content(snapshot)
+            } else if pickingCity {
+                inlineCityPickerOnly
             } else if status.isLoading {
                 VStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Fetching weather…").font(.system(size: 10)).foregroundStyle(.gray)
+                    Text("Fetching weather for \(currentCity.name)…").font(.system(size: 10)).foregroundStyle(.gray)
                 }
             } else {
                 empty
@@ -196,36 +207,63 @@ struct WeatherTabView: View {
                 }
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Button {
-                        if let next = WeatherPlanner.nextCity(after: currentCity, in: savedCities),
+                    HStack(spacing: 4) {
+                        if savedCities.count > 1,
+                           let next = WeatherPlanner.nextCity(after: currentCity, in: savedCities),
                            let onSelectCity {
-                            onSelectCity(next)
-                        } else {
-                            onSettings()
+                            Button {
+                                onSelectCity(next)
+                            } label: {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(tint)
+                                    .frame(width: 15, height: 15)
+                                    .background(tint.opacity(0.14), in: Circle())
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Cycle to \(next.name)")
+                            .accessibilityLabel("Switch to \(next.name)")
                         }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text(snapshot.city).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                            if savedCities.count > 1 {
-                                Image(systemName: "chevron.up.chevron.down")
+                        Button {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                pickingCity.toggle()
+                                if pickingCity { showingDetails = false }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                if status.isLoading {
+                                    ProgressView().controlSize(.mini).scaleEffect(0.65)
+                                }
+                                Text(status.isLoading ? currentCity.displayName : snapshot.city)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(pickingCity ? tint : .white)
+                                    .lineLimit(1)
+                                Image(systemName: pickingCity ? "chevron.up" : "chevron.down")
                                     .font(.system(size: 7, weight: .bold))
                                     .foregroundStyle(tint)
                             }
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(savedCities.count > 1 ? "Click to switch city (\(savedCities.count) saved) · Right-click for city list" : "Change weather city in Settings")
-                    .contextMenu {
-                        ForEach(savedCities) { city in
-                            Button {
-                                onSelectCity?(city)
-                            } label: {
-                                Text(city.id == currentCity.id ? "✓ \(city.displayName)" : city.displayName)
+                        .buttonStyle(.plain)
+                        .help("Click to switch or search city in-place · Right-click for city list")
+                        .contextMenu {
+                            ForEach(quickCities) { city in
+                                Button {
+                                    selectCityInPlace(city)
+                                } label: {
+                                    Text(city.id == currentCity.id ? "✓ \(city.displayName)" : city.displayName)
+                                }
                             }
+                            Divider()
+                            Button("Search City…") {
+                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                    pickingCity = true
+                                    showingDetails = false
+                                }
+                            }
+                            Button("Weather Settings…") { onSettings() }
                         }
-                        Divider()
-                        Button("Choose City in Settings…") { onSettings() }
                     }
                     if let first {
                         Text("H \(WeatherPlanner.temperature(first.high, unit: unit))  L \(WeatherPlanner.temperature(first.low, unit: unit))")
@@ -236,7 +274,7 @@ struct WeatherTabView: View {
                             if status.isFailed {
                                 Text("Offline").font(.system(size: 8, weight: .medium)).foregroundStyle(.orange)
                             } else if status.isLoading {
-                                Text("Updating…").font(.system(size: 8)).foregroundStyle(.gray)
+                                Text("Updating…").font(.system(size: 8)).foregroundStyle(tint)
                             } else {
                                 Text("Feels \(WeatherPlanner.temperature(snapshot.current.apparent, unit: unit))")
                                     .font(.system(size: 8)).foregroundStyle(.gray).monospacedDigit()
@@ -250,7 +288,10 @@ struct WeatherTabView: View {
                 }
             }.frame(height: 48)
 
-            if showingDetails {
+            if pickingCity {
+                cityPickerStrip
+                    .frame(height: 46)
+            } else if showingDetails {
                 conditionsDetailStrip(snapshot, firstDay: first)
                     .frame(height: 46)
             } else {
@@ -379,15 +420,165 @@ struct WeatherTabView: View {
         return .red
     }
 
+    private var quickCities: [WeatherCity] {
+        var list = savedCities
+        for preset in WeatherCity.presets where !list.contains(where: { $0.id == preset.id }) {
+            list.append(preset)
+        }
+        return list
+    }
+
+    private func selectCityInPlace(_ city: WeatherCity) {
+        onSelectCity?(city)
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            pickingCity = false
+        }
+    }
+
+    private var cityPickerStrip: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(tint)
+                TextField("Search city or place…", text: $cityDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 10))
+                    .focused($cityFieldFocused)
+                    .onSubmit {
+                        let q = cityDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !q.isEmpty { onSearchCity?(q) }
+                    }
+                    .simultaneousGesture(TapGesture().onEnded { onFocusInput?() })
+                if searching {
+                    ProgressView().controlSize(.mini).scaleEffect(0.65)
+                } else if !cityDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("Search") {
+                        onSearchCity?(cityDraft.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 7)
+                    .frame(height: 15)
+                    .background(tint, in: Capsule())
+                }
+                Button {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        pickingCity = false
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.gray)
+                }
+                .buttonStyle(.plain)
+                .help("Close city switcher")
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    onFocusInput?()
+                    cityFieldFocused = true
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    if !searchResults.isEmpty {
+                        ForEach(searchResults) { city in
+                            Button {
+                                cityDraft = ""
+                                selectCityInPlace(city)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "mappin.and.ellipse")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                    Text(city.displayName)
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 8)
+                                .frame(height: 19)
+                                .background(tint, in: Capsule())
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        ForEach(quickCities) { city in
+                            let active = city.id == currentCity.id
+                            let isSaved = savedCities.contains(where: { $0.id == city.id })
+                            HStack(spacing: 3) {
+                                Button {
+                                    selectCityInPlace(city)
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        if active {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 7, weight: .bold))
+                                        }
+                                        Text(city.name)
+                                            .font(.system(size: 8.5, weight: active ? .bold : .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(active ? .black : .white.opacity(0.9))
+                                }
+                                .buttonStyle(.plain)
+                                if isSaved && !active && savedCities.count > 1, let onRemoveCity {
+                                    Button {
+                                        onRemoveCity(city)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 6.5, weight: .bold))
+                                            .foregroundStyle(.gray)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Remove \(city.name)")
+                                }
+                            }
+                            .padding(.horizontal, 7)
+                            .frame(height: 19)
+                            .background(active ? tint : Color.white.opacity(isSaved ? 0.10 : 0.05), in: Capsule())
+                        }
+                        if !searchError.isEmpty {
+                            Text(searchError)
+                                .font(.system(size: 8))
+                                .foregroundStyle(.orange)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .frame(height: 22)
+        }
+    }
+
+    private var inlineCityPickerOnly: some View {
+        VStack(spacing: 8) {
+            Text("Choose a city").font(.system(size: 12, weight: .semibold))
+            cityPickerStrip
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var empty: some View {
         VStack(spacing: 5) {
             Image(systemName: "cloud.sun.fill").font(.system(size: 24)).foregroundStyle(tint)
             Text(status.isFailed ? "Weather is offline" : "Your sky, at a glance.")
                 .font(.system(size: 13, weight: .medium))
-            Text(status.isFailed ? "The last fetch failed. Check your connection and try again." : "Choose a city in Settings, or refresh when you're online.")
+            Text(status.isFailed ? "The last fetch failed. Check your connection and try again." : "Choose a city right here, or refresh when you're online.")
                 .font(.system(size: 9)).foregroundStyle(.gray).multilineTextAlignment(.center).lineLimit(2)
             HStack(spacing: 12) {
-                Button("Choose city") { onSettings() }
+                Button("Choose city") {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        pickingCity = true
+                    }
+                }
                 if status.isFailed { Button("Try again") { onRefresh() } }
             }.buttonStyle(.plain).font(.system(size: 10, weight: .medium)).foregroundStyle(tint)
         }.frame(maxWidth: .infinity)

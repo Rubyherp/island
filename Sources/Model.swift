@@ -493,6 +493,7 @@ final class IslandState: ObservableObject {
     var artworkAttempts = 0
     var artworkRetryAfter = Date.distantPast
     @Published var mediaError = false
+    var weatherRevision = 0
     @Published var awakeUntil: Date?
     @Published var awakeMinutes = 0
     @Published var awakeIndefinite = false
@@ -1841,12 +1842,15 @@ final class IslandState: ObservableObject {
         }
     }
     func refreshWeather(force: Bool = false) {
-        guard !weatherStatus.isLoading else { return }
+        guard force || !weatherStatus.isLoading else { return }
+        weatherRevision += 1
+        let revision = weatherRevision
+        let targetCity = prefs.weatherCity
         weatherStatus = .loading
         weatherError = ""
-        weatherClient.fetch(prefs.weatherCity) { [weak self] result in
+        weatherClient.fetch(targetCity) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.weatherRevision == revision else { return }
                 switch result {
                 case .success(let snapshot):
                     self.weather = snapshot
@@ -1885,14 +1889,14 @@ final class IslandState: ObservableObject {
     }
     func selectWeatherCity(_ city: WeatherCity) {
         prefs.weatherCity = city
-        prefs.savedWeatherCities = WeatherPlanner.insertingCity(city, into: prefs.savedWeatherCities)
+        if !prefs.savedWeatherCities.contains(where: { $0.id == city.id }) {
+            prefs.savedWeatherCities = WeatherPlanner.insertingCity(city, into: prefs.savedWeatherCities)
+        }
         weatherQuery = city.name
         weatherResults = []
         weatherError = ""
-        weather = nil
-        prefs.store.removeObject(forKey: "weatherCache")
-        weatherStatus = .idle
-        refreshWeather()
+        feedback(.control)
+        refreshWeather(force: true)
     }
     func removeSavedWeatherCity(_ city: WeatherCity) {
         prefs.savedWeatherCities = WeatherPlanner.removingCity(city, from: prefs.savedWeatherCities, keeping: prefs.weatherCity)
