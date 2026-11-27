@@ -803,7 +803,7 @@ struct IslandView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 5) {
                                 Button { model.openPlayer() } label: { Text(model.track).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
-                                    .buttonStyle(.plain).help("Open \(model.playerDisplayName)")
+                                    .buttonStyle(.plain).help("Open \(model.playerDisplayName) · Right-click to copy track info")
                                 Spacer(minLength: 0)
                                 favoriteButton
                             }.frame(height: 20)
@@ -817,6 +817,19 @@ struct IslandView: View {
                                 iconButton("goforward.15", title: "Forward 15 seconds") { model.jump(15) }.disabled(!model.canSeek)
                                 iconButton(model.playback.repeatMode == "one" ? "repeat.1" : "repeat", title: "Repeat: \(model.playback.repeatMode ?? "unavailable")", color: model.playback.repeatMode != nil && model.playback.repeatMode != "off" ? tint : .gray) { model.cycleRepeat() }.disabled(model.playback.repeatMode == nil)
                             }.disabled(model.player.isEmpty || model.mediaError)
+                        }
+                        .contextMenu {
+                            if !model.player.isEmpty && !model.track.isEmpty && model.track != "Ready when you are" && model.track != "Not Playing" {
+                                Button("Copy “\(model.artist.isEmpty ? model.track : "\(model.track) — \(model.artist)")”") {
+                                    model.copyNowPlayingTrack()
+                                }
+                                Divider()
+                            }
+                            Button("Open \(model.playerDisplayName)") { model.openPlayer() }
+                            if !model.player.isEmpty {
+                                Button("Show Synchronized Lyrics") { model.toggleMediaSubmode(.lyrics) }
+                                Button("Show Up Next Queue") { model.toggleMediaSubmode(.queue) }
+                            }
                         }
                     case .queue:
                         QueueView(model: model, tint: musicTint)
@@ -1118,16 +1131,21 @@ struct IslandView: View {
                         onOpenCalendar: { model.openCalendar() },
                         onOpenEvent: { model.openCalendarEvent($0) },
                         onJoin: { model.openMeeting($0) },
-                        onAddEvent: { model.addCalendarEvent($0) })
+                        onAddEvent: { model.addCalendarEvent($0) },
+                        onStartFocus: { model.startFocusOnEvent($0) },
+                        onCopyText: { text, hint in model.copyTextToPasteboard(text, hint: hint) })
     }
     var weatherView: some View {
         WeatherTabView(snapshot: model.weather,
                        status: model.weatherStatus,
                        unit: WeatherUnit(rawValue: prefs.weatherUnit) ?? .celsius,
                        tint: tint,
+                       currentCity: prefs.weatherCity,
+                       savedCities: prefs.savedWeatherCities,
                        onSettings: { model.settingsSection = "Weather"; model.onSettings?() },
                        onRefresh: { model.refreshWeather(force: true) },
-                       onToggleUnit: { model.toggleWeatherUnit() })
+                       onToggleUnit: { model.toggleWeatherUnit() },
+                       onSelectCity: { model.selectWeatherCity($0) })
     }
     var mixerView: some View {
         VStack(spacing: 4) {

@@ -910,6 +910,34 @@ enum CalendarPlanner {
         if !event.calendarName.isEmpty { parts.append(event.calendarName) }
         return parts.joined(separator: " · ")
     }
+
+    /// Computes a Focus session duration in minutes (`1...180`) for a calendar event:
+    /// remaining minutes when the event is currently running, full event duration when upcoming,
+    /// or `fallback` for all-day/ended events.
+    static func focusMinutes(for event: CalendarEventSnapshot, now: Date, fallback: Int = 25) -> Int {
+        let clampedFallback = min(180, max(1, fallback))
+        guard !event.allDay, event.end > now else { return clampedFallback }
+        let seconds = event.start <= now
+            ? event.end.timeIntervalSince(now)
+            : event.end.timeIntervalSince(event.start)
+        let minutes = Int((seconds / 60).rounded(.up))
+        guard minutes > 0 else { return clampedFallback }
+        return min(180, max(1, minutes))
+    }
+
+    /// Plain-text summary line suitable for copying to the clipboard.
+    static func summaryText(for event: CalendarEventSnapshot) -> String {
+        var parts = [event.displayTitle]
+        if event.allDay {
+            parts.append("All day")
+        } else {
+            parts.append("\(timeText(event.start))–\(timeText(event.end))")
+        }
+        if !event.location.isEmpty {
+            parts.append(event.location)
+        }
+        return parts.joined(separator: " · ")
+    }
 }
 
 /// Calendar's private-but-stable URL scheme opens one event. Non-recurring events use the item
@@ -3690,6 +3718,30 @@ enum WeatherCode {
 }
 
 enum WeatherPlanner {
+    static let savedCitiesLimit = 5
+
+    /// Inserts or promotes `city` to the front of the saved cities list, deduplicating by coordinates (`id`).
+    static func insertingCity(_ city: WeatherCity, into list: [WeatherCity], limit: Int = savedCitiesLimit) -> [WeatherCity] {
+        var rest = list.filter { $0.id != city.id }
+        rest.insert(city, at: 0)
+        return Array(rest.prefix(max(1, limit)))
+    }
+
+    /// Removes `city` from `list`, always keeping `current` so the list is never empty.
+    static func removingCity(_ city: WeatherCity, from list: [WeatherCity], keeping current: WeatherCity) -> [WeatherCity] {
+        let filtered = list.filter { $0.id != city.id }
+        return filtered.isEmpty ? [current] : filtered
+    }
+
+    /// Returns the next saved city after `current` (wrapping around), or `nil` when fewer than 2 cities exist.
+    static func nextCity(after current: WeatherCity, in list: [WeatherCity]) -> WeatherCity? {
+        guard list.count > 1 else { return nil }
+        if let idx = list.firstIndex(where: { $0.id == current.id }) {
+            return list[(idx + 1) % list.count]
+        }
+        return list.first
+    }
+
     static func temperature(_ celsius: Double, unit: WeatherUnit) -> String {
         "\(Int(unit.value(celsius).rounded()))°"
     }

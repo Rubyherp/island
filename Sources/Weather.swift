@@ -91,9 +91,12 @@ struct WeatherTabView: View {
     let status: WeatherStatus
     let unit: WeatherUnit
     let tint: Color
+    var currentCity: WeatherCity = .singapore
+    var savedCities: [WeatherCity] = []
     let onSettings: () -> Void
     let onRefresh: () -> Void
     var onToggleUnit: (() -> Void)? = nil
+    var onSelectCity: ((WeatherCity) -> Void)? = nil
     @State private var showingDetails = false
 
     var body: some View {
@@ -193,12 +196,37 @@ struct WeatherTabView: View {
                 }
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Button(action: onSettings) {
-                        Text(snapshot.city).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                            .contentShape(Rectangle())
+                    Button {
+                        if let next = WeatherPlanner.nextCity(after: currentCity, in: savedCities),
+                           let onSelectCity {
+                            onSelectCity(next)
+                        } else {
+                            onSettings()
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(snapshot.city).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                            if savedCities.count > 1 {
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 7, weight: .bold))
+                                    .foregroundStyle(tint)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Change weather city in Settings")
+                    .help(savedCities.count > 1 ? "Click to switch city (\(savedCities.count) saved) · Right-click for city list" : "Change weather city in Settings")
+                    .contextMenu {
+                        ForEach(savedCities) { city in
+                            Button {
+                                onSelectCity?(city)
+                            } label: {
+                                Text(city.id == currentCity.id ? "✓ \(city.displayName)" : city.displayName)
+                            }
+                        }
+                        Divider()
+                        Button("Choose City in Settings…") { onSettings() }
+                    }
                     if let first {
                         Text("H \(WeatherPlanner.temperature(first.high, unit: unit))  L \(WeatherPlanner.temperature(first.low, unit: unit))")
                             .font(.system(size: 9)).foregroundStyle(.gray).monospacedDigit()
@@ -401,6 +429,41 @@ extension SettingsView {
                 }
                 if !model.weatherError.isEmpty {
                     Text(model.weatherError).font(.system(size: 10)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                if prefs.savedWeatherCities.count > 1 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Saved cities (click city name in Weather tab to cycle):")
+                            .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            ForEach(prefs.savedWeatherCities) { city in
+                                let active = city.id == prefs.weatherCity.id
+                                HStack(spacing: 4) {
+                                    Button {
+                                        model.selectWeatherCity(city)
+                                    } label: {
+                                        Text(city.name)
+                                            .font(.system(size: 10, weight: active ? .semibold : .medium))
+                                            .foregroundStyle(active ? .black : .white)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if !active {
+                                        Button {
+                                            model.removeSavedWeatherCity(city)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 7.5, weight: .bold))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Remove \(city.name)")
+                                    }
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .background(active ? prefs.color : Color.white.opacity(0.06), in: Capsule())
+                            }
+                        }
+                    }
                 }
                 Text("Current: \(prefs.weatherCity.displayName)").font(.system(size: 10)).foregroundStyle(.secondary)
             }

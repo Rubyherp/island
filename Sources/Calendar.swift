@@ -207,6 +207,8 @@ struct CalendarTabView: View {
     let onOpenEvent: (CalendarEventSnapshot) -> Void
     let onJoin: (URL) -> Void
     var onAddEvent: ((String) -> Bool)? = nil
+    var onStartFocus: ((CalendarEventSnapshot) -> Void)? = nil
+    var onCopyText: ((String, String) -> Void)? = nil
 
     @State private var adding = false
     @State private var draftText = ""
@@ -370,7 +372,8 @@ struct CalendarTabView: View {
                         LazyVStack(spacing: 3) {
                             ForEach(filtered) { event in
                                 CalendarEventRow(event: event, now: context.date, tint: tint,
-                                                 onOpenEvent: onOpenEvent, onJoin: onJoin)
+                                                 onOpenEvent: onOpenEvent, onJoin: onJoin,
+                                                 onStartFocus: onStartFocus, onCopyText: onCopyText)
                             }
                         }
                         .padding(.trailing, 2)
@@ -414,69 +417,119 @@ struct CalendarEventRow: View {
     let tint: Color
     let onOpenEvent: (CalendarEventSnapshot) -> Void
     let onJoin: (URL) -> Void
+    var onStartFocus: ((CalendarEventSnapshot) -> Void)? = nil
+    var onCopyText: ((String, String) -> Void)? = nil
+
+    private var meetingLink: URL? {
+        CalendarPlanner.meetingURL(for: event)
+    }
 
     private var joinURL: URL? {
         guard CalendarPlanner.isJoinable(event, now: now) else { return nil }
-        return CalendarPlanner.meetingURL(for: event)
+        return meetingLink
+    }
+
+    private var focusMinutes: Int {
+        CalendarPlanner.focusMinutes(for: event, now: now)
     }
 
     var body: some View {
-        Button {
-            if let url = joinURL { onJoin(url) } else { onOpenEvent(event) }
-        } label: {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5).fill(Color(calendarHex: event.colorHex))
-                    .frame(width: 3, height: 24)
-                Group {
-                    if event.allDay { Text("All day") }
-                    else { Text(event.start, format: .dateTime.hour().minute()) }
-                }
-                .font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(event.isRunning(at: now) ? tint : .white.opacity(0.8))
-                .frame(width: 56, alignment: .leading).lineLimit(1).minimumScaleFactor(0.75)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(event.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                    Text(CalendarPlanner.detail(for: event, now: now)).font(.system(size: 8.5))
-                        .foregroundStyle(.gray).lineLimit(1)
-                }
-                Spacer(minLength: 2)
-                if joinURL != nil {
-                    let urgent = CalendarPlanner.isSoon(event, now: now, within: 5 * 60) || event.isRunning(at: now)
-                    HStack(spacing: 3) {
-                        Image(systemName: "video.fill").font(.system(size: 7))
-                        Text("Join").font(.system(size: 8.5, weight: .bold))
+        HStack(spacing: 6) {
+            Button {
+                if let url = joinURL { onJoin(url) } else { onOpenEvent(event) }
+            } label: {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color(calendarHex: event.colorHex))
+                        .frame(width: 3, height: 24)
+                    Group {
+                        if event.allDay { Text("All day") }
+                        else { Text(event.start, format: .dateTime.hour().minute()) }
                     }
-                    .foregroundStyle(urgent ? .black : tint)
-                    .padding(.horizontal, 7)
-                    .frame(height: 17)
-                    .background(urgent ? tint : tint.opacity(0.16), in: Capsule())
-                } else if !event.allDay {
-                    Text(CalendarPlanner.relativeLabel(for: event, now: now))
-                        .font(.system(size: 9, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(CalendarPlanner.isSoon(event, now: now) ? tint : .gray)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 7).frame(height: 27)
-            .background(.white.opacity(event.isRunning(at: now) ? 0.075 : 0.045),
-                        in: RoundedRectangle(cornerRadius: 7))
-            .overlay(alignment: .bottomLeading) {
-                if let progress = CalendarPlanner.runningProgress(for: event, now: now) {
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(tint.opacity(0.75))
-                            .frame(width: max(6, geo.size.width * progress), height: 2)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    .font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(event.isRunning(at: now) ? tint : .white.opacity(0.8))
+                    .frame(width: 56, alignment: .leading).lineLimit(1).minimumScaleFactor(0.75)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(event.displayTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                        Text(CalendarPlanner.detail(for: event, now: now)).font(.system(size: 8.5))
+                            .foregroundStyle(.gray).lineLimit(1)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    Spacer(minLength: 2)
+                    if joinURL != nil {
+                        let urgent = CalendarPlanner.isSoon(event, now: now, within: 5 * 60) || event.isRunning(at: now)
+                        HStack(spacing: 3) {
+                            Image(systemName: "video.fill").font(.system(size: 7))
+                            Text("Join").font(.system(size: 8.5, weight: .bold))
+                        }
+                        .foregroundStyle(urgent ? .black : tint)
+                        .padding(.horizontal, 7)
+                        .frame(height: 17)
+                        .background(urgent ? tint : tint.opacity(0.16), in: Capsule())
+                    } else if !event.allDay {
+                        Text(CalendarPlanner.relativeLabel(for: event, now: now))
+                            .font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(CalendarPlanner.isSoon(event, now: now) ? tint : .gray)
+                            .lineLimit(1)
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            .buttonStyle(.plain)
             .help(joinURL == nil ? "Open event in Calendar" : "Join meeting")
             .accessibilityLabel(joinURL == nil
                                 ? "\(event.displayTitle), \(CalendarPlanner.relativeLabel(for: event, now: now))"
                                 : "Join \(event.displayTitle)")
+
+            if let onStartFocus, !event.allDay {
+                Button {
+                    onStartFocus(event)
+                } label: {
+                    Image(systemName: "timer")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.gray)
+                        .frame(width: 16, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Start \(focusMinutes)m Focus block for \(event.displayTitle)")
+                .accessibilityLabel("Start Focus for \(event.displayTitle)")
+            }
+        }
+        .padding(.horizontal, 7).frame(height: 27)
+        .background(.white.opacity(event.isRunning(at: now) ? 0.075 : 0.045),
+                    in: RoundedRectangle(cornerRadius: 7))
+        .overlay(alignment: .bottomLeading) {
+            if let progress = CalendarPlanner.runningProgress(for: event, now: now) {
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(tint.opacity(0.75))
+                        .frame(width: max(6, geo.size.width * progress), height: 2)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+        }
+        .contextMenu {
+            if let url = meetingLink {
+                Button("Join Meeting") { onJoin(url) }
+                if let onCopyText {
+                    Button("Copy Meeting Link") {
+                        onCopyText(url.absoluteString, "Copied meeting link")
+                    }
+                }
+            }
+            if let onStartFocus {
+                Button("Start Focus Block (\(focusMinutes)m)") {
+                    onStartFocus(event)
+                }
+            }
+            if let onCopyText {
+                Button("Copy Event Summary") {
+                    onCopyText(CalendarPlanner.summaryText(for: event), "Copied event summary")
+                }
+            }
+            Divider()
+            Button("Open in Calendar") { onOpenEvent(event) }
+        }
     }
 }
 

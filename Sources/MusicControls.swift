@@ -563,6 +563,7 @@ struct LyricsView: View {
     @ObservedObject var model: IslandState
     let tint: Color
     @State private var hoveredIdx: Int?
+    @State private var copiedAll = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.08)) { context in
@@ -580,6 +581,24 @@ struct LyricsView: View {
                     Spacer(minLength: 4)
                     if model.lyricsLoading {
                         ProgressView().controlSize(.mini).scaleEffect(0.7)
+                    }
+                    if !model.currentLyrics.isEmpty {
+                        Button {
+                            model.copyAllLyrics()
+                            copiedAll = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                copiedAll = false
+                            }
+                        } label: {
+                            Image(systemName: copiedAll ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(copiedAll ? tint : .gray)
+                                .frame(width: 15, height: 14)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Copy all lyrics")
+                        .accessibilityLabel("Copy all lyrics")
                     }
                     Button {
                         model.media("playpause")
@@ -699,7 +718,22 @@ struct LyricsView: View {
                                         if inside { hoveredIdx = idx }
                                         else if hoveredIdx == idx { hoveredIdx = nil }
                                     }
-                                    .help(line.isSynced && model.canSeek ? "Jump to \(PlaybackTiming.clock(line.time))" : line.text)
+                                    .contextMenu {
+                                        Button("Copy Lyric Line") {
+                                            model.copyTextToPasteboard(line.text, hint: "Copied lyric line")
+                                        }
+                                        Button("Copy All Lyrics") {
+                                            model.copyAllLyrics()
+                                        }
+                                        if line.isSynced && model.canSeek {
+                                            Divider()
+                                            Button("Jump to \(PlaybackTiming.clock(line.time))") {
+                                                model.feedback(.control)
+                                                model.seek(to: line.time)
+                                            }
+                                        }
+                                    }
+                                    .help(line.isSynced && model.canSeek ? "Jump to \(PlaybackTiming.clock(line.time)) · Right-click to copy" : line.text)
                                     .id(idx)
                                 }
                             }
