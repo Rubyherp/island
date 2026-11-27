@@ -1331,5 +1331,35 @@ struct CoreTests {
         assert(DownloadRules.isArchiveName("bundle.tgz"))
         assert(!DownloadRules.isArchiveName("Installer.dmg"))
         assert(!DownloadRules.isArchiveName(".zip"))
+
+        // Calendar focus block duration & summary text
+        let upcomingMeeting = CalendarEventSnapshot(
+            id: "m1", title: "Architecture sync",
+            start: nowDate.addingTimeInterval(600),
+            end: nowDate.addingTimeInterval(600 + 45 * 60),
+            location: "Room 4", calendarName: "Work"
+        )
+        assert(CalendarPlanner.focusMinutes(for: upcomingMeeting, now: nowDate) == 45,
+               "Upcoming timed event uses its full duration in minutes")
+        let runningMeeting = CalendarEventSnapshot(
+            id: "m2", title: "Live review",
+            start: nowDate.addingTimeInterval(-10 * 60),
+            end: nowDate.addingTimeInterval(20 * 60)
+        )
+        assert(CalendarPlanner.focusMinutes(for: runningMeeting, now: nowDate) == 20,
+               "Running timed event uses its remaining minutes")
+        assert(CalendarPlanner.summaryText(for: upcomingMeeting).contains("Architecture sync") && CalendarPlanner.summaryText(for: upcomingMeeting).contains("Room 4"))
+
+        // Weather saved cities quick-switcher
+        let tokyo = WeatherCity(name: "Tokyo", country: "Japan", admin1: nil, latitude: 35.6895, longitude: 139.69171)
+        let london = WeatherCity(name: "London", country: "UK", admin1: nil, latitude: 51.5074, longitude: -0.1278)
+        var cities = WeatherPlanner.insertingCity(.singapore, into: [])
+        cities = WeatherPlanner.insertingCity(tokyo, into: cities)
+        cities = WeatherPlanner.insertingCity(london, into: cities)
+        assert(cities.map(\.name) == ["London", "Tokyo", "Singapore"])
+        assert(WeatherPlanner.nextCity(after: london, in: cities) == tokyo)
+        assert(WeatherPlanner.nextCity(after: .singapore, in: cities) == london)
+        cities = WeatherPlanner.removingCity(tokyo, from: cities, keeping: london)
+        assert(cities.map(\.name) == ["London", "Singapore"])
     }
 }

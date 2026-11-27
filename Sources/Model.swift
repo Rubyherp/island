@@ -61,6 +61,7 @@ final class Preferences: ObservableObject {
     @Published var calendarLeadMinutes: Int { didSet { save() } }
     @Published var hiddenCalendarIDs: [String] { didSet { save() } }
     @Published var weatherCity: WeatherCity { didSet { save() } }
+    @Published var savedWeatherCities: [WeatherCity] { didSet { save() } }
     @Published var weatherUnit: String { didSet { save() } }
     @Published var weatherCompact: Bool { didSet { save() } }
     @Published var instantClose: Bool { didSet { save() } }
@@ -141,7 +142,10 @@ final class Preferences: ObservableObject {
         calendarLeadMinutes = min(60, max(1, store.integer(forKey: "calendarLeadMinutes")))
         hiddenCalendarIDs = store.stringArray(forKey: "hiddenCalendarIDs") ?? []
         store.register(defaults: ["weatherUnit": WeatherUnit.celsius.rawValue, "weatherCompact": true])
-        weatherCity = store.data(forKey: "weatherCity").flatMap { try? JSONDecoder().decode(WeatherCity.self, from: $0) } ?? .singapore
+        let loadedCity = store.data(forKey: "weatherCity").flatMap { try? JSONDecoder().decode(WeatherCity.self, from: $0) } ?? .singapore
+        weatherCity = loadedCity
+        let decodedCities = store.data(forKey: "savedWeatherCities").flatMap { try? JSONDecoder().decode([WeatherCity].self, from: $0) } ?? []
+        savedWeatherCities = WeatherPlanner.insertingCity(loadedCity, into: decodedCities)
         weatherUnit = store.string(forKey: "weatherUnit") ?? WeatherUnit.celsius.rawValue
         weatherCompact = store.bool(forKey: "weatherCompact")
         store.register(defaults: ["instantClose": true, "visualizerStyle": "Bars"])
@@ -243,6 +247,7 @@ final class Preferences: ObservableObject {
         store.set(weatherUnit, forKey: "weatherUnit")
         store.set(weatherCompact, forKey: "weatherCompact")
         if let data = try? JSONEncoder().encode(weatherCity) { store.set(data, forKey: "weatherCity") }
+        if let data = try? JSONEncoder().encode(savedWeatherCities) { store.set(data, forKey: "savedWeatherCities") }
         store.set(instantClose, forKey: "instantClose")
         store.set(visualizerStyle, forKey: "visualizerStyle")
         if let data = try? JSONEncoder().encode(focusPresets) { store.set(data, forKey: "focusPresets") }
@@ -897,6 +902,36 @@ final class IslandState: ObservableObject {
         persistTimer()
         selectTab(IslandTab.focus.rawValue)
         showGestureHint("Focusing on “\(reminder.displayTitle)”")
+    }
+    func startFocusOnEvent(_ event: CalendarEventSnapshot) {
+        let minutes = CalendarPlanner.focusMinutes(for: event, now: Date(), fallback: prefs.focusMinutes)
+        feedback(.control)
+        session.reset(minutes: minutes, isBreak: false)
+        session.toggle(now: Date())
+        focusAudio.syncWithTimer(running: session.running, isBreak: session.isBreak)
+        persistTimer()
+        selectTab(IslandTab.focus.rawValue)
+        showGestureHint("Focusing for “\(event.displayTitle)” (\(minutes)m)")
+    }
+    func copyTextToPasteboard(_ text: String, hint: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(trimmed, forType: .string)
+        if clipboard.recording { clipboard.record(trimmed) }
+        feedback(.control)
+        showGestureHint(hint)
+    }
+    func copyNowPlayingTrack() {
+        guard !player.isEmpty, !track.isEmpty, track != "Ready when you are", track != "Not Playing" else { return }
+        let line = artist.isEmpty ? track : "\(track) — \(artist)"
+        copyTextToPasteboard(line, hint: "Copied “\(line)”")
+    }
+    func copyAllLyrics() {
+        let lines = currentLyrics.map(\.text).filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return }
+        copyTextToPasteboard(lines.joined(separator: "\n"), hint: "Copied \(lines.count) lyric lines")
     }
     func extractArchive(_ url: URL) {
         guard DownloadRules.isArchive(url), FileManager.default.fileExists(atPath: url.path) else {
@@ -1850,6 +1885,7 @@ final class IslandState: ObservableObject {
     }
     func selectWeatherCity(_ city: WeatherCity) {
         prefs.weatherCity = city
+        prefs.savedWeatherCities = WeatherPlanner.insertingCity(city, into: prefs.savedWeatherCities)
         weatherQuery = city.name
         weatherResults = []
         weatherError = ""
@@ -1857,6 +1893,9 @@ final class IslandState: ObservableObject {
         prefs.store.removeObject(forKey: "weatherCache")
         weatherStatus = .idle
         refreshWeather()
+    }
+    func removeSavedWeatherCity(_ city: WeatherCity) {
+        prefs.savedWeatherCities = WeatherPlanner.removingCity(city, from: prefs.savedWeatherCities, keeping: prefs.weatherCity)
     }
     func shutdown() {
         if let powerSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), powerSource, .commonModes); CFRunLoopSourceInvalidate(powerSource) }

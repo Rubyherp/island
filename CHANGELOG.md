@@ -9,6 +9,32 @@ Earlier releases are documented in the commit log.
 
 ## [Unreleased]
 
+### Added
+
+- **Calendar event context actions and 1-click Focus blocks.** Every Calendar row now includes a
+  1-click Focus block timer button (sized to the event's duration or remaining minutes) and a
+  right-click context menu to Join Meeting, Copy Meeting Link, Copy Event Summary, Start Focus
+  Block, or Open in Calendar.
+
+- **Music track and synchronized lyrics copy actions.** Right-clicking the now-playing header copies
+  `Track — Artist` or toggles Queue/Lyrics; `LyricsView` adds a 1-click Copy All Lyrics header
+  button and per-line context actions to Copy Lyric Line, Copy All Lyrics, or jump to that timestamp.
+
+- **Weather saved-cities quick-switcher.** Searching and selecting cities in Settings → Weather
+  keeps up to five saved locations; click or right-click the city name in the Weather tab to cycle
+  or jump between saved cities without opening Settings.
+
+- **Shots power actions, downsampled thumbnail cache, and Clipboard content filters.** Screenshot
+  rows gain inline Add to Shelf, OCR checkmark feedback, Move to Trash, and a full context menu.
+  `ClipboardThumb` decodes downsampled 96px thumbnails asynchronously via an in-memory cache, and
+  Clipboard adds 1-click filter chips for Pinned, Links, and Images.
+
+### Fixed
+
+- **Compact wing priority parity and resize hover dwell timing.** `CompactWingView` now drives both
+  leading and trailing wings directly from `CompactWings` signals, and `trackPointer()` records
+  hover entry/exit timestamps before deferring mid-animation resize transitions.
+
 ## [1.14.0] — 2026-11-27
 
 ### Changed
