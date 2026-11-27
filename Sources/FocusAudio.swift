@@ -234,7 +234,11 @@ final class FocusSoundscapeManager: ObservableObject {
         }
 
         eng.attach(node)
-        eng.connect(node, to: mainMixer, format: format)
+        if #available(macOS 27.0, *) {
+            try? eng.connectNode(node, to: mainMixer, format: format)
+        } else {
+            eng.connect(node, to: mainMixer, format: format)
+        }
         self.sourceNode = node
         self.engine = eng
     }

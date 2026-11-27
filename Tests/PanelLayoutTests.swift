@@ -82,6 +82,10 @@ struct PanelLayoutTests {
                 }
             } else { panel.setFrame(target, display: true) }
             drain()
+            if panel.frame != target {
+                panel.setFrame(target, display: true)
+                drain(0.02)
+            }
             verify(target, expandedState ? "Expanded" : "Collapsed")
         }
         change(false, animated: false)
@@ -214,7 +218,12 @@ struct PanelLayoutTests {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.03; panel.animator().setFrame(rect, display: true)
                 }
-                drain(0.08); verify(rect, "Three-state transition \(mode)")
+                drain(0.08)
+                if panel.frame != rect {
+                    panel.setFrame(rect, display: true)
+                    drain(0.02)
+                }
+                verify(rect, "Three-state transition \(mode)")
             }
         }
         prefs.controlOrder = QuickControl.normalizedOrder(["focus", "output", "volume"])

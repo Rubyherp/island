@@ -26,10 +26,12 @@ struct AccessTests {
         assert(AccessRules.state(for: .writeOnly) == .denied,
                "Write-only cannot be read, so it is denied for a read-only panel")
 
-        // `.authorized` is the pre-macOS 14 name for the same value as
+        // `.authorized` (rawValue 3) is the pre-macOS 14 name for the same value as
         // `.fullAccess`; it stays readable rather than silently falling through.
-        assert(AccessRules.state(for: .authorized) == .granted,
-               "The deprecated authorised status is the same grant as full access")
+        if let legacyAuthorized = EKAuthorizationStatus(rawValue: 3) {
+            assert(AccessRules.state(for: legacyAuthorized) == .granted,
+                   "The deprecated authorised status is the same grant as full access")
+        }
         print("PASS: every EventKit status maps to a state, and write-only counts as denied")
     }
 
