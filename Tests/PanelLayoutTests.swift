@@ -436,6 +436,13 @@ struct PanelLayoutTests {
         assert(model.showsTabStrip, "A visible section keeps its strip")
         model.tab = IslandTab.focus.rawValue
         assert(!model.showsTabStrip, "A hidden section opens without a strip and takes its room")
+        // Changing a preference (e.g. switching Weather city or unit) while a section outside
+        // visibleTabs is open must never kick the user back to visibleTabs.first.
+        model.selectTab(IslandTab.weather.rawValue)
+        prefs.weatherUnit = WeatherUnit.fahrenheit.rawValue
+        prefs.weatherUnit = WeatherUnit.celsius.rawValue
+        assert(model.tab == IslandTab.weather.rawValue, "Changing preferences inside a gallery-opened section keeps that section open")
+        model.tab = IslandTab.focus.rawValue
         // Closing or quitting returns the panel to the section it starts on.
         assert(model.defaultTab == model.displayTabs.first, "The default section is the strip's first")
         model.showingSections = true
