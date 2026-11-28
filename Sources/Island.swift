@@ -187,7 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keyTap.handle = { [weak self] action in self?.handleSystemKey(action) ?? false }
         prefs.onChange = { [weak self] in
             guard let self else { return }
-            if !self.prefs.visibleTabs.contains(self.model.tab) { self.model.selectTab(self.prefs.visibleTabs.first ?? 0) }
+            if !self.model.expanded && !self.prefs.visibleTabs.contains(self.model.tab) {
+                self.model.selectTab(self.model.defaultTab)
+            }
             self.configureScreen()
             self.model.refreshCalendar()
             self.syncAudio()
