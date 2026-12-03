@@ -24,6 +24,14 @@ struct IslandPlacement: Equatable {
     var displayName: String
 }
 
+/// What hovering a compact island on another display should do. Keeping this decision beside the
+/// display rules prevents the mirror from drifting away from the active island's hover settings.
+enum MirrorHoverTarget: Equatable {
+    case none
+    case preview
+    case full
+}
+
 /// One island per display, and one overlay on the display you are actually looking at.
 ///
 /// The rules live here rather than in `AppDelegate` because they are the part a second monitor
@@ -52,6 +60,30 @@ enum IslandSurfaces {
     /// Every other display keeps a pill of its own. Ordered like `screens`, so a rebuild is stable.
     static func mirrors(active: String, screens: [ScreenInfo]) -> [String] {
         screens.map(\.id).filter { $0 != active }
+    }
+
+    /// The compact activity layout always has a stable centre plus two wings. A real notch supplies
+    /// that centre on the Mac; a display without one uses the fallback pill width as a virtual notch
+    /// so moving the live panel between displays does not change its format.
+    static func compactWidth(_ placement: IslandPlacement, showsActivity: Bool,
+                             wingWidth: CGFloat) -> CGFloat {
+        let centre = placement.hasNotch ? placement.notchWidth : placement.compactWidth
+        return centre + (showsActivity ? wingWidth * 2 : 0)
+    }
+
+    static func compactPill(_ placement: IslandPlacement, showsActivity: Bool,
+                            wingWidth: CGFloat) -> CGRect {
+        let width = compactWidth(placement, showsActivity: showsActivity, wingWidth: wingWidth)
+        return CGRect(x: placement.pill.midX - width / 2, y: placement.pill.minY,
+                      width: width, height: placement.pill.height)
+    }
+
+    /// Mirrors obey the same hover mode as the active island: bounce mode waits for a click,
+    /// regular hover opens, and Small Hover Preview decides which presentation opens.
+    static func mirrorHoverTarget(hoverEnabled: Bool, hoverBounce: Bool,
+                                  hoverPreview: Bool) -> MirrorHoverTarget {
+        guard hoverEnabled, !hoverBounce else { return .none }
+        return hoverPreview ? .preview : .full
     }
 
     /// Why a mirror exists: so the island is somewhere on every screen, not only the chosen one.

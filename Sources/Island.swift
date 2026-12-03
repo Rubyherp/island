@@ -372,7 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func makeMirror(placement: IslandPlacement, screenID: String) -> MirrorSurface {
         let pill = placement.pill
-        let stage = pill.insetBy(dx: -16, dy: -16)
+        // Reserve the largest possible pair of wings. Activity can begin after this panel is made,
+        // and the mirror must not clip or shrink into the old no-notch capsule when that happens.
+        let maximum = IslandSurfaces.compactPill(placement, showsActivity: true, wingWidth: 52)
+        let stage = maximum.insetBy(dx: -16, dy: -16)
         let panel = IslandPanel(contentRect: stage, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -382,8 +385,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.acceptsMouseMovedEvents = true
-        panel.hitTestScreenRect = { pill.insetBy(dx: -10, dy: -10) }
-        panel.pillScreenRect = { pill }
+        panel.hitTestScreenRect = { [weak self] in
+            guard let self else { return pill }
+            return IslandSurfaces.compactPill(placement,
+                                              showsActivity: self.model.showsCompactActivity,
+                                              wingWidth: self.model.wingWidth).insetBy(dx: -10, dy: -10)
+        }
+        panel.pillScreenRect = { [weak self] in
+            guard let self else { return pill }
+            return IslandSurfaces.compactPill(placement,
+                                              showsActivity: self.model.showsCompactActivity,
+                                              wingWidth: self.model.wingWidth)
+        }
         panel.isFullContentVisible = { false }
         let host = MirrorHostingView(rootView: MirrorIslandView(
             model: model, prefs: prefs, placement: placement,
@@ -405,6 +418,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if screenID != (screen.map(Self.id) ?? "") {
             activeScreenID = screenID
             configureScreen(animated: false)
+            // A handoff can arrive while the old display's opening animation is still settling.
+            // Geometry must follow the island that was hovered even when presentation state cannot
+            // be reset yet, otherwise the shared panel opens on the display it just left.
+            if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
             syncMirrors()
         }
         showUntil = Date().addingTimeInterval(PanelHold.afterShow(grace: false, motion: prefs.motionDuration))
@@ -420,7 +437,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.topInset = inset
         model.hasNotch = screen.safeAreaInsets.top > 0
         model.nativeNotchWidth = Self.restingWidth(for: screen)
-        let nextCompactWidth = model.nativeNotchWidth + (model.hasNotch && model.showsCompactActivity ? model.wingWidth * 2 : 0)
+        // A no-notch display treats the 192pt fallback as a virtual notch, so the same two activity
+        // wings and the same opening silhouette are used on every display.
+        let nextCompactWidth = model.nativeNotchWidth + (model.showsCompactActivity ? model.wingWidth * 2 : 0)
         if !prefs.hoverBounce && model.compactBounced { model.compactBounced = false }
         if animated, prefs.motionDuration > 0, !model.transitioning, model.presentation == .compact, nextCompactWidth != model.compactWidth {
             if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
@@ -431,12 +450,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.compactWidth = nextCompactWidth
-        guard !model.transitioning else { return }
+        // Screen routing is independent of the SwiftUI presentation transition. In particular,
+        // hovering another display during an opening/closing animation must move the NSPanel now.
+        if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
+        activityPresenter.position(below: visibleFrame(presentation: model.presentation))
+        guard !model.transitioning else {
+            syncMirrors()
+            return
+        }
         transition += 1
         animationUntil = .distantPast
-        if panel.frame != stageFrame { setPanelFrameImmediate(stageFrame) }
         model.contentVisible = model.expanded
-        activityPresenter.position(below: visibleFrame(presentation: model.presentation))
         syncMirrors()
     }
     /// Resizes the transparent NSPanel and flushes NSHostingView layout with CoreAnimation

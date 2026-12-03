@@ -343,7 +343,7 @@ struct IslandView: View {
             Button { model.onExpand?() } label: {
                 Color.black.frame(width: size.width, height: size.height).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Open Island")
-            if model.hasNotch && model.showsCompactActivity {
+            if model.showsCompactActivity {
                 HStack(spacing: 0) {
                     Button { model.openTab(model.compactPrimaryTab) } label: {
                         compactLeading.scaleEffect(itemScale).frame(width: wing, height: size.height).contentShape(Rectangle())
@@ -3279,9 +3279,8 @@ struct MirrorIslandView: View {
     @ObservedObject var model: IslandState
     @ObservedObject var prefs: Preferences
     let placement: IslandPlacement
-    /// Hovering another display's island shows the preview, exactly as hovering the real one does;
-    /// only a click opens the panel. Hover used to expand, which made a pointer crossing the top
-    /// edge of a second monitor throw a full panel open there.
+    /// Hovering another display's island follows the active island's hover mode; a click always
+    /// opens the full panel.
     let onPreview: () -> Void
     let onOpen: () -> Void
     @State private var hoverWork: DispatchWorkItem?
@@ -3294,11 +3293,11 @@ struct MirrorIslandView: View {
         ZStack {
             UnevenRoundedRectangle(bottomLeadingRadius: 15, bottomTrailingRadius: 15)
                 .fill(Color.black)
-            if placement.hasNotch && model.showsCompactActivity {
+            if model.showsCompactActivity {
                 HStack(spacing: 0) {
                     CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .leading)
                         .frame(width: wing, height: size.height)
-                    Color.clear.frame(width: placement.notchWidth)
+                    Color.clear.frame(width: centreWidth)
                     CompactWingView(model: model, prefs: prefs, tint: tint, musicTint: musicTint, side: .trailing)
                         .frame(width: wing, height: size.height)
                 }
@@ -3317,12 +3316,20 @@ struct MirrorIslandView: View {
         .onHover { inside in
             hoverWork?.cancel(); hoverWork = nil
             guard inside else { return }
-            // The same dwell the active island uses, so a pointer crossing the top edge on its way
-            // to somewhere else does not move the panel, and the preview it hands over to is the
-            // same one a hover on the real island produces.
-            let work = DispatchWorkItem(block: onPreview)
+            let target = IslandSurfaces.mirrorHoverTarget(
+                hoverEnabled: prefs.hoverEnabled,
+                hoverBounce: prefs.hoverBounce,
+                hoverPreview: prefs.hoverPreview)
+            guard target != .none else { return }
+            let work = DispatchWorkItem {
+                switch target {
+                case .none: break
+                case .preview: onPreview()
+                case .full: onOpen()
+                }
+            }
             hoverWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + prefs.openDelay, execute: work)
         }
         .onTapGesture(perform: onOpen)
         .help("Island on \(placement.displayName)")
@@ -3333,11 +3340,15 @@ struct MirrorIslandView: View {
     /// The width the active island would have on this display: the notch plus its two wings, or
     /// the 192pt pill when there is no notch to hang them from.
     private var pillWidth: CGFloat {
-        guard placement.hasNotch else { return placement.compactWidth }
-        return placement.notchWidth + (model.showsCompactActivity ? model.wingWidth * 2 : 0)
+        IslandSurfaces.compactWidth(placement, showsActivity: model.showsCompactActivity,
+                                    wingWidth: model.wingWidth)
+    }
+
+    private var centreWidth: CGFloat {
+        placement.hasNotch ? placement.notchWidth : placement.compactWidth
     }
 
     private var wing: CGFloat {
-        max(25, (pillWidth - placement.notchWidth) / 2)
+        max(25, (pillWidth - centreWidth) / 2)
     }
 }
