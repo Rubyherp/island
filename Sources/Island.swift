@@ -939,7 +939,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .hud: syncSystemHUD()
             case .clipboard: model.clipboard.capture()
             case .spectrum: model.spectrum.tick()
-            case .bluetooth: model.bluetooth.pollIfRunning()
+            case .bluetooth: model.tickBluetooth()
             case .weather: model.refreshWeather()
             }
         }

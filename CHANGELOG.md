@@ -50,6 +50,14 @@ Earlier releases are documented in the commit log.
   published asset needs `--force`. `scripts/test-compile.sh` now typechecks the shipping
   configuration — the entry point was behind the `ISLAND_LAYOUT_TESTS` switch no suite compiled.
 
+- **The system sampler samples what the panel can show.** With the panel closed it ran the whole
+  machine — CPU, GPU registry, SMC temps and fans, Wi-Fi, disk, and a `proc_pid_rusage` for every
+  process — once a second, and published the result into a view tree that was not on screen. A
+  closed panel now samples every third tick and never walks the process table, which only the
+  System section draws; opening the panel samples immediately. The Bluetooth profile sweep drops
+  from every 30 s to every five minutes while the panel is shut, with an immediate sweep when it
+  opens. `TelemetryCadence` and `BluetoothPollPlan` hold both policies under test.
+
 ## [1.14.0] — 2026-11-27
 
 ### Changed

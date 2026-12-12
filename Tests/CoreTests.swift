@@ -640,6 +640,22 @@ struct CoreTests {
         assert(MediaRefreshPlan.shouldRefresh(poll: 15, presentation: .compact, tab: 0, player: "Spotify")
                && MediaRefreshPlan.shouldRefresh(poll: 30, presentation: .full, tab: IslandTab.focus.rawValue, player: "Music"),
                "Collapsed or non-Music panels refresh every 15th poll")
+        // The sampler samples at the rate the panel can show, and walks processes only for the
+        // section that draws them.
+        assert(TelemetryCadence.interval(presentation: .compact) == 3
+               && TelemetryCadence.interval(presentation: .preview) == 1
+               && TelemetryCadence.interval(presentation: .full) == 1,
+               "A closed panel samples a third as often")
+        assert(!TelemetryCadence.detailWanted(presentation: .compact, tab: IslandTab.system.rawValue, telemetryMenu: false),
+               "A closed panel never walks the process table, even on the System section")
+        assert(TelemetryCadence.detailWanted(presentation: .full, tab: IslandTab.system.rawValue, telemetryMenu: false)
+               && !TelemetryCadence.detailWanted(presentation: .full, tab: IslandTab.focus.rawValue, telemetryMenu: false)
+               && TelemetryCadence.detailWanted(presentation: .full, tab: IslandTab.focus.rawValue, telemetryMenu: true),
+               "The System section and the telemetry menu are the only things that draw it")
+        assert(BluetoothPollPlan.interval(presentation: .compact) == 300
+               && BluetoothPollPlan.interval(presentation: .preview) == 30
+               && BluetoothPollPlan.interval(presentation: .full) == 30,
+               "The profile sweep runs a tenth as often while the panel is shut")
         // Spotify artwork URL parsing and HTTPS CDN validation.
         let spotifySnap = MediaSnapshot(
             ["Midnight", "Coldplay", "Ghost Stories", "playing", "spotify:track:456",
