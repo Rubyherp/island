@@ -137,11 +137,13 @@ jobs:
           restore-keys: modulecache-${{ runner.os }}-${{ runner.arch }}-
       - name: Version, README and CHANGELOG agree
         run: ./scripts/check-version.sh
-      - name: Shipping configuration typechecks
-        run: ./scripts/test-compile.sh
-      - name: Suites
+      - name: Shipping configuration typechecks, every suite passes
         run: ./scripts/test-all.sh
 ```
+
+Built and green: PR #73, first run 3 m 16 s on the runner, gate check name `gate` (that is the
+context to require in Phase 2). The workflow calls `test-all.sh` rather than the typecheck and the
+suites separately, because the script already owns that order — two steps would be two lists again.
 
 Notes that matter:
 
@@ -151,8 +153,8 @@ Notes that matter:
   this goes on `main`; tags are movable ([secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
 - Cache saves ~30–60 s. Key it on the source hash so a toolchain or source change never restores a
   stale module cache; if a weird compile error appears only in CI, clear the cache first.
-- `-warnings-as-errors` can be added to `test-compile.sh` now (baseline is zero). Do it in a separate
-  commit so a future warning is a deliberate failure, not a mystery.
+- `-warnings-as-errors` is on in `test-compile.sh` (baseline was zero, and the CI toolchain agrees),
+  so a future warning is a deliberate failure rather than a mystery.
 - Keep the harnesses' output as-is; they already print `PASS: …` lines, which read fine in the log.
 
 ### Phase 2 — governance (~30 min)
