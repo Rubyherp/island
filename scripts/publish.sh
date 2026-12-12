@@ -3,12 +3,15 @@
 #
 #   ./scripts/publish.sh                 # package + checksum, print what would be published
 #   ./scripts/publish.sh --publish       # also create the GitHub release for the tag
-#   ./scripts/publish.sh --publish --force   # replace the assets of an existing release
+#   ./scripts/publish.sh --publish --force   # replace the assets of a published release
 #
 # The bundle must name the commit the tag points at, not merely carry its version number.
 #
 # Run ./scripts/release.sh <version> --commit first: this script never invents a version or a tag
 # that does not exist in the repository.
+#
+# The tag-triggered release workflow does the same steps on a runner and leaves a draft. This
+# script is the offline path: same packaging, same notes, done on the Mac that built the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,7 +29,6 @@ source ./version.env
 tag="v${ISLAND_VERSION}"
 app=/private/tmp/island-release/Island.app
 out=/private/tmp/island-publish
-zip="$out/Island-${ISLAND_VERSION}.zip"
 
 if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
     printf 'No %s tag in this repository. Run ./scripts/release.sh %s --commit first.\n' "$tag" "$ISLAND_VERSION" >&2
@@ -63,48 +65,15 @@ if [[ "$built_commit" != "$tag_commit" ]]; then
 fi
 
 mkdir -p "$out"
-rm -f "$zip" "$out/SHA256SUMS"
-# ditto keeps the bundle's metadata and symlinks intact; zip -r does not.
-ditto -c -k --keepParent --norsrc "$app" "$zip"
-( cd "$out" && shasum -a 256 "$(basename "$zip")" > SHA256SUMS )
-
-# The notes are the changelog section for this version, so nothing is written twice.
+# Packaging and notes live in their own scripts because the release workflow needs exactly the
+# same two things; a second copy here is how the two paths drift apart.
+zip="$(./scripts/package.sh "$app" "$out")"
 notes="$out/notes.md"
-python3 - "$ISLAND_VERSION" "$notes" <<'PY'
-import pathlib, sys
-version, out = sys.argv[1], sys.argv[2]
-text = pathlib.Path("CHANGELOG.md").read_text()
-marker = f"## [{version}]"
-start = text.find(marker)
-if start == -1:
-    sys.exit(f"CHANGELOG.md has no {version} section")
-end = text.find("\n## ", start + len(marker))
-section = text[start:end if end != -1 else len(text)].strip()
-body = section.split("\n", 1)[1].strip() if "\n" in section else ""
-pathlib.Path(out).write_text(body + "\n")
-PY
+./scripts/release-notes.sh "$app" "$ISLAND_VERSION" "$notes"
 
-signed_with="$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=\(.*\)$/\1/p' | head -1)"
+# Lowercased: notarized apps print `source=Notarized Developer ID` with a capital N.
 notarized=false
-if spctl -a -vvv "$app" 2>&1 | grep -q "notarized"; then notarized=true; fi
-
-# The page is what a downloader reads, so the install step belongs in the notes, not only in
-# this script's output.
-{
-    printf '\n---\n\n## Install\n\n'
-    printf '1. Download `Island-%s.zip` and unzip it.\n' "$ISLAND_VERSION"
-    printf '2. Drag `Island.app` to `/Applications`.\n'
-    printf '3. Open it. Island lives in the menu bar and in the notch.\n\n'
-    printf 'Verify the download with `shasum -a 256 -c SHA256SUMS`.\n'
-    if ! $notarized; then
-        printf '\nThis build is signed locally but **not notarized by Apple**, so macOS refuses the first launch. Clear the quarantine bit once:\n\n'
-        printf '```sh\nxattr -dr com.apple.quarantine /Applications/Island.app\n```\n'
-    fi
-} >> "$notes"
-
-size="$(du -h "$zip" | cut -f1 | tr -d ' ')"
-printf 'Packaged %s (%s, signed: %s, notarized: %s)\n' "$zip" "$size" "${signed_with:-none}" "$notarized"
-
+if [[ "$(spctl -a -vvv "$app" 2>&1 || true)" == *[Nn]otarized* ]]; then notarized=true; fi
 if ! $notarized; then
     printf '\nThis build is not notarized, so anyone downloading it has to clear the quarantine bit:\n'
     printf '  xattr -dr com.apple.quarantine /Applications/Island.app\n'
@@ -121,19 +90,29 @@ if ! git ls-remote --tags origin "$tag" 2>/dev/null | grep -q "refs/tags/$tag"; 
     exit 1
 fi
 
-if gh release view "$tag" >/dev/null 2>&1; then
-    # Replacing an asset someone already downloaded leaves them holding a checksum that no longer
-    # matches; that is a decision, not a convenience.
-    if ! $force; then
-        printf '\n%s already exists. Replacing a published asset breaks the checksum anyone already has.\n' "$tag" >&2
-        printf 'Pass --force to replace it:\n  ./scripts/publish.sh --publish --force\n' >&2
-        exit 1
-    fi
-    printf '\n%s already exists; uploading the assets to it.\n' "$tag"
-    gh release upload "$tag" "$zip" "$out/SHA256SUMS" --clobber
-else
-    gh release create "$tag" "$zip" "$out/SHA256SUMS" \
-        --title "Island ${ISLAND_VERSION}" \
-        --notes-file "$notes"
-fi
-printf '\nPublished: %s\n' "$(gh release view "$tag" --json url -q .url)"
+state="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || echo missing)"
+case "$state" in
+    missing)
+        gh release create "$tag" "$zip" "$out/SHA256SUMS" \
+            --title "Island ${ISLAND_VERSION}" \
+            --notes-file "$notes"
+        ;;
+    true)
+        # A draft is not a download yet — CI leaves one, and re-running must not need --force.
+        printf '\n%s exists as a draft; replacing its assets.\n' "$tag"
+        gh release upload "$tag" "$zip" "$out/SHA256SUMS" --clobber
+        gh release edit "$tag" --title "Island ${ISLAND_VERSION}" --notes-file "$notes"
+        ;;
+    false)
+        # Replacing an asset someone already downloaded leaves them holding a checksum that no
+        # longer matches; that is a decision, not a convenience.
+        if ! $force; then
+            printf '\n%s is already published. Replacing its assets breaks the checksum anyone already has.\n' "$tag" >&2
+            printf 'Pass --force to replace it:\n  ./scripts/publish.sh --publish --force\n' >&2
+            exit 1
+        fi
+        printf '\n%s is already published; replacing its assets because --force was given.\n' "$tag"
+        gh release upload "$tag" "$zip" "$out/SHA256SUMS" --clobber
+        ;;
+esac
+printf '\nRelease: %s\n' "$(gh release view "$tag" --json url --jq .url)"
