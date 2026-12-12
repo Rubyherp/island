@@ -523,4 +523,12 @@ final class ClipboardStore: ObservableObject {
             }
         }
     }
+
+    /// Waits for every write already handed to the store to reach disk.
+    ///
+    /// `persist()` writes on a serial queue so a copy never blocks the main thread, which also
+    /// means "saved" is invisible to the caller: a second store opened straight after a change can
+    /// read the older file, and quitting in the same turn can drop the last copy. Anything that
+    /// reopens the history — a test, or the quit path — asks for the flush instead of assuming it.
+    func flushPendingWrites() { queue.sync {} }
 }
