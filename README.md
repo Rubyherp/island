@@ -14,6 +14,10 @@ from.</p>
   <code>No telemetry</code> · <code>No subscription</code> · <code>v1.14.0</code>
 </p>
 
+<p align="center">
+  <a href="https://github.com/Rubyherp/island/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Rubyherp/island/actions/workflows/ci.yml/badge.svg"></a>
+</p>
+
 ---
 
 Island turns the camera housing on a modern MacBook — and the menu bar on any other display —
