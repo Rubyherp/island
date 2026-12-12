@@ -678,7 +678,16 @@ final class IslandState: ObservableObject {
         if let savedBookmarks = prefs.store.dictionary(forKey: "shelfBookmarks") as? [String: Data] {
             shelfBookmarks = savedBookmarks
         }
-        if prefs.rememberFiles { files = ShelfRules.urls(from: prefs.store.stringArray(forKey: "shelf") ?? []) }
+        if prefs.rememberFiles {
+            // The list is newest-first. A shelf written by an older build is oldest-first, so it
+            // is turned over once and the fact that it has been is remembered, rather than
+            // reversing the order every time the app starts. `saveShelf` records that fact, which
+            // is also what stops an older build's order from being adopted twice.
+            let saved = prefs.store.stringArray(forKey: "shelf") ?? []
+            let readsNewestFirst = prefs.store.bool(forKey: "shelfNewestFirstV1")
+            files = ShelfRules.urls(from: readsNewestFirst ? saved : ShelfRules.adoptingNewestFirst(saved))
+            if !readsNewestFirst { saveShelf() }
+        }
         refreshBattery(); refreshVolume()
         powerSource = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
@@ -1749,6 +1758,9 @@ final class IslandState: ObservableObject {
     func saveShelf() {
         prefs.store.set(prefs.rememberFiles ? ShelfRules.paths(for: files) : [], forKey: "shelf")
         if prefs.rememberFiles {
+            // Everything written from here is newest-first, which is what tells a later launch not
+            // to turn the saved order over again.
+            prefs.store.set(true, forKey: "shelfNewestFirstV1")
             let validPaths = Set(files.map(\.path))
             shelfBookmarks = shelfBookmarks.filter { validPaths.contains($0.key) }
             prefs.store.set(shelfBookmarks, forKey: "shelfBookmarks")
@@ -1763,6 +1775,8 @@ final class IslandState: ObservableObject {
                 shelfBookmarks[url.path] = bm
             }
         }
+        // Newest first: a photo snapped in Mirror, a download that just landed, or a screenshot
+        // added from Shots is at the top of the shelf, where it can be picked up without scrolling.
         let added = ShelfRules.adding(prepared, to: files)
         if added != files { files = added }
         setShelfNotice("")

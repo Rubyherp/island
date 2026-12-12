@@ -43,7 +43,8 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
   overdue work, then upcoming dates and undated tasks. Scroll the list when more than three tasks
   are due. One checkmark ticks a task off; titles and due dates are never edited.
 - **A shelf for the files in flight.** Drag a file at the notch, keep it there, drop it where
-  it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop.
+  it belongs later — with thumbnails, multi-select, Quick Look, and AirDrop. The newest addition
+  is at the top, so a photo snapped in Mirror or a download that just landed is one click away.
 - **Local by design.** No backend, no analytics, no account. Your settings, shelf paths, and timer
   state stay in a local preferences domain. Weather is the one deliberate network request: it sends
   the coordinates of the city you choose to Open-Meteo, never your device location. YouTube
@@ -68,7 +69,7 @@ with no helper daemons, no third-party dependencies, and nothing to sign in to.
 | Calendar | The next three events with calendar colours, a countdown in the notch for events within the hour, and the next event in the hover preview — plus a one-line field in the header that creates an event, ranges included. Click an event to open that exact occurrence in Calendar; a configurable meeting alert can join a link when one exists. Birthdays start hidden; every calendar has a toggle. |
 | Weather | Current conditions, the next four hours, and a three-day forecast for a city you choose. Temperature in the collapsed notch, precipitation chances, °C/°F, and a cached last reading when offline. |
 | Reminders | The next incomplete tasks with today's tasks first, then older overdue work and upcoming or undated tasks. The list scrolls when there are more than three. Add one from the panel — trailing words become its due date: `tomorrow`, `tonight`, `friday`, `wednesday at 3pm`, `12 Dec`, `12/12` or `2026-12-12` — and one click ticks a task off, with five seconds of Undo if it was the wrong one. A clock on any row pushes it to In 2 hours, Tonight, Tomorrow morning or Next week — or clears its date. Island never edits an existing title or list beyond the date you ask it to write, and never completes anything you did not click. |
-| File shelf | File shortcuts with thumbnails, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
+| File shelf | File shortcuts with thumbnails, newest first, multiple selection, Quick Look previews, AirDrop, and drag-and-drop. |
 | Customization | Reorder or hide quick controls, hide tabs, adjust panel widths, choose accents, and configure gestures, haptics, and animation timing. The menu bar icon can be hidden without losing the panel. |
 | Launch at login | Opens Island when you log in, through a login item you can also remove from System Settings → General → Login Items. |
 
