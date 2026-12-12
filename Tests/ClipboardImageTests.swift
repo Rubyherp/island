@@ -113,7 +113,10 @@ struct ClipboardImageTests {
         store.recordImage(Data(repeating: 0, count: ClipboardRules.maximumImageBytes + 1))
         assert(store.entries.count == before, "An oversized image is skipped")
 
-        // The history survives a relaunch with the images intact.
+        // The history survives a relaunch with the images intact. The store writes on its own
+        // queue, so the reload waits for the pending write rather than racing it — the same race
+        // that made this assertion fail on a CI runner while passing on a quiet Mac.
+        store.flushPendingWrites()
         let reloaded = ClipboardStore(pasteboard: NSPasteboard.withUniqueName(), fileURL: file)
         assert(reloaded.entries.count == before, "Image entries survive a reload")
         assert(reloaded.entries.allSatisfy { !$0.isImage || FileManager.default.fileExists(

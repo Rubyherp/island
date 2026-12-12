@@ -122,38 +122,83 @@ struct PanelLayoutTests {
         let changed = NSRect(x: 176, y: 802, width: 192, height: 30)
         panel.setFrame(changed, display: true)
         drain(); verify(changed, "Reconfigured compact panel")
-        // Hover highlights immediately; brief pass-through must not switch tabs.
+        // Hover highlights immediately; a brief pass-through must not switch tabs. Both halves of that
+        // rule are now observed on the armed work item instead of on a stopwatch: performing it is the
+        // same event the scheduler would have fired, without letting the wait decide the verdict. The
+        // old drained window was measured wrong under load — the loop overran the dwell, the item
+        // fired by itself, and a "must not switch" case failed against a rule that had held.
         model.expanded = true; model.contentVisible = true; model.tab = 0
+        // Both hover blocks refuse while a mouse button is physically down. That is the one guard
+        // input this suite cannot set from code — a pointer held by the person or by another tool —
+        // so wait for the release rather than let a correct refusal be read as a dwell failure.
+        var pointerSpins = 0
+        while NSEvent.pressedMouseButtons != 0 && pointerSpins < 100 { drain(0.05); pointerSpins += 1 }
+        assert(NSEvent.pressedMouseButtons == 0, "Hover checks need the machine's pointer released")
         model.hoverTab(2, inside: true)
         assert(model.hoveredTab == 2 && model.tab == 0)
-        drain(0.06)
+        // Passing straight through must retire the item, not merely outlive it; a cancelled item does
+        // nothing when performed, which is what proves the exit disarmed it.
+        let passedThrough = model.tabHoverWork
         model.hoverTab(2, inside: false)
-        drain(0.2); assert(model.tab == 0)
-        // The dwell is 0.16s, but a suite run beside eleven others can starve the timer; draining
-        // longer than the dwell asserts the rule without racing the scheduler.
+        passedThrough?.perform()
+        assert(model.tab == 0 && model.hoveredTab == nil, "A cancelled pass-through never selects the tab")
+        // Staying for the 0.16s dwell is what selects, and firing the stored item is how that rule is
+        // asserted — the scheduler's punctuality is not part of it.
         model.hoverTab(2, inside: true)
-        drain(0.8); assert(model.tab == 2)
+        model.tabHoverWork?.perform()
+        assert(model.tab == 2, "A full dwell selects the hovered tab")
         prefs.hoverTabs = false
+        let armedBefore = model.tabHoverWork
         model.hoverTab(0, inside: true)
-        drain(0.22); assert(model.tab == 2)
+        assert(model.hoveredTab == 0 && model.tab == 2, "Hover still highlights with hover-to-switch off")
+        assert(model.tabHoverWork === armedBefore, "…and arms nothing for the tab it is over")
+        armedBefore?.perform(); assert(model.tab == 2)
         model.selectTab(0); assert(model.tab == 0)
-        // Preview expansion uses the same dwell and cancels on exit or presentation changes.
+        // Preview expansion uses the same dwell and cancels on exit or presentation changes. Every
+        // case here performs the stored work item by hand, because the outcome under test is the
+        // block's own guard — not whether this machine serviced a deadline inside some wall-clock
+        // window. Waiting instead made the suite assert "0 expansions" whenever the run loop was
+        // starved: the block fired after the measurement, and the test blamed the rule for the load.
         var expansions = 0
         model.onExpand = { expansions += 1 }
         model.presentation = .preview; prefs.hoverTabs = true
+        // The block's guard also requires a visible body. The tab-hover cases above happen to leave it
+        // set, but this block's verdicts depend on it, so state it here rather than inherit it: a
+        // refusal must only ever mean what these cases are testing.
+        model.contentVisible = true
         model.hoverExpand(inside: true)
-        drain(0.06); assert(expansions == 0 && model.hoveredExpand)
+        assert(model.hoveredExpand && model.expandHoverWork != nil,
+               "Hovering a preview control highlights at once and arms one pending expansion")
+        // Releasing before the dwell must retire the armed item rather than merely outlive it, so keep
+        // a reference and perform it: a cancelled item does nothing, which is the proof that the exit
+        // disarmed the block instead of the block having nothing to do.
+        let abandoned = model.expandHoverWork
         model.hoverExpand(inside: false)
-        drain(0.2); assert(expansions == 0)
+        assert(model.expandHoverWork == nil && !model.hoveredExpand, "Leaving the control cancels the dwell")
+        abandoned?.perform()
+        assert(expansions == 0, "A cancelled dwell cannot expand the island")
+        // A full dwell is the one case that expands, exactly once.
         model.hoverExpand(inside: true)
-        drain(0.45); assert(expansions == 1)
+        let dwell = model.expandHoverWork
+        dwell?.perform()
+        // The queue still holds its own copy of that item; retire it so a later drain cannot count a
+        // second expansion from work this line has already accounted for.
+        dwell?.cancel()
+        assert(expansions == 1, "A full dwell in preview expands the island exactly once")
+        // Leaving the preview retires the hover that belonged to it, and the retired block stays inert.
         model.hoverExpand(inside: true)
+        let leftPreview = model.expandHoverWork
         model.presentation = .compact; model.presentation = .preview
-        drain(0.22); assert(expansions == 1 && !model.hoveredExpand)
+        assert(model.expandHoverWork == nil && !model.hoveredExpand, "A presentation change cancels the dwell")
+        leftPreview?.perform()
+        assert(expansions == 1)
+        // Hover-to-open off arms nothing at all; a drag inside the panel arms the dwell and is refused.
         prefs.hoverTabs = false; model.hoverExpand(inside: true)
-        drain(0.45); assert(expansions == 1)
+        assert(model.expandHoverWork == nil, "With hover-to-open off no expansion is armed")
+        assert(expansions == 1)
         prefs.hoverTabs = true; model.interacting = true; model.hoverExpand(inside: true)
-        drain(0.45); assert(expansions == 1)
+        model.expandHoverWork?.perform()
+        assert(expansions == 1, "Hovering while dragging inside the panel must not expand it")
         model.interacting = false; model.cancelExpandHover(); model.onExpand = nil
         model.presentation = .full; prefs.hoverTabs = false
         prefs.hapticStyle = "Crisp"; prefs.reverseTracks = true; prefs.gestureSensitivity = 1.4; prefs.hoverBounce = true

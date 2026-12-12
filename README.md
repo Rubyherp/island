@@ -310,6 +310,11 @@ the Mac.
 
 ## Development and checks
 
+`./scripts/test-all.sh` is the one command that covers what CI covers: it typechecks the shipping
+configuration — the app as `build.sh` compiles it, with no test define — and then runs all thirteen
+suites, reporting each one's status and exiting non-zero if any failed. The individual scripts below
+exist to check a change in seconds while you work.
+
 ```sh
 ./scripts/test.sh
 ./scripts/test-layout.sh

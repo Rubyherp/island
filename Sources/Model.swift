@@ -1942,6 +1942,8 @@ final class IslandState: ObservableObject {
         screenWatcher.stopWatching()
         focusAudio.stop()
         persistTimer(); saveShelf(); stopAwake(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
+        // The clipboard writes on its own queue; quitting must not leave the last copy in flight.
+        clipboard.flushPendingWrites()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }
         mediaObservers.removeAll()
     }

@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# One gate per ref: pushes queue behind each other because they share a key, while a
+# pull-request run is cancelled by the next push to the same branch instead of burning
+# four minutes on a revision nobody will merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    # xcode-27, not macos-latest: Sources/FocusAudio.swift calls
+    # AVAudioEngine.connectNode(_:to:format:), which only exists in the macOS 27 SDK.
+    # `if #available` guards that call at runtime, not symbol lookup at compile time, so
+    # the Xcode 26 image fails to build the app even though it would run fine on 14.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      # Major-version tags on purpose: pinning to a commit SHA is Phase 2 of the CI plan
+      # (PR #71, docs/CI.md once that lands), not something to invent here.
+      - uses: actions/checkout@v4
+
+      # The suites all compile through build/ModuleCache, and test-layout.sh alone compiles
+      # all of Sources. Keying on the Sources hash means a docs-only change reuses the
+      # modules instead of paying the full compile again; the prefix keeps a stale entry
+      # usable as a warm start rather than a miss.
+      - uses: actions/cache@v4
+        with:
+          path: build/ModuleCache
+          key: ${{ runner.os }}-modulecache-${{ hashFiles('Sources/**/*.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-modulecache-
+
+      # One entry point: the shipping typecheck plus all thirteen suites, with the tally.
+      - run: ./scripts/test-all.sh
+
+      - run: ./scripts/check-version.sh
