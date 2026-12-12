@@ -211,6 +211,22 @@ Split it:
 3. Publishing stays a human act: open the draft, check notes and size, publish. Once the draft path
    has run clean twice, it can publish directly.
 
+**Built and rehearsed** (PR #77). `package.sh` and `release-notes.sh` were extracted first, so the
+local path and the runner package and describe the same bytes; `publish.sh` keeps its guards and
+gains one thing — uploading into an existing *draft* no longer needs `--force`, since a draft was
+never downloadable. Rehearsal was a scratch tag (`v1.15.0` on a throwaway commit, deleted afterwards)
+rather than a dispatch against `v1.14.0`, because only a real tag push exercises the draft step:
+
+- release run `48980048291`, green; draft `v1.15.0` with `Island-1.15.0.zip` (5.0 MB) + `SHA256SUMS`;
+- downloaded the draft's asset and `shasum -a 256 -c SHA256SUMS` → OK;
+- `gh attestation verify` names `githubWorkflowSHA 6ac9236`, `release.yml @ refs/tags/v1.15.0`,
+  runner `github-hosted`, predicate `slsa.dev/provenance/v1`;
+- the unzipped bundle stamps `IslandCommit 6ac9236` and `Signature=adhoc`, which is the decided
+  state: provenance replaces notarization.
+
+Still a human step after every release: download the published zip on a clean account, clear
+quarantine, and launch it. An unsigned build is only proven by a first launch.
+
 ### Signing: skipped on purpose
 
 No Apple Developer Program, no Developer ID, no notarization. What that costs, stated plainly because
@@ -291,11 +307,9 @@ $12/month included compute covers roughly 190 pushes.
   `gate` reports; force-push to `main` must be rejected.
 - Phase 3: Dependabot opens its first grouped Actions PR within a week; push protection blocks a
   dummy AWS key in a scratch branch; Scorecard publishes a score.
-- Phase 4: `workflow_dispatch` a dry run against the *previous* tag (`v1.14.0`) on a branch, confirm
-  `gh attestation verify dist/Island-1.14.0.zip -R Rubyherp/island` passes, then download that draft
-  zip to a clean user account, clear quarantine, and check it launches and About names the right
-  version — unsigned builds are only proven by a real first launch. Delete the draft. Only then tag
-  the next release.
+- Phase 4: done via a scratch tag — draft created, asset checksum verified, attestation verified,
+  bundle stamp matched. The part that stays manual is the last one: download the draft on a clean
+  account, clear quarantine, launch it, check About names the version.
 - Phase 5: `gh api repos/Rubyherp/island/branches --jq length` before and after.
 
 ## Appendix — action versions checked 2026-12-12
