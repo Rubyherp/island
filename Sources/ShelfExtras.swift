@@ -253,7 +253,9 @@ extension IslandState {
     func mergeSelectionToPDF() {
         let targets = shelfSelection.isEmpty ? files : selectedFiles
         let available = targets.compactMap { resolveShelfFile($0) }
-        let valid = available.filter { ImageActions.isPDFOrImage($0) }
+        // The shelf reads newest first; the PDF reads oldest first, so page one is the earliest of
+        // the selection rather than the latest.
+        let valid = ShelfRules.pageOrder(available.filter { ImageActions.isPDFOrImage($0) })
         guard !valid.isEmpty else {
             setShelfNotice("Select images or PDFs")
             return

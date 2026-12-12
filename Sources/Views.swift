@@ -2,6 +2,31 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Reads the file URLs behind a set of drop providers, in the order the providers were handed over.
+///
+/// `loadObject` finishes on whichever queue it likes, so appending results as they arrive makes a
+/// five-file drop a five-way race. The shelf puts what arrives on top, which turned that race into a
+/// visible one: the rows came back in completion order, not in the order of the Finder rows the
+/// person had just selected. Each result is slotted back by index instead.
+func islandDroppedURLs(_ providers: [NSItemProvider], completion: @escaping ([URL]) -> Void) {
+    guard !providers.isEmpty else { return completion([]) }
+    let lock = NSLock()
+    var slots = [URL?](repeating: nil, count: providers.count)
+    var remaining = providers.count
+    for (index, provider) in providers.enumerated() {
+        _ = provider.loadObject(ofClass: URL.self) { object, _ in
+            let url = (object as? URL).map(ShelfRules.canonicalFileURL)
+            lock.lock()
+            slots[index] = url
+            remaining -= 1
+            let complete = remaining == 0
+            lock.unlock()
+            guard complete else { return }
+            DispatchQueue.main.async { completion(slots.compactMap { $0 }) }
+        }
+    }
+}
+
 /// One app in the Mixer: a horizontal channel strip. Icon, name, track and
 /// level each hold a fixed place across rows, so the faders line up instead of
 /// stepping in and out with the length of an app name.
@@ -326,10 +351,10 @@ struct IslandView: View {
         .frame(width: prefs.fullWidth, height: model.topInset + 240, alignment: .top)
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.dropTarget) { providers in
             model.tab = 2; model.onExpand?()
-            for provider in providers {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { DispatchQueue.main.async { model.addFiles([url]) } }
-                }
+            // One drop is one batch, in the order of the rows that were dragged, so the shelf lists
+            // the whole drop together at the top instead of stacking it in completion order.
+            islandDroppedURLs(providers) { urls in
+                if !urls.isEmpty { model.addFiles(urls) }
             }
             return !providers.isEmpty
         }
@@ -1101,20 +1126,10 @@ struct IslandView: View {
             .strokeBorder(model.airDropTarget ? tint : .white.opacity(0.12),
                           lineWidth: model.airDropTarget ? 1.5 : 1))
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $model.airDropTarget) { providers in
-            let lock = NSLock()
-            var dropped: [URL] = []
-            let group = DispatchGroup()
-            for provider in providers {
-                group.enter()
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url {
-                        lock.lock(); dropped.append(url); lock.unlock()
-                    }
-                    group.leave()
-                }
-            }
-            group.notify(queue: .main) {
-                if !dropped.isEmpty { model.airDropFiles(dropped) }
+            // The received items are listed in the order they were dragged, not the order the
+            // provider loads happened to finish in.
+            islandDroppedURLs(providers) { urls in
+                if !urls.isEmpty { model.airDropFiles(urls) }
             }
             return !providers.isEmpty
         }
