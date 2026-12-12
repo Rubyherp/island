@@ -90,7 +90,7 @@ Deliberately **not** recommended:
                 ├─ tag == v$(version.env), bundle islandCommit == tag commit
                 ├─ build.sh + package (zip + SHA256SUMS)
                 ├─ attest-build-provenance
-                └─ draft GitHub release ──→ human publishes (until Developer ID exists)
+                └─ ad-hoc signed, attested, draft release ──→ human publishes
 ```
 
 ## 5. Phases
@@ -181,7 +181,7 @@ Notes that matter:
 | CodeQL (Swift) | advanced setup, `build-mode: manual`, run the `swiftc` typecheck as the build step | **spike required**: CodeQL's Swift extractor expects a real compiler invocation and macOS runners; there is no `.xcodeproj`/SPM here, and `none` mode is not supported for Swift ([docs](https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages)). If extraction does not work in 30 minutes, skip it — a zero-dependency single module is the lowest-value CodeQL target there is. |
 | OpenSSF Scorecard | `.github/workflows/scorecard.yml`, weekly + on `main` push, SARIF to code scanning | free posture scorecard; it will flag missing branch protection until Phase 2 lands, which is the point |
 
-### Phase 4 — release path (~2–3 h, plus a decision)
+### Phase 4 — release path (~2–3 h)
 
 Today the tag is built and published by hand on one Mac. That is fine, but nothing proves the tag
 builds from a clean checkout, and the asset carries no provenance.
@@ -200,14 +200,29 @@ Split it:
 3. Publishing stays a human act: open the draft, check notes and size, publish. Once the draft path
    has run clean twice, it can publish directly.
 
-Signing is the fork in the road:
+### Signing: skipped on purpose
 
-- **No Developer ID (today).** A CI-built zip is unsigned, exactly like the current download, and the
-  docs already tell users to clear quarantine. Provenance is the improvement, not Gatekeeper.
-- **Developer ID ($99/yr).** Then CI can sign properly: import the `.p12` into a temporary keychain
-  from a secret, `notarytool submit --keychain-profile` from a second secret, staple, and the
-  download opens without a workaround. Move the local-only steps here and `release.sh` becomes
-  "bump, tag, push".
+No Apple Developer Program, no Developer ID, no notarization. What that costs, stated plainly because
+this is the one place the choice is visible to a downloader:
+
+- The shipped zip is **ad-hoc signed** (`codesign --sign -`), which is the minimum Apple Silicon
+  requires for a binary to run at all. It is not trusted by Gatekeeper, so the first launch shows
+  "Apple could not verify … is free of malware".
+- The control-click → Open bypass was [removed in macOS 15](https://support.apple.com/en-us/102445)
+  and is still gone in 26, so the user goes to System Settings → Privacy & Security → Open Anyway.
+  On 26 that has been reported insufficient for some unsigned bundles, which is why
+  `docs/RELEASE.md` keeps `xattr -dr com.apple.quarantine /Applications/Island.app` as the reliable
+  path. Put that line in the generated release notes instead of burying it in the docs.
+- The update check is unaffected: it reads `releases/latest` and hands over a zip a human installs
+  either way.
+- What money would buy: the download opens with no workaround, and a Homebrew cask becomes practical.
+  Neither matters until there is an audience that will not paste one Terminal command.
+- **Not** skippable: the local certificate in `build.sh`. `Island Local Signing` is not distribution
+  signing — it keeps TCC grants (Calendar, Reminders, Apple Events) attached across rebuilds on a dev
+  Mac, and ad-hoc would silently reset them every build. Keep that path exactly as it is.
+  `ISLAND_BUILD_MODE=release` stays in the script as the ready path if a Developer ID ever appears;
+  CI never sets it, and no signing secret exists in the repo.
+
 - **Immutable releases.** Enable after CI publishing is boring; it locks the tag and assets, which
   also means `publish.sh --force` stops being a thing ([docs](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)).
   Publish from a fully-assembled draft, per the docs' recommended order.
@@ -237,8 +252,9 @@ dependency appears or the suite count doubles.
 
 ## 6. Decisions for you
 
-1. **Signing.** Stay unsigned + attested (free, today), or buy the Developer ID and let CI sign and
-   notarize ($99/yr, downloads open without a quarantine workaround).
+1. ~~Signing.~~ **Decided: skipped.** No Developer ID, no notarization; ad-hoc in the bundle, local
+   certificate only for dev builds. Revisit if the app gets an audience that will not clear
+   quarantine, or if a Homebrew cask is wanted.
 2. **Intel.** Keep arm64-only, or ship universal after CI proves both slices compile.
 3. **Immutable releases.** Off while `publish.sh --force` is still wanted; on once releases come from
    CI.
@@ -265,8 +281,10 @@ $12/month included compute covers roughly 190 pushes.
 - Phase 3: Dependabot opens its first grouped Actions PR within a week; push protection blocks a
   dummy AWS key in a scratch branch; Scorecard publishes a score.
 - Phase 4: `workflow_dispatch` a dry run against the *previous* tag (`v1.14.0`) on a branch, confirm
-  the draft assets and `gh attestation verify dist/Island-1.14.0.zip -R Rubyherp/island` pass, delete
-  the draft. Only then tag the next release.
+  `gh attestation verify dist/Island-1.14.0.zip -R Rubyherp/island` passes, then download that draft
+  zip to a clean user account, clear quarantine, and check it launches and About names the right
+  version — unsigned builds are only proven by a real first launch. Delete the draft. Only then tag
+  the next release.
 - Phase 5: `gh api repos/Rubyherp/island/branches --jq length` before and after.
 
 ## Appendix — action versions checked 2026-12-12
