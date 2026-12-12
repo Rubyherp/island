@@ -203,8 +203,12 @@ extension IslandView {
                 .onHover { model.hoverExpand(inside: $0) }
         }.frame(height: 46)
     }
+    /// The preview row stays mounted while the panel is closed, so its clock is only fast while
+    /// audio is actually moving. Paused, the position is frozen and any lyric is fixed; a 0.1 s
+    /// tick existed only to rebuild this row ten times a second for nothing.
+    private var peekInterval: TimeInterval { model.playing ? 0.1 : 5 }
     var musicPeek: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { context in
+        TimelineView(.periodic(from: .now, by: peekInterval)) { context in
             let pos = model.playback.position(at: context.date, playing: model.playing)
             let activeLyric: String? = {
                 guard let idx = model.activeLyricIndex(position: pos),

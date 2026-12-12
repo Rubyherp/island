@@ -3858,6 +3858,10 @@ enum PeekPlanner {
 }
 
 enum ScreenWatchRules {
+    /// Frames per second for a watched window: ten while the panel or its hover preview can draw
+    /// it, one while collapsed, where only the peek and the OCR path ever see a frame.
+    static func frameRate(panelVisible: Bool) -> Int32 { panelVisible ? 10 : 1 }
+
     static func shouldIncludeWindow(title: String, appName: String, width: CGFloat, height: CGFloat, isIsland: Bool) -> Bool {
         if isIsland { return false }
         if width < 100 || height < 80 { return false }

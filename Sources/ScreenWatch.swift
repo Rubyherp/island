@@ -30,6 +30,8 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
     @Published private(set) var isLoadingWindows: Bool = false
 
     private var stream: SCStream?
+    private var streamConfiguration: SCStreamConfiguration?
+    private var isThrottled = false
     private let captureQueue = DispatchQueue(label: "local.island.screencapture", qos: .userInteractive)
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var isDispatched = false
@@ -185,7 +187,7 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
         let config = SCStreamConfiguration()
         config.width = dims.width
         config.height = dims.height
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 10) // 10 fps
+        config.minimumFrameInterval = CMTime(value: 1, timescale: ScreenWatchRules.frameRate(panelVisible: true))
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
         config.scalesToFit = true
@@ -196,6 +198,8 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
         do {
             try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: captureQueue)
             self.stream = scStream
+            self.streamConfiguration = config
+            self.isThrottled = false
             self.activeTarget = target
             self.isStreaming = true
             self.errorMessage = nil
@@ -225,11 +229,26 @@ final class ScreenWatchManager: NSObject, ObservableObject, SCStreamOutput, SCSt
         }
     }
 
+    /// The panel and its hover preview are the only places a watched window is drawn, so the
+    /// stream is asked for ten frames a second only while one of them is on screen. Collapsed,
+    /// one frame a second still feeds the peek and the OCR path at a tenth of the conversion work.
+    func setPanelVisible(_ visible: Bool) {
+        let throttle = !visible
+        guard isStreaming, throttle != isThrottled else { return }
+        guard let config = streamConfiguration, let stream else { return }
+        isThrottled = throttle
+        config.minimumFrameInterval = CMTime(value: 1, timescale: ScreenWatchRules.frameRate(panelVisible: visible))
+        // A refused update leaves the stream at its last rate; that is not worth a banner.
+        stream.updateConfiguration(config) { _ in }
+    }
+
     func stopWatching() {
         if let s = stream {
             s.stopCapture { _ in }
             stream = nil
         }
+        streamConfiguration = nil
+        isThrottled = false
         if Thread.isMainThread {
             isStreaming = false
             isFrozen = false

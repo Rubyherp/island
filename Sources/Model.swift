@@ -267,6 +267,9 @@ final class IslandState: ObservableObject {
             if !transitioning && widthPresentation != presentation {
                 widthPresentation = presentation
             }
+            // A watched window is only ever seen inside the panel or its hover preview, so the
+            // stream keeps its full frame rate exactly while one of those is on screen.
+            screenWatcher.setPanelVisible(presentation != .compact)
         }
     }
     @Published var widthPresentation: IslandPresentation = .compact
@@ -1911,6 +1914,7 @@ final class IslandState: ObservableObject {
         reminderStore.stop()
         spectrum.stop()
         cameraMirror.stop()
+        screenWatcher.stopWatching()
         focusAudio.stop()
         persistTimer(); saveShelf(); stopAwake(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }

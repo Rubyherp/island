@@ -718,6 +718,9 @@ struct CoreTests {
         assert(dims1.width == 640 && dims1.height == 360)
         let dims2 = ScreenWatchRules.targetDimensions(windowWidth: 500, windowHeight: 1000, maxWidth: 640, maxHeight: 400)
         assert(dims2.height == 400 && dims2.width == 200)
+        // A collapsed panel cannot draw the capture, so the stream runs at a tenth of the rate.
+        assert(ScreenWatchRules.frameRate(panelVisible: true) == 10)
+        assert(ScreenWatchRules.frameRate(panelVisible: false) == 1)
         // 6. Keep Awake duration badges.
         assert(AwakeDuration.badgeText(minutes: 30, indefinite: false) == "30m")
         assert(AwakeDuration.badgeText(minutes: 90, indefinite: false) == "1h30m")

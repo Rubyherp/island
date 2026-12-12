@@ -56,6 +56,7 @@ print(f"CHANGELOG: promoted [Unreleased] to [{version}] — {today}")
 PY
 
 printf '\nVerifying…\n'
+./scripts/test-compile.sh
 ./scripts/test.sh
 ./scripts/test-layout.sh
 ./scripts/test-mixer.sh
