@@ -141,9 +141,16 @@ jobs:
         run: ./scripts/test-all.sh
 ```
 
-Built and green: PR #73, first run 3 m 16 s on the runner, gate check name `gate` (that is the
-context to require in Phase 2). The workflow calls `test-all.sh` rather than the typecheck and the
-suites separately, because the script already owns that order — two steps would be two lists again.
+Built and green: PR #72, 4 m 10 s on the runner, gate check name `gate` (that is the context to
+require in Phase 2). One step runs everything: `test-all.sh` does the shipping typecheck itself and
+then every suite, tallying them rather than stopping at the first failure, so a red run reports all
+of its reds in one pass. That shape is better than the typecheck-plus-suites pair sketched above —
+two steps are two lists again.
+
+The gate earned its keep before it merged: #72's first run caught `test-clipboard-images.sh` dying
+with SIGTRAP (a write the pasteboard had not flushed) and a wall-clock flake in the layout suite.
+Both are fixed on that branch, which is the argument for a gate that runs the real suites rather
+than a smoke test.
 
 Notes that matter:
 
@@ -153,8 +160,9 @@ Notes that matter:
   this goes on `main`; tags are movable ([secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
 - Cache saves ~30–60 s. Key it on the source hash so a toolchain or source change never restores a
   stale module cache; if a weird compile error appears only in CI, clear the cache first.
-- `-warnings-as-errors` is on in `test-compile.sh` (baseline was zero, and the CI toolchain agrees),
-  so a future warning is a deliberate failure rather than a mystery.
+- `-warnings-as-errors` is not in the gate yet. The shipping typecheck is warning-free on both the
+  local toolchain and CI's Swift 6.4, so it is a one-word addition — do it as its own commit so a
+  future warning reads as a deliberate failure rather than a mystery.
 - Keep the harnesses' output as-is; they already print `PASS: …` lines, which read fine in the log.
 
 ### Phase 2 — governance (~30 min)
