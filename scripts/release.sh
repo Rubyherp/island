@@ -56,19 +56,8 @@ print(f"CHANGELOG: promoted [Unreleased] to [{version}] — {today}")
 PY
 
 printf '\nVerifying…\n'
-./scripts/test.sh
-./scripts/test-layout.sh
-./scripts/test-mixer.sh
-./scripts/test-weather.sh
-./scripts/test-shelf.sh
-./scripts/test-access.sh
-./scripts/test-hud.sh
-./scripts/test-updates.sh
-./scripts/test-diagnostics.sh
-./scripts/test-surfaces.sh
-./scripts/test-clipboard.sh
-./scripts/test-clipboard-images.sh
-./scripts/test-downloads.sh
+# The list of steps lives in test-all.sh, shared with CI, so the two cannot drift.
+./scripts/test-all.sh
 
 # A release is notarized when this Mac holds a Developer ID, and built for local
 # use when it does not — never silently half of both.
