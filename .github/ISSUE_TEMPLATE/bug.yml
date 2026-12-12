@@ -1,0 +1,49 @@
+name: Something is broken
+description: A section of the notch misbehaves, the app quits, or it will not start.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Settings → About shows the version. Settings → Diagnostics can save a report worth attaching.
+  - type: input
+    id: version
+    attributes:
+      label: Island version
+      description: Settings → About, or the version in the name of the file you downloaded.
+      placeholder: 1.14.0
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu → About This Mac.
+      placeholder: 26.1 (25B78)
+    validations:
+      required: true
+  - type: dropdown
+    id: display
+    attributes:
+      label: Where the notch lives
+      options:
+        - Built-in notch display
+        - External display
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what the notch did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Settings → Diagnostics → Save, then drag the file into this box.
+      render: text
+    validations:
+      required: false
