@@ -35,6 +35,29 @@ Earlier releases are documented in the commit log.
   leading and trailing wings directly from `CompactWings` signals, and `trackPointer()` records
   hover entry/exit timestamps before deferring mid-animation resize transitions.
 
+- **A watched window no longer captures at full rate for a panel that is not there.** Screen Watch
+  kept its 10 fps `SCStream` running while the panel was compact, where nothing draws the frames;
+  it now drops to 1 fps while collapsed and returns to 10 when the panel or its hover preview
+  appears. Quitting stops the stream as well, instead of leaving a live capture behind.
+
+- **The preview's music row stops rebuilding while paused.** Its 0.1-second timeline ran even with
+  nothing playing, when the position is frozen and the lyric cannot change; it now ticks slowly
+  until audio actually moves.
+
+- **`publish.sh` refuses a build that is not the tagged commit.** It compared only the version
+  string, so a build five commits past `v1.14.0` would have replaced that release's asset; it now
+  requires the stamped `IslandCommit` to match the tag and rejects a dirty build, and replacing a
+  published asset needs `--force`. `scripts/test-compile.sh` now typechecks the shipping
+  configuration — the entry point was behind the `ISLAND_LAYOUT_TESTS` switch no suite compiled.
+
+- **The system sampler samples what the panel can show.** With the panel closed it ran the whole
+  machine — CPU, GPU registry, SMC temps and fans, Wi-Fi, disk, and a `proc_pid_rusage` for every
+  process — once a second, and published the result into a view tree that was not on screen. A
+  closed panel now samples every third tick and never walks the process table, which only the
+  System section draws; opening the panel samples immediately. The Bluetooth profile sweep drops
+  from every 30 s to every five minutes while the panel is shut, with an immediate sweep when it
+  opens. `TelemetryCadence` and `BluetoothPollPlan` hold both policies under test.
+
 ## [1.14.0] — 2026-11-27
 
 ### Changed

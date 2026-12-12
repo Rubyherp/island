@@ -267,6 +267,15 @@ final class IslandState: ObservableObject {
             if !transitioning && widthPresentation != presentation {
                 widthPresentation = presentation
             }
+            // A watched window is only ever seen inside the panel or its hover preview, so the
+            // stream keeps its full frame rate exactly while one of those is on screen.
+            screenWatcher.setPanelVisible(presentation != .compact)
+            if presentation != .compact {
+                // Opening the panel is the moment its numbers are read, so neither sample is
+                // allowed to be a beat old.
+                lastTelemetrySample = .distantPast
+                lastBluetoothPoll = .distantPast
+            }
         }
     }
     @Published var widthPresentation: IslandPresentation = .compact
@@ -388,6 +397,8 @@ final class IslandState: ObservableObject {
     @Published var settingsSection = "General"
     var lastHaptic = Date.distantPast
     var lastMixerScan = Date.distantPast
+    var lastTelemetrySample = Date.distantPast
+    var lastBluetoothPoll = Date.distantPast
     @Published var gestureHint = ""
     var gestureHintWork: DispatchWorkItem?
     /// Seeded by `ISLAND_SECTION` so render harnesses can open a section
@@ -704,6 +715,14 @@ final class IslandState: ObservableObject {
         if prefs.systemHUD || prefs.showBattery || prefs.showBluetoothBattery { bluetooth.start() }
         else { bluetooth.stop() }
     }
+    /// The clock's Bluetooth beat. The profile sweep launches `system_profiler`, so a panel that
+    /// cannot show a device asks for it a tenth as often as one that can.
+    func tickBluetooth() {
+        let now = Date()
+        guard now.timeIntervalSince(lastBluetoothPoll) >= BluetoothPollPlan.interval(presentation: presentation) else { return }
+        lastBluetoothPoll = now
+        bluetooth.pollIfRunning()
+    }
     func syncTelemetryFields() {
         if cpuPercent != telemetry.cpuPercent { cpuPercent = telemetry.cpuPercent }
         if cpuTempC != telemetry.cpuTempC { cpuTempC = telemetry.cpuTempC }
@@ -726,8 +745,17 @@ final class IslandState: ObservableObject {
     }
     func tick() {
         let now = Date()
-        telemetry.refreshCPU()
-        syncTelemetryFields()
+        // Sampling the whole machine at the clock's own beat with the panel shut was the app's
+        // largest idle cost: the per-app sweep walks every process and only the System section
+        // draws it. `TelemetryCadence` decides how much of that a closed panel is owed.
+        if now.timeIntervalSince(lastTelemetrySample) >= TelemetryCadence.interval(presentation: presentation) {
+            lastTelemetrySample = now
+            telemetry.setDetailWanted(TelemetryCadence.detailWanted(presentation: presentation,
+                                                                    tab: tab,
+                                                                    telemetryMenu: showingTelemetryMenu))
+            telemetry.refreshCPU()
+            syncTelemetryFields()
+        }
         // A saved app level has to keep applying when its app starts playing again,
         // even if the Mixer section is not open. Scanned at most every two seconds.
         if tab == IslandTab.mixer.rawValue || mixer.hasLevels,
@@ -1911,6 +1939,7 @@ final class IslandState: ObservableObject {
         reminderStore.stop()
         spectrum.stop()
         cameraMirror.stop()
+        screenWatcher.stopWatching()
         focusAudio.stop()
         persistTimer(); saveShelf(); stopAwake(); tabHoverWork?.cancel(); gestureHintWork?.cancel()
         for token in mediaObservers { DistributedNotificationCenter.default().removeObserver(token) }

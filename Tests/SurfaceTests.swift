@@ -29,6 +29,15 @@ struct SurfaceTests {
         assert(plain.pill.midX == external.frame.midX)
         print("PASS: a display without a notch gets a centred 192pt pill on its own frame")
 
+        // Activity uses the same centre-plus-wings format on both kinds of display. The external
+        // display's 192pt fallback acts as a virtual notch instead of squeezing both controls into it.
+        assert(IslandSurfaces.compactWidth(notch, showsActivity: true, wingWidth: 36) == 262)
+        assert(IslandSurfaces.compactWidth(plain, showsActivity: true, wingWidth: 36) == 264)
+        assert(IslandSurfaces.compactPill(plain, showsActivity: true, wingWidth: 36)
+            == CGRect(x: external.frame.midX - 132, y: 1410, width: 264, height: 30))
+        assert(IslandSurfaces.compactWidth(plain, showsActivity: false, wingWidth: 36) == 192)
+        print("PASS: notched and external displays use the same centre-plus-wings activity format")
+
         // Mirrors are every other display, in screen order, and never the active one twice.
         let screens = [builtIn, external]
         assert(IslandSurfaces.mirrors(active: "1", screens: screens) == ["3"])
@@ -37,6 +46,18 @@ struct SurfaceTests {
                "One display means no mirrors, which is how the single-screen Mac stays unchanged")
         assert(IslandSurfaces.isMirror("3", active: "1") && !IslandSurfaces.isMirror("1", active: "1"))
         print("PASS: every display except the active one is a mirror, in screen order")
+
+        // A mirror follows the same hover preferences as the active island instead of hard-coding
+        // a preview. Bounce mode and disabled hover both wait for a click.
+        assert(IslandSurfaces.mirrorHoverTarget(hoverEnabled: true, hoverBounce: false,
+                                                hoverPreview: true) == .preview)
+        assert(IslandSurfaces.mirrorHoverTarget(hoverEnabled: true, hoverBounce: false,
+                                                hoverPreview: false) == .full)
+        assert(IslandSurfaces.mirrorHoverTarget(hoverEnabled: true, hoverBounce: true,
+                                                hoverPreview: true) == .none)
+        assert(IslandSurfaces.mirrorHoverTarget(hoverEnabled: false, hoverBounce: false,
+                                                hoverPreview: true) == .none)
+        print("PASS: every display uses the same hover opening mode")
 
         // Volume and mute follow the pointer; brightness answers on the built-in panel, because an
         // external display keeps its own hardware brightness.

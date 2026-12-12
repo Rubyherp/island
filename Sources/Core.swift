@@ -2175,6 +2175,11 @@ final class SystemTelemetry: ObservableObject {
 
     var coreCount: Int { ProcessInfo.processInfo.activeProcessorCount }
 
+    private var wantsDetail = true
+
+    /// The panel says what it can draw. Anything it cannot is work nobody sees.
+    func setDetailWanted(_ wanted: Bool) { wantsDetail = wanted }
+
     var thermalStateText: String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: return "Nominal"
@@ -2456,6 +2461,8 @@ final class SystemTelemetry: ObservableObject {
         wifiTxMbps: Int,
         wifiBand: String
     )? {
+        // Nothing but the System section draws the process table, so a closed panel never walks it.
+        guard force || wantsDetail else { return nil }
         let dt = prevAppSampleTime > 0 ? (now - prevAppSampleTime) : 0
         guard force || prevAppSampleTime == 0 || dt >= 2.0 else { return nil }
 
@@ -3181,6 +3188,30 @@ struct TickSchedule {
     }
 }
 
+/// How often the system sampler runs, and whether it may walk the process table.
+///
+/// The per-app sweep is the expensive half — `proc_listallpids` plus a `proc_pid_rusage` for every
+/// process it finds — and only the System section draws it. The compact wings need the headline
+/// numbers alone, so a closed panel samples a third as often and never enumerates processes.
+enum TelemetryCadence {
+    static func interval(presentation: IslandPresentation) -> TimeInterval {
+        presentation == .compact ? 3 : 1
+    }
+
+    static func detailWanted(presentation: IslandPresentation, tab: Int, telemetryMenu: Bool) -> Bool {
+        presentation != .compact && (tab == IslandTab.system.rawValue || telemetryMenu)
+    }
+}
+
+/// A peripheral's battery percentage is a slow number, but it is on screen the moment the panel is.
+enum BluetoothPollPlan {
+    /// The profile sweep is a `system_profiler` subprocess: every 30 s while the panel can show a
+    /// device, every five minutes while it is shut.
+    static func interval(presentation: IslandPresentation) -> TimeInterval {
+        presentation == .compact ? 300 : 30
+    }
+}
+
 enum CompactBounce {
     static let widthDelta: CGFloat = 28
     static let heightDelta: CGFloat = 6
@@ -3858,6 +3889,10 @@ enum PeekPlanner {
 }
 
 enum ScreenWatchRules {
+    /// Frames per second for a watched window: ten while the panel or its hover preview can draw
+    /// it, one while collapsed, where only the peek and the OCR path ever see a frame.
+    static func frameRate(panelVisible: Bool) -> Int32 { panelVisible ? 10 : 1 }
+
     static func shouldIncludeWindow(title: String, appName: String, width: CGFloat, height: CGFloat, isIsland: Bool) -> Bool {
         if isIsland { return false }
         if width < 100 || height < 80 { return false }

@@ -640,6 +640,22 @@ struct CoreTests {
         assert(MediaRefreshPlan.shouldRefresh(poll: 15, presentation: .compact, tab: 0, player: "Spotify")
                && MediaRefreshPlan.shouldRefresh(poll: 30, presentation: .full, tab: IslandTab.focus.rawValue, player: "Music"),
                "Collapsed or non-Music panels refresh every 15th poll")
+        // The sampler samples at the rate the panel can show, and walks processes only for the
+        // section that draws them.
+        assert(TelemetryCadence.interval(presentation: .compact) == 3
+               && TelemetryCadence.interval(presentation: .preview) == 1
+               && TelemetryCadence.interval(presentation: .full) == 1,
+               "A closed panel samples a third as often")
+        assert(!TelemetryCadence.detailWanted(presentation: .compact, tab: IslandTab.system.rawValue, telemetryMenu: false),
+               "A closed panel never walks the process table, even on the System section")
+        assert(TelemetryCadence.detailWanted(presentation: .full, tab: IslandTab.system.rawValue, telemetryMenu: false)
+               && !TelemetryCadence.detailWanted(presentation: .full, tab: IslandTab.focus.rawValue, telemetryMenu: false)
+               && TelemetryCadence.detailWanted(presentation: .full, tab: IslandTab.focus.rawValue, telemetryMenu: true),
+               "The System section and the telemetry menu are the only things that draw it")
+        assert(BluetoothPollPlan.interval(presentation: .compact) == 300
+               && BluetoothPollPlan.interval(presentation: .preview) == 30
+               && BluetoothPollPlan.interval(presentation: .full) == 30,
+               "The profile sweep runs a tenth as often while the panel is shut")
         // Spotify artwork URL parsing and HTTPS CDN validation.
         let spotifySnap = MediaSnapshot(
             ["Midnight", "Coldplay", "Ghost Stories", "playing", "spotify:track:456",
@@ -718,6 +734,9 @@ struct CoreTests {
         assert(dims1.width == 640 && dims1.height == 360)
         let dims2 = ScreenWatchRules.targetDimensions(windowWidth: 500, windowHeight: 1000, maxWidth: 640, maxHeight: 400)
         assert(dims2.height == 400 && dims2.width == 200)
+        // A collapsed panel cannot draw the capture, so the stream runs at a tenth of the rate.
+        assert(ScreenWatchRules.frameRate(panelVisible: true) == 10)
+        assert(ScreenWatchRules.frameRate(panelVisible: false) == 1)
         // 6. Keep Awake duration badges.
         assert(AwakeDuration.badgeText(minutes: 30, indefinite: false) == "30m")
         assert(AwakeDuration.badgeText(minutes: 90, indefinite: false) == "1h30m")
