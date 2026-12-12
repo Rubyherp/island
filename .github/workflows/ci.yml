@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,20 +25,24 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
-      # Major-version tags on purpose: pinning to a commit SHA is Phase 2 of the CI plan
-      # (PR #71, docs/CI.md once that lands), not something to invent here.
-      - uses: actions/checkout@v4
+      # Pinned to a commit, not a tag: a tag can be moved under the repository, and this job
+      # runs on every pull request. The comment beside each SHA says which release it is.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing in the gate pushes; the checkout has no reason to hold a token.
+          persist-credentials: false
 
       # The suites all compile through build/ModuleCache, and test-layout.sh alone compiles
       # all of Sources. Keying on the Sources hash means a docs-only change reuses the
       # modules instead of paying the full compile again; the prefix keeps a stale entry
       # usable as a warm start rather than a miss.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/ModuleCache
-          key: ${{ runner.os }}-modulecache-${{ hashFiles('Sources/**/*.swift') }}
+          # Architecture in the key too: the cache holds compiled modules for one target.
+          key: ${{ runner.os }}-${{ runner.arch }}-modulecache-${{ hashFiles('Sources/**/*.swift') }}
           restore-keys: |
-            ${{ runner.os }}-modulecache-
+            ${{ runner.os }}-${{ runner.arch }}-modulecache-
 
       # One entry point: the shipping typecheck plus all thirteen suites, with the tally.
       - run: ./scripts/test-all.sh
