@@ -1,0 +1,49 @@
+name: CI
+
+# The gate: what a pull request has to survive before it can land on main.
+# One job, one runner, no build of the bundle — a release build happens on tags (see docs/CI.md).
+
+on:
+  push:
+    # main plus pull_request below. Per-branch pushes would only fill the Actions tab; a PR
+    # reports the same commits.
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer commit on the same branch cancels the older run on a PR; main's runs are left alone
+  # so every merged commit keeps a result.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    # Pin the image, not macos-latest. Sources/FocusAudio.swift calls AVAudioEngine.connectNode,
+    # declared only in the macOS 27 SDK; `if #available(macOS 27, *)` guards runtime, not
+    # compilation, so the Xcode 26.6 image fails to build this tree.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the module cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ModuleCache
+          # Keyed on the sources so a changed tree never restores a stale cache; the restore-key
+          # still gives a warm start when only a few files moved.
+          key: modulecache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Sources/**/*.swift') }}
+          restore-keys: modulecache-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Version, README and CHANGELOG agree
+        run: ./scripts/check-version.sh
+
+      - name: Shipping configuration typechecks, every suite passes
+        run: ./scripts/test-all.sh
