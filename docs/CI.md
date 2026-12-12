@@ -156,13 +156,14 @@ Notes that matter:
 
 - On `push: [main]` only, plus every PR. Running every branch as well is what fills the Actions tab
   with dead runs; the PR covers it.
-- Pin `actions/checkout`, `actions/cache` etc. to a full commit SHA with a `# v7.0.1` comment before
-  this goes on `main`; tags are movable ([secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
+- Actions are pinned to a full commit SHA with the release in a comment; tags are movable
+  ([secure use](https://docs.github.com/en/actions/reference/security/secure-use)). #72 landed on
+  major tags, #74 pins them (`checkout` v7.0.1, `cache` v6.1.0) and drops the checkout token.
 - Cache saves ~30–60 s. Key it on the source hash so a toolchain or source change never restores a
   stale module cache; if a weird compile error appears only in CI, clear the cache first.
-- `-warnings-as-errors` is not in the gate yet. The shipping typecheck is warning-free on both the
-  local toolchain and CI's Swift 6.4, so it is a one-word addition — do it as its own commit so a
-  future warning reads as a deliberate failure rather than a mystery.
+- `-warnings-as-errors` is on in the shipping typecheck (#74). The tree was already at zero on both
+  the local toolchain and CI's Swift 6.4, so it costs nothing until someone introduces a warning —
+  at which point it is a deliberate failure, not a line in a log nobody reads.
 - Keep the harnesses' output as-is; they already print `PASS: …` lines, which read fine in the log.
 
 ### Phase 2 — governance (~30 min)
