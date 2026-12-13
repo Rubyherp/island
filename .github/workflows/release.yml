@@ -1,0 +1,125 @@
+name: Release
+
+# A tag is the release. This builds the app from that commit, proves the bundle came from it,
+# packages it with the same two scripts the local path uses, attests where it came from, and
+# leaves a **draft** release: publishing stays a human act, because a published asset is what
+# everyone downloads and cannot be taken back.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and rehearse against
+        required: true
+        type: string
+      publish:
+        description: Create or update the draft release (off = build and package only)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    permissions:
+      contents: write # create the draft release and upload assets
+      id-token: write # build provenance
+      attestations: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a tag push this is the tag. On a dispatch it is the tag the owner typed, which is
+          # the only way to rebuild an existing release; dispatch needs write access, and the
+          # version check below refuses anything that is not this version's tag.
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: The tag names this version
+        run: |
+          source ./version.env
+          if [[ "$TAG" != "v${ISLAND_VERSION}" ]]; then
+            printf '::error::tag %s does not name version %s from version.env\n' "$TAG" "$ISLAND_VERSION" >&2
+            exit 1
+          fi
+          # version.env, the README badge and the CHANGELOG section have to agree with each other;
+          # the tag check above is the third input check-version.sh cannot see on a dispatch.
+          ./scripts/check-version.sh
+
+      - name: Every suite passes
+        run: ./scripts/test-all.sh
+
+      - name: Build the bundle
+        run: ./scripts/build.sh
+
+      - name: The bundle came from this tag
+        run: |
+          tag_commit="$(git rev-parse --short HEAD)"
+          built_commit="$(/usr/libexec/PlistBuddy -c 'Print :IslandCommit' build/Island.app/Contents/Info.plist 2>/dev/null || true)"
+          if [[ "$built_commit" != "$tag_commit" ]]; then
+            printf '::error::bundle says %s, %s is %s\n' "${built_commit:-<none>}" "$TAG" "$tag_commit" >&2
+            exit 1
+          fi
+          printf 'bundle %s == %s\n' "$built_commit" "$TAG"
+
+      - name: Package
+        id: package
+        run: |
+          zip="$(./scripts/package.sh build/Island.app dist)"
+          printf 'zip=%s\n' "$zip" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        run: |
+          source ./version.env
+          ./scripts/release-notes.sh build/Island.app "$ISLAND_VERSION" dist/notes.md
+          head -5 dist/notes.md
+
+      # Provenance is the only integrity guarantee an unsigned build has: anyone can ask GitHub
+      # which workflow, which commit and which runner produced this exact zip.
+      - name: Attest the build
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.package.outputs.zip }}
+
+      - name: Keep the artifacts for inspection
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: island-${{ env.TAG }}
+          path: |
+            ${{ steps.package.outputs.zip }}
+            dist/SHA256SUMS
+            dist/notes.md
+          retention-days: 7
+
+      - name: Draft the release
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          source ./version.env
+          zip="$ZIP"
+          state="$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null || echo missing)"
+          case "$state" in
+            missing)
+              # A draft is invisible to everyone but the owner, so a bad one costs nothing.
+              gh release create "$TAG" "$zip" dist/SHA256SUMS \
+                --draft --title "Island ${ISLAND_VERSION}" --notes-file dist/notes.md
+              ;;
+            true)
+              # Re-running a failed release replaces its draft assets; nothing was downloadable yet.
+              gh release upload "$TAG" "$zip" dist/SHA256SUMS --clobber
+              gh release edit "$TAG" --title "Island ${ISLAND_VERSION}" --notes-file dist/notes.md
+              ;;
+            false)
+              printf '::error::%s is already published; a published asset is not replaced by CI\n' "$TAG" >&2
+              exit 1
+              ;;
+          esac
+          gh release view "$TAG" --json url --jq '"draft: " + .url'
