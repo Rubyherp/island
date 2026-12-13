@@ -1,0 +1,15 @@
+# The only dependencies here are the actions the workflows call. Nothing in Sources imports a
+# package, so there is no other ecosystem worth watching.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Singapore
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
