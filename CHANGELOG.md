@@ -31,6 +31,12 @@ Earlier releases are documented in the commit log.
 
 ### Fixed
 
+- **The Shelf reads newest first, so a new photo is where you look for it.** A picture snapped in
+  Shots → Mirror, a screenshot added to the Shelf, and a download that just landed all went to the
+  bottom of the list, below everything saved before them, so reaching one meant scrolling past the
+  whole shelf. New entries now go on top and that order is what gets saved; a shelf written by an
+  earlier build is turned over once on the first launch of this one. The order inside a single drop
+  is untouched, and merging a selection into a PDF still puts the earliest file on page one.
 - **Compact wing priority parity and resize hover dwell timing.** `CompactWingView` now drives both
   leading and trailing wings directly from `CompactWings` signals, and `trackPointer()` records
   hover entry/exit timestamps before deferring mid-animation resize transitions.

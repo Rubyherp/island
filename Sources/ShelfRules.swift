@@ -36,20 +36,37 @@ enum ShelfRules {
         return "path:\(standardized.path)"
     }
 
-    /// Appends the incoming URLs that the shelf does not already hold, in the
-    /// order they arrived. Non-file URLs (a web link dragged in, say) are not
-    /// shelvable and are dropped rather than stored as a path that cannot open.
+    /// The incoming URLs the shelf does not already hold, in front of it: the shelf reads newest
+    /// first, so what just arrived is at the top instead of below a list you would have to scroll
+    /// through to reach it. A batch keeps the order it arrived in — the files of one drop share a
+    /// moment, and reversing them would scramble a multi-file selection the person is making.
+    /// Non-file URLs (a web link dragged in, say) are not shelvable and are dropped rather than
+    /// stored as a path that cannot open.
     static func adding(_ incoming: [URL], to existing: [URL]) -> [URL] {
         var seen = Set(existing.map(identity(of:)))
-        var result = existing
+        var fresh: [URL] = []
         for url in incoming where url.isFileURL {
             let canonical = canonicalFileURL(url)
             let key = identity(of: canonical)
             guard !seen.contains(key) else { continue }
             seen.insert(key)
-            result.append(canonical)
+            fresh.append(canonical)
         }
-        return result
+        return fresh + existing
+    }
+
+    /// A shelf saved before the list read newest-first was written oldest-first. The stored order
+    /// becomes the on-screen order as soon as it is read, so it is turned over exactly once, on
+    /// the first launch that knows about the direction. Doing it on every launch would flip the
+    /// list each time the app starts.
+    static func adoptingNewestFirst(_ paths: [String]) -> [String] {
+        Array(paths.reversed())
+    }
+
+    /// The shelf lists newest first; a merged PDF still reads in the order the files were added,
+    /// so its first page is the oldest of the selection rather than the last one taken.
+    static func pageOrder(_ urls: [URL]) -> [URL] {
+        Array(urls.reversed())
     }
 
     /// Splits a selection into files that are still there and a count of those

@@ -11,10 +11,11 @@ struct ShelfTests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         adding(root)
+        newestFirstOrder(root)
         identityAcrossLinks(root)
         missingFiles(root)
         persistence(root)
-        print("PASS: shelf — duplicates, links, non-file drops, missing files and stored paths")
+        print("PASS: shelf — newest-first order, duplicates, links, non-file drops, missing files and stored paths")
     }
 
     static func make(_ name: String, in root: URL) -> URL {
@@ -32,20 +33,51 @@ struct ShelfTests {
         shelf = ShelfRules.adding([a], to: shelf)
         assert(shelf == [a], "Dropping the same file twice does not add a second row")
         shelf = ShelfRules.adding([b], to: shelf)
-        assert(shelf == [a, b], "New files append in the order they arrive")
+        assert(shelf == [b, a], "The newest file is at the top, not the bottom of the shelf")
+        assert(ShelfRules.adding([a], to: [b, a]) == [b, a],
+               "A file already on the shelf keeps its place instead of jumping back to the top")
+
+        // One drop is one moment: its files keep the order Finder handed them over in, at the top.
+        let c = make("c.txt", in: root)
+        let d = make("d.txt", in: root)
+        assert(ShelfRules.adding([c, d], to: [b, a]) == [c, d, b, a],
+               "A batch goes on top as a block, in the order it arrived")
 
         let messy = URL(fileURLWithPath: root.path + "/./sub/../a.txt")
         assert(ShelfRules.adding([messy], to: [a]).count == 1,
                "A path that resolves to the same file is the same file")
 
         let twice = ShelfRules.adding([b, b], to: [a])
-        assert(twice == [a, b], "Duplicates inside one drop collapse too")
+        assert(twice == [b, a], "Duplicates inside one drop collapse too")
 
         let web = URL(string: "https://example.com/report.pdf")!
         let mail = URL(string: "mailto:someone@example.com")!
         assert(ShelfRules.adding([web, mail], to: [a]) == [a],
                "A web or mail link is not a file and is not shelved")
-        print("PASS: drops dedupe by file, keep order, and reject non-file URLs")
+        print("PASS: drops dedupe by file, land on top newest-first, and reject non-file URLs")
+    }
+
+    /// The shelf reads newest first; a shelf saved by a build that read oldest first has to be
+    /// turned over exactly once, or every start would flip the list again.
+    static func newestFirstOrder(_ root: URL) {
+        let legacy = ["/tmp/oldest.pdf", "/tmp/middle.pdf", "/tmp/newest.png"]
+        assert(ShelfRules.adoptingNewestFirst(legacy) == Array(legacy.reversed()),
+               "A stored oldest-first shelf is turned over once when it is read")
+        assert(ShelfRules.adoptingNewestFirst([]).isEmpty)
+        assert(ShelfRules.adoptingNewestFirst(["only"]) == ["only"])
+
+        let oldest = make("page-1.png", in: root)
+        let middle = make("page-2.png", in: root)
+        let newest = make("page-3.png", in: root)
+        // The shelf shows them newest first; the PDF still reads oldest page first, so a merged
+        // document does not come out backwards.
+        let shelf = ShelfRules.adding([oldest, middle, newest], to: [])
+        assert(shelf == [oldest, middle, newest])
+        assert(ShelfRules.pageOrder(shelf) == [newest, middle, oldest],
+               "A merged PDF keeps the order the files were added in: oldest page first")
+        assert(ShelfRules.pageOrder([]).isEmpty)
+        assert(ShelfRules.pageOrder([newest]) == [newest])
+        print("PASS: the shelf reads newest first, a legacy shelf is adopted once, PDF pages run oldest first")
     }
 
     /// A hardlink is a second name for the same bytes. The shelf used to list
