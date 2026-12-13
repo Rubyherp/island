@@ -48,7 +48,9 @@ count_pass() {
 # --- Step 0: the shipping typecheck -------------------------------------------------------
 # -parse-as-library and no -D ISLAND_LAYOUT_TESTS is what makes this the shipped shape;
 # a main-actor/@main mistake or a stale call in a launch path fails here and nowhere else.
-tc_out=$(xcrun swiftc -typecheck -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
+# -warnings-as-errors because the tree is at zero: a new warning is a defect nobody read, and
+# build.sh compiles the same sources with -O, where a warning is just as easy to ignore.
+tc_out=$(xcrun swiftc -typecheck -parse-as-library -warnings-as-errors -target "$(uname -m)-apple-macosx14.0" \
     -module-cache-path "$PWD/build/ModuleCache" Sources/*.swift \
     -framework AppKit -framework SwiftUI -framework IOKit -framework CoreAudio \
     -framework QuartzCore -framework Accelerate -framework QuickLookUI \
